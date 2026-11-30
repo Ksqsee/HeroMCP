@@ -350,7 +350,7 @@ function docPositions(data) {
     if (!o || typeof o !== "object") return;
     if (["product", "service"].includes(o.type) && o.uid) {
       const price = o.net_price_per_unit ?? o.net_price ?? 0;
-      out.push({ pos: out.length + 1, uid: o.uid, nr: o.nr || null, name: o.name, ...(o.description ? { beschreibung: String(o.description).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}), menge: o.quantity, einheit: o.unit_type, einzelpreis_netto: price, mwst_prozent: o.vat_percent, summe_netto: Math.round((o.quantity ?? 0) * price * 100) / 100 });
+      out.push({ pos: out.length + 1, uid: o.uid, nr: o.nr || null, name: o.name, ...(o.description ? { beschreibung: String(o.description).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}), menge: o.quantity, einheit: o.unit_type, einzelpreis_netto: Math.round(price * 10000) / 10000, mwst_prozent: o.vat_percent, summe_netto: Math.round((o.quantity ?? 0) * price * 100) / 100 });
       return;
     }
     Object.values(o).forEach(walk);
@@ -1192,7 +1192,7 @@ var readTools = [
       (function walk(o) {
         if (Array.isArray(o)) return o.forEach(walk);
         if (!o || typeof o !== "object") return;
-        if (o.type === "text" && o.text) texts.push(String(o.text).replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\n{2,}/g, "\n").trim().slice(0, 700));
+        if (o.type === "text" && o.text) texts.push(String(o.text).replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\{\{[^}]*\}\}/g, "[wird von HERO eingesetzt]").replace(/\n{2,}/g, "\n").trim().slice(0, 700));
         else Object.values(o).forEach(walk);
       })(data?.items);
       const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
@@ -1861,7 +1861,7 @@ var writeTools = [
   {
     name: "create_receipt",
     title: "Eingangsbeleg erfassen",
-    description: "Eine Lieferantenrechnung als Eingangsbeleg erfassen. Den Lieferanten sucht das Werkzeug \xFCber den Namen und legt ihn an, falls es ihn noch nicht gibt. Der Beleg ist danach ein Entwurf ('zu pr\xFCfen'); die Freigabe braucht ein Buchungskonto je Position und l\xE4uft mit Admin-Rolle \xFCber hero_delete (Receipt_ApproveReceipt). Eine Belegnummer, die es f\xFCr diesen Lieferanten schon gibt, wird nicht doppelt angelegt.",
+    description: "Eine Lieferantenrechnung als Eingangsbeleg erfassen. Den Lieferanten sucht das Werkzeug \xFCber den Namen und legt ihn an, falls es ihn noch nicht gibt. Der Beleg ist danach ein Entwurf ('zu pr\xFCfen'); die Freigabe braucht ein Buchungskonto je Position und l\xE4uft mit Admin-Rolle \xFCber approve_receipt (Admin). Eine Belegnummer, die es f\xFCr diesen Lieferanten schon gibt, wird nicht doppelt angelegt.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1946,7 +1946,7 @@ var writeTools = [
         brutto: r.value,
         ...(args.project_match_id ? { project_match_id: args.project_match_id } : {}),
         status: "Entwurf (zu pr\xFCfen), noch nicht freigegeben",
-        hinweis: args.book_account_id ? "Freigabe: hero_delete mit Receipt_ApproveReceipt { input: { receiptId } }." : "F\xFCr die Freigabe fehlt noch ein Buchungskonto je Position."
+        hinweis: "Der Beleg ist ein Entwurf. Freigeben (mit Buchungskonto) macht approve_receipt, nur mit Admin-Zugang."
       };
     }
   },
@@ -2030,6 +2030,13 @@ var writeTools = [
           }
         }
         const name = c.company_name || c.full_name;
+        let refund = 0;
+        const stornos = await cancelledInvoices(ctx);
+        for (const pm of c.project_matches ?? []) {
+          const docs = (await ctx.hero.gql(`query ($p: [Int]) { customer_documents(project_match_ids: $p, last: 200) { id type customer_document_booking { payments { value invoice_discount_value } } } }`, { p: [pm.id] })).customer_documents ?? [];
+          for (const x of docs) if (x.type === "invoice" && stornos.has(x.id)) refund += (x.customer_document_booking?.payments ?? []).reduce((sum, q) => sum + (q.value ?? 0), 0);
+        }
+        refund = Math.round(refund * 100) / 100;
         if (open.length) throw new HeroError(`${name} hat offene Rechnungen (${open.join(", ")}). Nichts wurde gel\xF6scht. Erst die Rechnungen kl\xE4ren (Zahlung oder Storno).`);
         if (projects.length && args.with_projects !== true) throw new HeroError(`${name} hat ${projects.length} aktive(s) Projekt(e): ${projects.map((x) => `${x.project_nr} ${x.name ?? ""}`.trim()).join(", ")}. Nichts wurde gel\xF6scht. Der Person sagen; sollen die Projekte mit archiviert werden, mit with_projects: true wiederholen.`);
         const left = { termine: [], aufgaben: [] };
@@ -2047,13 +2054,18 @@ var writeTools = [
           geloescht: name,
           ...(projects.length ? { projekte_archiviert: projects.map((x) => x.project_nr) } : {}),
           ...(left.termine.length || left.aufgaben.length ? { mit_geloescht: left } : {}),
-          bleibt_in_hero: ["Rechnungen und Stornorechnungen (m\xFCssen aufbewahrt werden)", ...(jobs.length ? [`offene Auftr\xE4ge, die sich nicht l\xF6schen lassen: ${jobs.join("; ")}. Mit update_job als erledigt markieren und umbenennen, damit sie niemanden mehr einplanen.`] : [])]
+          ...(refund > 0 ? { achtung: `Auf stornierte Rechnungen dieses Kunden sind ${refund} \u20AC eingegangen. Das Geld ist zu erstatten, falls das noch nicht geschehen ist. Der Person sagen.` } : {}),
+          hinweis: "Gel\xF6scht hei\xDFt in HERO: aus allen Listen entfernt. Die Daten bleiben f\xFCr die Nachvollziehbarkeit gespeichert und sind \xFCber ihre id weiter lesbar.",
+          bleibt_in_hero: ["Rechnungen und Stornorechnungen mit ihren PDFs (m\xFCssen aufbewahrt werden)", ...(jobs.length ? [`offene Auftr\xE4ge, die sich nicht l\xF6schen lassen: ${jobs.join("; ")}. Mit update_job als erledigt markieren und umbenennen, damit sie niemanden mehr einplanen.`] : [])]
         };
       }
       if (kind === "document") {
-        const doc = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type status_code } }`, { i: [id] })).customer_documents?.[0];
+        const doc = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type status_code project_match_id } }`, { i: [id] })).customer_documents?.[0];
         if (!doc) throw new HeroError(`Dokument ${id} nicht gefunden.`);
-        if (["invoice", "reversal_invoice"].includes(doc.type)) throw new HeroError(`${doc.nr} ist eine Rechnung: Rechnungen lassen sich nicht l\xF6schen, nur stornieren (cancel_invoice).`);
+        if (doc.type === "reversal_invoice") throw new HeroError(`${doc.nr} ist eine Stornorechnung. Sie geh\xF6rt zur Buchhaltung und l\xE4sst sich nicht l\xF6schen.`);
+        if (doc.type === "invoice") throw new HeroError(`${doc.nr} ist eine Rechnung: Rechnungen lassen sich nicht l\xF6schen, nur stornieren (cancel_invoice). Auch eine stornierte Rechnung bleibt bestehen.`);
+        const refs = doc.project_match_id ? (await projectDocs(ctx, doc.project_match_id)).filter((x) => x.id !== doc.id && draftData(x)?.reference_document?.document_id === doc.id) : [];
+        if (refs.length) throw new HeroError(`${doc.nr} wird von ${refs.map((x) => x.nr).join(", ")} als Bezug genannt. Nichts wurde gel\xF6scht: das L\xF6schen w\xFCrde den Bezug dieser Dokumente ins Leere laufen lassen.`);
         if (doc.status_code === DELETED_STATUS) return { geloescht: false, hinweis: `${doc.nr} ist bereits gel\xF6scht.` };
         const d = await ctx.hero.gql(`mutation ($d: Int) { delete_document(document_id: $d) { id nr status_name } }`, { d: id });
         return { geloescht: doc.nr, status: d.delete_document?.status_name };
@@ -2147,7 +2159,10 @@ var writeTools = [
     description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Danach z\xE4hlt die Rechnung in list_open_invoices, dashboard und get_payment_status nicht mehr als offen. Verschickt wird nichts.",
     inputSchema: {
       type: "object",
-      properties: { invoice_document_id: int("Die document_id der Rechnung (aus get_project oder list_documents des Projekts).") },
+      properties: {
+        invoice_document_id: int("Die document_id der Rechnung (aus get_project, list_documents, list_open_invoices)."),
+        confirm_paid: bool("Nur true, wenn auf die Rechnung schon Geld eingegangen ist und die Person ausdr\xFCcklich best\xE4tigt hat, dass trotzdem storniert wird.")
+      },
       required: ["invoice_document_id"],
       additionalProperties: false
     },
@@ -2164,6 +2179,8 @@ var writeTools = [
       if (inv.type !== "invoice") throw new HeroError(`${inv.nr || id} ist keine Rechnung (Typ ${inv.type}); storniert werden k\xF6nnen nur Rechnungen.`);
       const schon = (await cancelledInvoices(ctx)).get(inv.id);
       if (schon) throw new HeroError(`${inv.nr} ist bereits storniert (durch ${schon}).`);
+      const received = settled(inv.customer_document_booking?.payments);
+      if (received > 0 && args.confirm_paid !== true) throw new HeroError(`Auf ${inv.nr} sind schon ${received} \u20AC gezahlt. Ein Storno l\xE4sst sich nicht zur\xFCcknehmen, und das Geld muss dann erstattet oder mit einer neuen Rechnung verrechnet werden. Nichts wurde storniert. Der Person genau das sagen; will sie trotzdem stornieren, mit confirm_paid: true wiederholen.`);
       // Positions are copied by their uids from the published invoice's document tree.
       const uids = [];
       const walk = (n) => {
@@ -2444,7 +2461,7 @@ var writeTools = [
   {
     name: "create_project",
     title: "Projekt anlegen",
-    description: "Projekt auf einen Kunden anlegen. Startet immer auf der ersten Stufe \u2014 eine beim Anlegen mitgegebene Stufe ignoriert HERO. Die gelieferte project_match_id brauchen alle anderen Werkzeuge. L\xF6schen (archivieren) geht nur mit Admin-Rolle \xFCber hero_delete.",
+    description: "Projekt auf einen Kunden anlegen. Startet immer auf der ersten Stufe \u2014 eine beim Anlegen mitgegebene Stufe ignoriert HERO. Die gelieferte project_match_id brauchen alle anderen Werkzeuge. L\xF6schen (archivieren) geht nur mit Admin-Zugang (delete_record).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2800,6 +2817,7 @@ var writeTools = [
         remove_positions: { type: "array", items: { type: "integer" }, description: "Positionsnummern (pos aus get_document), die wegfallen." },
         add_positions: POSITION_SCHEMA,
         discount_percent: num("Rabatt in % auf die neue Version. Leer = Rabatt des alten Angebots \xFCbernehmen; 0 = kein Rabatt."),
+        prices_are_gross: bool("true, wenn die unit_price-Angaben in add_positions Bruttopreise sind (so wie beim urspr\xFCnglichen Angebot, falls das brutto erstellt wurde). Default false = netto. Im Zweifel nachfragen."),
         note: str("Zus\xE4tzlicher Text am Ende der neuen Version (ein solcher Text des alten Angebots wird NICHT \xFCbernommen; bei Bedarf wieder angeben)."),
         old_offer: { type: "string", enum: ["ablehnen", "behalten"], description: "Was mit dem alten Angebot geschieht. Default 'ablehnen' (Status Abgelehnt)." },
         confirm_duplicate: DUP
@@ -2823,7 +2841,7 @@ var writeTools = [
       const unknown = [...drop].filter((n) => !all.some((x) => x.pos === n));
       if (unknown.length) throw new HeroError(`${old.nr} hat keine Position ${unknown.join(", ")}. Vorhanden: ${all.map((x) => `${x.pos} '${x.name}'`).join(", ")}.`);
       const keep = all.filter((x) => !drop.has(x.pos));
-      const extra = args.add_positions?.length ? await positionActions(ctx, args.add_positions, false) : [];
+      const extra = args.add_positions?.length ? await positionActions(ctx, args.add_positions, args.prices_are_gross === true) : [];
       if (!keep.length && !extra.length) throw new HeroError("Die neue Version h\xE4tte keine Positionen.");
       const pm = old.project_match_id;
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
@@ -2853,7 +2871,7 @@ var writeTools = [
         ).then((d) => d.transition_customer_document_status?.status_name ?? "Abgelehnt", () => "konnte nicht als abgelehnt markiert werden");
       }
       await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: pm, custom_text: `Angebot ${old.nr} wurde durch ${res.nr ?? `Dokument ${res.document_id}`} ersetzt.` } }).catch(() => {});
-      return { ...res, ersetzt: old.nr, altes_angebot: alt, positionen_uebernommen: keep.length, positionen_neu: extra.length, ...(extra.stamm?.length ? { aus_dem_stamm: extra.stamm } : {}) };
+      return { ...res, ersetzt: old.nr, altes_angebot: alt, positionen_uebernommen: keep.length, positionen_neu: extra.length, ...(extra.length ? { neue_positionen_gerechnet_als: args.prices_are_gross === true ? "brutto" : "netto" } : {}), ...(extra.stamm?.length ? { aus_dem_stamm: extra.stamm } : {}) };
     }
   },
   {
@@ -3139,7 +3157,8 @@ var writeTools = [
         { add_product_position: { nr: PARTIAL_NR, name: label, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: net, vat_percent: rates[0].vat } }
       ];
       const res = await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true);
-      return { ...res, abschlag_nr: partials.length + 1, zu_angebot: offer.nr, angebot_netto: offer.value, bisher_berechnet_netto: Math.round((sofar + net) * 100) / 100, hinweis: `Abschlagsrechnung. Die Schlussrechnung erzeugt create_invoice_from_offer; sie zieht diesen Abschlag ab. ${res.hinweis}` };
+      const share = Math.round(((sofar + net) / offer.value) * 1000) / 10;
+      return { ...res, abschlag_nr: partials.length + 1, zu_angebot: offer.nr, angebot_netto: offer.value, bisher_berechnet_netto: Math.round((sofar + net) * 100) / 100, bisher_berechnet_prozent: share, ...(partials.length ? { fruehere_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`) } : {}), hinweis: `${partials.length ? `ACHTUNG: Es gab schon ${partials.length} Abschlagsrechnung(en) (${partials.map((x) => x.nr).join(", ")}); mit dieser sind ${share} % des Angebots berechnet. Sollte diese eine fr\xFChere ERSETZEN, muss die alte storniert werden (cancel_invoice). Der Person sagen. ` : ""}Abschlagsrechnung. Die Schlussrechnung erzeugt create_invoice_from_offer; sie zieht diesen Abschlag ab. ${res.hinweis}` };
     }
   },
   {
@@ -3665,7 +3684,7 @@ var writeTools = [
         { t }
       );
       const r = d.update_tracking_time;
-      return { ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name };
+      return { ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
     }
   },
   {
@@ -3719,7 +3738,7 @@ var writeTools = [
     async handler(args, ctx) {
       const id = req(args, "document_id");
       const o = await ctx.hero.gql(
-        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr type status_code value vat customer_document_booking { payments { value invoice_discount_value paid_date } } } }`,
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr type date status_code value vat customer_document_booking { payments { value invoice_discount_value paid_date } } } }`,
         { i: [id] }
       );
       const doc0 = o.customer_documents?.[0];
@@ -3733,6 +3752,7 @@ var writeTools = [
       const date = String(args.date || today()).slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) throw new HeroError("date muss 'YYYY-MM-DD' sein.");
       if (date > today()) throw new HeroError(`Das Zahlungsdatum ${date} liegt in der Zukunft. Nichts wurde gebucht.`);
+      if (doc0.date && date < String(doc0.date).slice(0, 10) && args.confirm_duplicate !== true) throw new HeroError(`Das Zahlungsdatum ${date} liegt vor dem Rechnungsdatum (${doc0.date}). Nichts wurde gebucht. Datum pr\xFCfen; war es wirklich eine Vorauszahlung, mit confirm_duplicate: true wiederholen.`);
       let amount = args.amount;
       if (amount === void 0 || amount === null) {
         // "paid in full with 2 % Skonto": the money that came in is the rest less the Skonto
@@ -3883,4 +3903,4 @@ async function loadFile(args) {
 
 
 export const domainTools = [...readTools, ...writeTools];
-export { allPages, berlin, buildPositions, employee, getConfig, gross, resolveDocumentType };
+export { allPages, berlin, buildPositions, catalogItem, defaultPartner, discoverConfig, employee, getConfig, gross, positionActions, resolveDocumentType };

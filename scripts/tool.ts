@@ -7,8 +7,28 @@ import { buildServer, type Role } from "../src/tools";
 
 const key = process.env.HERO_API_KEY?.trim();
 if (!key) throw new Error("Set HERO_API_KEY.");
-const store = new Map<string, string>();
-const kv = { get: async (k: string, t?: string) => (store.has(k) ? (t === "json" ? JSON.parse(store.get(k)!) : store.get(k)) : null), put: async (k: string, v: string) => void store.set(k, v), list: async () => ({ keys: [], list_complete: true }) } as unknown as KVNamespace;
+// A small file-backed KV, so that what one call stores (the change log, the cached settings) is there for the next.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+const KV_FILE = process.env.HERO_TOOL_KV ?? ".capabilities/tool-kv.json";
+type Entry = { value: string; metadata?: unknown; expires?: number };
+const load = (): Record<string, Entry> => (existsSync(KV_FILE) ? JSON.parse(readFileSync(KV_FILE, "utf8")) : {});
+const save = (all: Record<string, Entry>) => (mkdirSync(".capabilities", { recursive: true }), writeFileSync(KV_FILE, JSON.stringify(all)));
+const alive = (e?: Entry) => (e && (!e.expires || e.expires > Date.now()) ? e : undefined);
+const kv = {
+  get: async (k: string, t?: string) => {
+    const e = alive(load()[k]);
+    return e ? (t === "json" ? JSON.parse(e.value) : e.value) : null;
+  },
+  put: async (k: string, v: string, o?: { expirationTtl?: number; metadata?: unknown }) => {
+    const all = load();
+    all[k] = { value: v, metadata: o?.metadata, ...(o?.expirationTtl ? { expires: Date.now() + o.expirationTtl * 1000 } : {}) };
+    save(all);
+  },
+  list: async (o: { prefix?: string }) => ({
+    keys: Object.entries(load()).filter(([k, e]) => k.startsWith(o?.prefix ?? "") && alive(e)).sort(([a], [b]) => a.localeCompare(b)).map(([name, e]) => ({ name, metadata: e.metadata })),
+    list_complete: true,
+  }),
+} as unknown as KVNamespace;
 const server = buildServer(process.env.HERO_URL ?? "https://login.hero-software.de/api/external/v7/graphql", key, { user: "eval", codeHash: "-" }, (process.env.HERO_ROLE ?? "admin") as Role, kv, { uploadHosts: (process.env.UPLOAD_HOSTS ?? "").split(",").filter(Boolean), employee: process.env.HERO_EMPLOYEE });
 const [client, srv] = InMemoryTransport.createLinkedPair();
 await server.connect(srv);
