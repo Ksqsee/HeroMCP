@@ -513,7 +513,7 @@ var readTools = [
   {
     name: "get_project",
     title: "Projektakte",
-    description: "Projektakte: Stufe, Kunde, Adresse, Dokumente, Dateien und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id (das ist die 'id' aus list_projects und search).",
+    description: "Projektakte in einem Aufruf: Stufe, Kunde, Baustellen-Adresse, Notiz, Zust\xE4ndige, Dokumente (netto/brutto), offene Rechnungen, Dateien, offene Aufgaben, kommende Termine, gebuchte Stunden und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id (das ist die 'id' aus list_projects und search).",
     inputSchema: {
       type: "object",
       properties: { nr_or_id: { type: ["string", "integer"], description: "Projektnummer wie 'PRJ-153' oder die project_match_id." } },
@@ -525,10 +525,11 @@ var readTools = [
       const id = await resolveProject(ctx, req(args, "nr_or_id"));
       const d = await ctx.hero.gql(
         `query ($i: Int) { project_match(project_match_id: $i) {
-           id project_nr name volume is_deleted
+           id project_nr name volume is_deleted partner_notes
            current_project_match_status { name }
-           customer { id full_name company_name email phone_mobile }
+           customer { id full_name company_name email phone_mobile phone_home }
            address { street zipcode city }
+           project_match_assignments { user_id }
            customer_documents(first: 30) { id nr type value vat date status_code status_name }
            file_uploads(first: 30) { uuid filename type created } }
            project_histories(project_match_id: $i, last: 10, show_system_histories: false) { created author_name custom_title custom_text } }`,
@@ -536,13 +537,29 @@ var readTools = [
       );
       const p = d.project_match;
       if (!p) throw new HeroError(`Projekt ${id} nicht gefunden.`);
-      const { customer_documents, current_project_match_status, is_deleted, ...rest } = p;
+      const { customer_documents, current_project_match_status, is_deleted, partner_notes, project_match_assignments, ...rest } = p;
+      const names = new Map((ctx.cfg.employees ?? []).map((e) => [e.user_id, e.name]));
+      const storniert = await cancelledInvoices(ctx);
+      const docs = (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id) } : {}) }));
+      // Planning and hours are extras: if one of them fails, the file is still worth having.
+      const [aufgaben, termine, zeiten, offen] = await Promise.all([
+        openTasks(ctx, { p: id, d: false, u: null, n: 50 }).catch(() => null),
+        ctx.hero.gql(`query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 20, orderBy: "start") { ${EVENT_FIELDS} } }`, { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: id }).then((x) => (x.calendar_events ?? []).map(eventOut), () => null),
+        ctx.hero.gql(`query ($p: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: 200) { duration_in_seconds status_code } }`, { p: id }).then((x) => Math.round((x.tracking_times ?? []).filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100, () => null),
+        docs.some((x) => x.type === "invoice" && !x.storniert_durch) ? readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null) : []
+      ]);
       return {
         project_match_id: p.id,
         ...rest,
         stufe: current_project_match_status?.name ?? null,
         ...(is_deleted ? { archiviert: true } : {}),
-        dokumente: (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map(docOut),
+        ...(partner_notes ? { notiz: partner_notes } : {}),
+        zustaendig: [...new Set((project_match_assignments ?? []).map((a) => names.get(a.user_id) ?? `Nutzer ${a.user_id}`))],
+        dokumente: docs,
+        ...(offen ? { offene_rechnungen: offen.map((x) => ({ document_id: x.document_id, nr: x.nr, restbetrag: x.restbetrag, faellig_am: x.faellig_am, ...(x.tage_ueberfaellig ? { tage_ueberfaellig: x.tage_ueberfaellig } : {}) })) } : {}),
+        ...(aufgaben ? { aufgaben_offen: aufgaben.map(({ projekt, project_match_id, ...t }) => t) } : {}),
+        ...(termine ? { termine_kommend: termine.map(({ projekt, project_match_id, ...t }) => t) } : {}),
+        ...(zeiten !== null ? { stunden_gebucht: zeiten } : {}),
         logbuch: (d.project_histories ?? []).map((h) => ({ am: h.created, von: h.author_name, titel: h.custom_title, text: h.custom_text }))
       };
     }
@@ -577,7 +594,7 @@ var readTools = [
   {
     name: "get_customer",
     title: "Kontakt mit Projekten",
-    description: "Ein Kontakt mit allen Adressen, Notiz (partner_notes) und seinen Projekten.",
+    description: "Die Akte eines Kontakts: Stammdaten, alle Adressen, Notiz, seine Projekte mit Stufe, seine offenen Rechnungen (brutto) und die Dateien, die am Kontakt selbst h\xE4ngen. Dokumente des Kunden zeigt list_documents mit customer_id.",
     inputSchema: {
       type: "object",
       properties: { customer_id: int("Die Kontakt-ID aus list_customers oder search.") },
@@ -593,14 +610,21 @@ var readTools = [
              phone_mobile phone_home category type partner_notes address_id
              address { id street zipcode city }
              customer_addresses { id title address_id address { street zipcode city } }
-             project_matches { id project_nr name volume created
-               current_project_match_status { step_id name } } } }`,
+             project_matches { id project_nr name volume created is_deleted
+               current_project_match_status { step_id name }
+               file_uploads(first: 30) { uuid filename type created } } } }`,
         { i: [req(args, "customer_id")] }
       );
       const c = d.contacts?.[0];
       if (!c) throw new HeroError(`Kontakt ${args.customer_id} nicht gefunden.`);
-      // HERO keeps a pseudo project per contact ("KONT-…"); it is not a project.
-      c.project_matches = (c.project_matches ?? []).filter((x) => !String(x.project_nr).startsWith("KONT-"));
+      // HERO keeps a pseudo project per contact ("KONT-..."); it is not a project, but it holds the contact's own files.
+      const own = (c.project_matches ?? []).find((x) => String(x.project_nr).startsWith("KONT-"));
+      c.dateien = own?.file_uploads ?? [];
+      c.project_matches = (c.project_matches ?? []).filter((x) => !String(x.project_nr).startsWith("KONT-") && !x.is_deleted).map(({ file_uploads, is_deleted, ...x }) => x);
+      if (c.category !== "supplier") {
+        const offen = await readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: c.id }, ctx).catch(() => null);
+        if (offen) c.offene_posten = { anzahl: offen.anzahl, summe_brutto: offen.summe, davon_ueberfaellig: offen.anzahl_ueberfaellig, rechnungen: offen.posten.map((x) => ({ document_id: x.document_id, nr: x.nr, restbetrag: x.restbetrag, faellig_am: x.faellig_am })) };
+      }
       return c;
     }
   },
@@ -1401,7 +1425,9 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     `mutation ($i: Documents_CreateDocumentInput!, $a: [Documents_DocumentBuilderActionInput!]!) {
        create_document(input: $i, actions: $a) { customer_document_id } }`,
     {
-      i: { document_type_id: documentTypeId, project_match_id: projectMatchId, publish },
+      // with_defaults: the company's own standard texts for this document type (salutation, introduction,
+      // closing text with payment terms), as when the document is created in HERO itself.
+      i: { document_type_id: documentTypeId, project_match_id: projectMatchId, publish, with_defaults: true },
       a: actions
     }
   );
@@ -1524,6 +1550,142 @@ var writeTools = [
     }
   },
   {
+    name: "delete_record",
+    title: "L\xF6schen",
+    description: "Etwas in HERO l\xF6schen, mit den n\xF6tigen Pr\xFCfungen. kind: 'customer' (Kontakt; nicht bei offenen Rechnungen, aktive Projekte nur mit with_projects), 'project' (wird archiviert und l\xE4sst sich mit set_project_stage zur\xFCckholen; with_planning nimmt k\xFCnftige Termine und offene Aufgaben mit), 'document' (Angebot, Auftragsbest\xE4tigung, Lieferschein …; Rechnungen nur \xFCber cancel_invoice), 'article', 'file' (id = file_upload_uuid), 'time_entry', 'receipt' (nur Entw\xFCrfe), 'appointment', 'task'. Leistungen und Auftr\xE4ge lassen sich \xFCber HEROs Schnittstelle nicht l\xF6schen. Immer vorher sagen, was genau gel\xF6scht wird, und das ausdr\xFCckliche Ja abwarten.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["customer", "project", "document", "article", "file", "time_entry", "receipt", "appointment", "task"], description: "Was gel\xF6scht wird." },
+        id: { type: ["integer", "string"], description: "Die id des Eintrags (bei article die product_id, bei file die file_upload_uuid)." },
+        with_projects: bool("Nur kind customer: auch seine aktiven Projekte archivieren."),
+        with_planning: bool("Nur kind project: auch k\xFCnftige Termine und offene Aufgaben des Projekts l\xF6schen.")
+      },
+      required: ["kind", "id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    async handler(args, ctx) {
+      const kind = req(args, "kind");
+      const raw = req(args, "id");
+      const id = /^\d+$/.test(String(raw)) ? Number(raw) : raw;
+      const archiveProject = async (pm) => {
+        const d = await ctx.hero.gql(
+          `query ($i: Int) { project_match(project_match_id: $i) { id project_nr name type_id is_deleted }
+             project_types { id project_status_steps(is_active: true) { id is_archiving } } }`,
+          { i: pm }
+        );
+        const p = d.project_match;
+        if (!p) throw new HeroError(`Projekt ${pm} nicht gefunden.`);
+        if (p.is_deleted) return { ...p, schon: true };
+        const step = ((d.project_types ?? []).find((t) => t.id === p.type_id)?.project_status_steps ?? []).find((x) => x.is_archiving);
+        if (!step) throw new HeroError(`Der Projekttyp von ${p.project_nr} hat keine Archiv-Stufe; bitte in HERO archivieren.`);
+        await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p: { id: pm, current_project_match_status: { step_id: step.id } } });
+        return p;
+      };
+      const planning = async (pm, remove) => {
+        const tasks = await openTasks(ctx, { p: pm, d: false, u: null, n: 200 });
+        const ev = (await ctx.hero.gql(
+          `query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 200) { id title start } }`,
+          { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: pm }
+        )).calendar_events ?? [];
+        if (remove) {
+          for (const t of tasks) await ctx.hero.gql(`mutation ($t: TaskInput) { update_task(task: $t) { id } }`, { t: { id: t.id, is_deleted: true } });
+          for (const e of ev) await ctx.hero.gql(`mutation ($e: CalendarEventInput) { update_calendar_event(calendar_event: $e) { id } }`, { e: { id: e.id, deleted: true } });
+        }
+        return { termine: ev.map((e) => `${e.title} am ${local(e.start)}`), aufgaben: tasks.map((t) => t.titel) };
+      };
+      if (kind === "project") {
+        const offene = [];
+        for (const x of await projectDocs(ctx, id)) {
+          if (x.type !== "invoice") continue;
+          const b = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { customer_document_booking { is_open } } }`, { i: [x.id] })).customer_documents?.[0]?.customer_document_booking;
+          if (b?.is_open) offene.push(x.nr);
+        }
+        if (offene.length) throw new HeroError(`Das Projekt hat offene Rechnungen (${offene.join(", ")}). Nichts wurde archiviert: die Rechnungen w\xE4ren sonst leicht aus dem Blick. Erst Zahlung oder Storno kl\xE4ren.`);
+        const p = await archiveProject(id);
+        if (p.schon && args.with_planning !== true) return { geloescht: false, hinweis: `${p.project_nr} ist bereits archiviert.` };
+        const rest = await planning(id, args.with_planning === true);
+        const left = rest.termine.length + rest.aufgaben.length;
+        return {
+          archiviert: `${p.project_nr} ${p.name ?? ""}`.trim(),
+          zurueckholen: "set_project_stage mit einer normalen Stufe",
+          ...(left ? (args.with_planning === true ? { mit_geloescht: rest } : { bleibt_bestehen: rest, hinweis: "K\xFCnftige Termine und offene Aufgaben des Projekts bestehen weiter. Der Person sagen; sollen sie weg, mit with_planning: true wiederholen (das Projekt vorher mit set_project_stage zur\xFCckholen ist nicht n\xF6tig)." }) : {})
+        };
+      }
+      if (kind === "customer") {
+        const c = (await ctx.hero.gql(
+          `query ($i: [Int]) { contacts(ids: $i, first: 1) { id full_name company_name is_deleted project_matches { id project_nr name is_deleted } } }`,
+          { i: [id] }
+        )).contacts?.[0];
+        if (!c || c.is_deleted) throw new HeroError(`Kontakt ${id} nicht gefunden.`);
+        const projects = (c.project_matches ?? []).filter((x) => !x.is_deleted && !String(x.project_nr).startsWith("KONT-"));
+        const open = [];
+        for (const pm of c.project_matches ?? []) {
+          for (const x of await projectDocs(ctx, pm.id)) {
+            if (x.type !== "invoice") continue;
+            const b = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { customer_document_booking { is_open } } }`, { i: [x.id] })).customer_documents?.[0]?.customer_document_booking;
+            if (b?.is_open) open.push(x.nr);
+          }
+        }
+        const name = c.company_name || c.full_name;
+        if (open.length) throw new HeroError(`${name} hat offene Rechnungen (${open.join(", ")}). Nichts wurde gel\xF6scht. Erst die Rechnungen kl\xE4ren (Zahlung oder Storno).`);
+        if (projects.length && args.with_projects !== true) throw new HeroError(`${name} hat ${projects.length} aktive(s) Projekt(e): ${projects.map((x) => `${x.project_nr} ${x.name ?? ""}`.trim()).join(", ")}. Nichts wurde gel\xF6scht. Der Person sagen; sollen die Projekte mit archiviert werden, mit with_projects: true wiederholen.`);
+        for (const pm of projects) await archiveProject(pm.id);
+        await ctx.hero.gql(`mutation ($c: CustomerInput) { update_contact(contact: $c) { id } }`, { c: { id, is_deleted: true } });
+        const still = (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { is_deleted } }`, { i: [id] })).contacts?.[0];
+        if (still && still.is_deleted === false) throw new HeroError(`HERO hat ${name} nicht gel\xF6scht.`);
+        return { geloescht: name, ...(projects.length ? { projekte_archiviert: projects.map((x) => x.project_nr) } : {}) };
+      }
+      if (kind === "document") {
+        const doc = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type status_code } }`, { i: [id] })).customer_documents?.[0];
+        if (!doc) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+        if (["invoice", "reversal_invoice"].includes(doc.type)) throw new HeroError(`${doc.nr} ist eine Rechnung: Rechnungen lassen sich nicht l\xF6schen, nur stornieren (cancel_invoice).`);
+        if (doc.status_code === DELETED_STATUS) return { geloescht: false, hinweis: `${doc.nr} ist bereits gel\xF6scht.` };
+        const d = await ctx.hero.gql(`mutation ($d: Int) { delete_document(document_id: $d) { id nr status_name } }`, { d: id });
+        return { geloescht: doc.nr, status: d.delete_document?.status_name };
+      }
+      if (kind === "article") {
+        const a = (await ctx.hero.gql(`query ($p: [String]) { supply_product_versions(product_ids: $p, first: 1) { product_id nr is_deleted base_data { name } } }`, { p: [String(raw)] })).supply_product_versions?.[0];
+        if (!a) throw new HeroError(`Artikel ${raw} nicht gefunden (id = product_id aus list_articles).`);
+        await ctx.hero.gql(
+          `mutation ($v: Documents_SupplyProductVersionInput!) { update_supply_product_version(supply_product_version: $v) { product_id } }`,
+          { v: { product_id: a.product_id, is_deleted: true, base_data: { name: a.base_data?.name ?? "" } } }
+        );
+        return { geloescht: `Artikel ${a.nr} ${a.base_data?.name ?? ""}`.trim(), hinweis: "In bestehenden Dokumenten bleibt der Artikel stehen." };
+      }
+      if (kind === "file") {
+        const f = (await ctx.hero.gql(`query ($u: [String!]) { file_uploads(uuids: $u, first: 1) { id filename } }`, { u: [String(raw)] })).file_uploads?.[0];
+        if (!f) throw new HeroError(`Datei ${raw} nicht gefunden (id = file_upload_uuid aus get_project).`);
+        await ctx.hero.gql(`mutation ($i: Int) { update_file_upload(id: $i, delete: true) { id } }`, { i: f.id });
+        return { geloescht: f.filename };
+      }
+      if (kind === "time_entry") {
+        const d = await ctx.hero.gql(
+          `mutation ($t: Employees_TrackingTimeInput) { update_tracking_time(tracking_time: $t) { id status_code } }`,
+          { t: { id, status_code: 500 } }
+        );
+        if (d.update_tracking_time?.status_code !== 500) throw new HeroError("HERO hat die Zeitbuchung nicht gel\xF6scht (eingereichte Zeiten lassen sich nicht mehr \xE4ndern).");
+        return { geloescht: `Zeitbuchung ${id}` };
+      }
+      if (kind === "receipt") {
+        const d = await ctx.hero.gql(`mutation ($i: Int!) { Receipt_DeleteReceipt(id: $i) { id number } }`, { i: id });
+        return { geloescht: `Beleg ${d.Receipt_DeleteReceipt?.number ?? id}` };
+      }
+      if (kind === "appointment") {
+        const e = (await ctx.hero.gql(`query ($i: [Int]) { calendar_events(ids: $i, first: 1) { id title start deleted } }`, { i: [id] })).calendar_events?.[0];
+        if (!e || e.deleted) throw new HeroError(`Termin ${id} nicht gefunden.`);
+        await ctx.hero.gql(`mutation ($e: CalendarEventInput) { update_calendar_event(calendar_event: $e) { id } }`, { e: { id, deleted: true } });
+        return { geloescht: `Termin '${e.title}' am ${local(e.start)}` };
+      }
+      if (kind === "task") {
+        await ctx.hero.gql(`mutation ($t: TaskInput) { update_task(task: $t) { id } }`, { t: { id, is_deleted: true } });
+        return { geloescht: `Aufgabe ${id}` };
+      }
+      throw new HeroError("kind unbekannt.");
+    }
+  },
+  {
     name: "cancel_invoice",
     title: "Rechnung stornieren",
     description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Danach z\xE4hlt die Rechnung in list_open_invoices, dashboard und get_payment_status nicht mehr als offen. Verschickt wird nichts.",
@@ -1589,17 +1751,21 @@ var writeTools = [
         company: str("Firmenname. Mit Firmenname wird der Kontakt als Gesch\xE4ftskunde angelegt."),
         phone: str("Telefonnummer, Mobil oder Festnetz."),
         note: str("Notiz zum Kontakt, z. B. 'nur vormittags erreichbar'."),
+        category: { type: "string", enum: ["customer", "supplier"], description: "Default 'customer'. 'supplier' legt einen Lieferanten an (dann gen\xFCgt der Firmenname; Adresse optional)." },
         confirm_duplicate: DUP
       },
-      required: ["last_name", "street", "zip_code", "city"],
+      required: [],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     async handler(args, ctx) {
-      const last = req(args, "last_name");
+      const supplier = args.category === "supplier";
+      if (!args.last_name && !args.company) throw new HeroError("Mindestens last_name oder company angeben.");
+      if (!supplier) for (const k of ["last_name", "street", "zip_code", "city"]) if (!args[k]) throw new HeroError(`'${k}' fehlt. Ein Kunde braucht Nachname und Adresse (ohne Adresse l\xE4sst sich kein Projekt anlegen); nachfragen, nicht erfinden.`);
+      const last = args.last_name ?? "";
       // Someone with this e-mail, or with this name at this postcode, is taken to be the same customer.
       const seen = new Map();
-      for (const term of [args.email, last].filter(Boolean)) {
+      for (const term of [args.email, last || args.company].filter(Boolean)) {
         const f = await ctx.hero.gql(
           `query ($s: String) { contacts(search: $s, first: 50, show_deleted: false) { id nr full_name first_name last_name company_name email category address_id address { street zipcode city } } }`,
           { s: term }
@@ -1607,10 +1773,13 @@ var writeTools = [
         for (const c of f.contacts ?? []) seen.set(c.id, c);
       }
       const sameMail = (c) => args.email && norm(c.email ?? "") === norm(args.email);
-      const sameName = (c) => norm(c.last_name ?? "") === norm(last) && norm(c.first_name ?? "") === norm(args.first_name ?? "") && String(c.address?.zipcode ?? "") === String(args.zip_code);
+      const sameName = (c) =>
+        last
+          ? norm(c.last_name ?? "") === norm(last) && norm(c.first_name ?? "") === norm(args.first_name ?? "") && String(c.address?.zipcode ?? "") === String(args.zip_code ?? "")
+          : norm(c.company_name ?? "") === norm(args.company);
       const there = [...seen.values()].find((c) => sameMail(c) || sameName(c));
       if (there && args.confirm_duplicate !== true) {
-        const other = norm(there.last_name ?? "") !== norm(last);
+        const other = Boolean(last) && norm(there.last_name ?? "") !== norm(last);
         return {
           id: there.id, nr: there.nr, email: there.email, full_name: there.full_name, company_name: there.company_name, address_id: there.address_id,
           adresse: there.address ? `${there.address.street ?? ""}, ${there.address.zipcode ?? ""} ${there.address.city ?? ""}`.trim() : null,
@@ -1622,16 +1791,11 @@ var writeTools = [
       }
       const contact = {
         last_name: last,
-
         title: args.salutation ?? "",
         type: args.company ? "commercial" : "private",
-        category: "customer",
-        address: {
-          street: req(args, "street"),
-          zipcode: req(args, "zip_code"),
-          city: req(args, "city")
-        }
+        category: supplier ? "supplier" : "customer"
       };
+      if (args.street || args.zip_code || args.city) contact.address = { street: args.street ?? "", zipcode: args.zip_code ?? "", city: args.city ?? "" };
       if (args.email) contact.email = args.email;
       if (args.first_name) contact.first_name = args.first_name;
       if (args.company) contact.company_name = args.company;
@@ -1644,6 +1808,7 @@ var writeTools = [
         { c: contact }
       );
       const c = d.create_contact;
+      if (supplier) return { ...c, kategorie: "Lieferant" };
       if (!c?.address_id) {
         throw new HeroError("Kontakt angelegt, aber ohne address_id \u2014 create_project w\xFCrde scheitern.", c);
       }
@@ -1830,6 +1995,7 @@ var writeTools = [
       properties: {
         customer_id: int("Kontakt-ID aus create_customer, get_customer oder search."),
         name: str("Projektname, z. B. 'Fenstertausch Musterstra\xDFe'."),
+        project_type: str("Nur wenn der Betrieb mehrere Projekttypen hat: der Name des Typs. Leer = der Standardtyp."),
         confirm_duplicate: DUP
       },
       required: ["customer_id"],
@@ -1859,7 +2025,13 @@ var writeTools = [
         address_id: kunde.address_id,
         name: args.name ?? ""
       };
-      if (ctx.cfg.projectTypeId) pm.type_id = ctx.cfg.projectTypeId;
+      if (args.project_type) {
+        const types = (await ctx.hero.gql(`query { project_types { id name is_active } }`)).project_types ?? [];
+        const live = types.filter((t) => t.is_active !== false);
+        const hit = live.filter((t) => norm(t.name) === norm(args.project_type));
+        if (hit.length !== 1) throw new HeroError(`Projekttyp '${args.project_type}' gibt es nicht. Vorhanden: ${live.map((t) => t.name).join(", ")}.`);
+        pm.type_id = hit[0].id;
+      } else if (ctx.cfg.projectTypeId) pm.type_id = ctx.cfg.projectTypeId;
       if (ctx.cfg.measureId) pm.measure_id = ctx.cfg.measureId;
       const d = await ctx.hero.gql(
         `mutation ($pm: ProjectMatchInput) { create_project_match(project_match: $pm) {
@@ -1881,7 +2053,8 @@ var writeTools = [
         project_match_id: int("Die Projekt-ID."),
         positions: POSITION_SCHEMA,
         title: str("Optionaler Titel \xFCber den Positionen (h\xF6chstens einer)."),
-        intro: str("Optionaler Einleitungstext."),
+        note: str("Zus\xE4tzlicher Text am Ende des Dokuments, z. B. Ausf\xFChrungszeitraum oder eine Bedingung. Anrede, Einleitung und Schlusstext des Betriebs setzt HERO von selbst."),
+        intro: str("Veraltet: wie note (der Text steht am Ende)."),
         discount_percent: num("Nachlass in Prozent auf das Gesamtdokument."),
         prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto."),
         allow_cent_difference: bool("Nur mit prices_are_gross und nur nach R\xFCckfrage: anlegen, obwohl die Endsumme um 1 Cent abweicht."),
@@ -1895,10 +2068,11 @@ var writeTools = [
       const pm = req(args, "project_match_id");
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
-      if (args.intro) actions.push({ add_text: { text: args.intro } });
+
       const pos = await positionActions(ctx, args.positions, args.prices_are_gross);
       if (args.discount_percent) pos.expectedGross = null;
       actions.push(...pos);
+      if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       if (args.discount_percent) {
         actions.push({
           set_document_discount: {
@@ -1995,7 +2169,8 @@ var writeTools = [
         doc_type: str("Dokumenttyp \u2014 K\xFCrzel oder der Name aus der HERO-Konfiguration."),
         positions: POSITION_SCHEMA,
         title: str("Optionaler Titel \xFCber den Positionen."),
-        intro: str("Optionaler Einleitungstext."),
+        note: str("Zus\xE4tzlicher Text am Ende des Dokuments, z. B. Ausf\xFChrungszeitraum oder eine Bedingung. Anrede, Einleitung und Schlusstext des Betriebs setzt HERO von selbst."),
+        intro: str("Veraltet: wie note (der Text steht am Ende)."),
         prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto."),
         allow_cent_difference: bool("Nur mit prices_are_gross und nur nach R\xFCckfrage: anlegen, obwohl die Endsumme um 1 Cent abweicht."),
         confirm_duplicate: DUP
@@ -2011,12 +2186,13 @@ var writeTools = [
       if ((ctx.cfg.reversalTypeIds ?? []).includes(typeId)) throw new HeroError("Eine Stornorechnung entsteht nur \xFCber cancel_invoice (Admin-Zugang), damit sie sich auf ihre Rechnung bezieht.");
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
-      if (args.intro) actions.push({ add_text: { text: args.intro } });
+
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
       const positions = reverseCharge ? args.positions.map((p) => ({ vat_percent: 0, ...p })) : args.positions;
       const pos = await positionActions(ctx, positions, args.prices_are_gross);
       actions.push(...pos);
+      if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       exactGross(args, pos);
       await sameDocToday(ctx, args, typeId, pm, pos);
       return withStamm(pos, grossNote(pos, await createDocument(ctx, typeId, pm, actions, true)));
@@ -2053,6 +2229,43 @@ var writeTools = [
         await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: cur.project_match_id, custom_text: `${cur.nr} ${args.status}: ${args.note}` } }).catch(() => {});
       }
       return { document_id: id, nr: cur.nr, vorher: cur.status_name, status: d.transition_customer_document_status?.status_name, project_match_id: cur.project_match_id };
+    }
+  },
+  {
+    name: "update_project",
+    title: "Projekt \xE4ndern",
+    description: "Ein Projekt umbenennen, eine Notiz hinterlegen oder die zust\xE4ndigen Mitarbeiter setzen. Nur die angegebenen Felder \xE4ndern sich. Die Stufe setzt set_project_stage, die Baustellen-Adresse update_customer (project_match_ids), archivieren delete_record.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_match_id: int("Die Projekt-ID."),
+        name: str("Neuer Projektname."),
+        note: str("Notiz zum Projekt (ersetzt die bisherige)."),
+        employees: { type: "array", items: { type: "string" }, description: "Die zust\xE4ndigen Mitarbeiter (ersetzt die bisherigen; Namen aus status, oder 'ich')." }
+      },
+      required: ["project_match_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      const pm = req(args, "project_match_id");
+      const cur = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name is_deleted } }`, { i: pm })).project_match;
+      if (!cur) throw new HeroError(`Projekt ${pm} nicht gefunden.`);
+      const p = { id: pm };
+      if (args.name) p.name = args.name;
+      if (args.note !== void 0) p.partner_notes = args.note;
+      const users = args.employees ? args.employees.map((n) => {
+        const e = employee(ctx, n);
+        if (!e.user_id) throw new HeroError(`${e.name} hat in HERO kein Benutzerkonto und kann einem Projekt nicht zugewiesen werden.`);
+        return e.user_id;
+      }) : null;
+      if (users && !users.length) throw new HeroError("employees darf nicht leer sein (Zust\xE4ndige entfernen geht nur in HERO).");
+      if (Object.keys(p).length === 1 && !users) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
+      if (Object.keys(p).length > 1) await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p });
+      if (users) await ctx.hero.gql(`mutation ($p: Int, $u: [Int]) { update_project_match_assignments(project_match_id: $p, assigned_user_ids: $u) { id } }`, { p: pm, u: users });
+      const d = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name partner_notes project_match_assignments { user_id } current_project_match_status { name } } }`, { i: pm })).project_match;
+      const names = new Map((ctx.cfg.employees ?? []).map((e) => [e.user_id, e.name]));
+      return { project_match_id: pm, project_nr: d.project_nr, name: d.name, notiz: d.partner_notes ?? "", zustaendig: [...new Set((d.project_match_assignments ?? []).map((a) => names.get(a.user_id) ?? `Nutzer ${a.user_id}`))], stufe: d.current_project_match_status?.name ?? null, ...(cur.name !== d.name ? { vorher_name: cur.name } : {}) };
     }
   },
   {
@@ -2333,12 +2546,13 @@ var writeTools = [
   },
   {
     name: "create_order_confirmation",
-    title: "Auftragsbest\xE4tigung aus Angebot",
-    description: "Auftragsbest\xE4tigung mit den Positionen und dem Rabatt eines Angebots, mit Bezug auf das Angebot; das Angebot wird dabei als angenommen markiert. Der \xFCbliche Schritt, wenn der Kunde zusagt. Verschickt nichts.",
+    title: "Auftragsbest\xE4tigung (oder Lieferschein) aus Angebot",
+    description: "Auftragsbest\xE4tigung mit den Positionen und dem Rabatt eines Angebots, mit Bezug auf das Angebot; das Angebot wird dabei als angenommen markiert. Der \xFCbliche Schritt, wenn der Kunde zusagt. Mit doc_type auch ein anderes Dokument aus denselben Positionen, z. B. 'lieferschein' (das Angebot bleibt dann, wie es ist). F\xFCr Rechnungen create_invoice_from_offer. Verschickt nichts.",
     inputSchema: {
       type: "object",
       properties: {
         offer_document_id: int("Dokument-ID des Angebots."),
+        doc_type: str("Default 'auftragsbestaetigung'. Oder 'lieferschein' bzw. der Name eines Dokumenttyps aus status."),
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -2357,9 +2571,12 @@ var writeTools = [
       const positions = docPositions(data);
       if (!positions.length) throw new HeroError(`${offer.nr} hat keine ver\xF6ffentlichten Positionen.`);
       const pm = offer.project_match_id;
-      const typeId = resolveDocumentType(ctx.cfg, "auftragsbestaetigung");
+      const typeId = resolveDocumentType(ctx.cfg, args.doc_type || "auftragsbestaetigung");
+      const base = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.base_type;
+      if (["invoice", "reversal_invoice"].includes(base)) throw new HeroError("Eine Rechnung aus dem Angebot erzeugt create_invoice_from_offer (oder create_partial_invoice), eine Stornorechnung cancel_invoice.");
+      const isConfirmation = base === "confirmation";
       const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
-      if (twin) duplicate(args, `die Auftragsbest\xE4tigung ${twin.nr} vom ${twin.date} zu ${offer.nr}`);
+      if (twin) duplicate(args, `${twin.nr} vom ${twin.date} zu ${offer.nr}`);
       const actions = [
         { set_recipient: await recipientFor(ctx, pm) },
         { add_positions_from_document: { documentId: offerId, selectedPositions: positions.map((x) => x.uid), flowType: "copy", fixedItemNumbers: true } },
@@ -2367,6 +2584,7 @@ var writeTools = [
         ...carriedDiscount(data, offer)
       ];
       const res = sameAmount(await createDocument(ctx, typeId, pm, actions, true), offer, "Angebot");
+      if (!isConfirmation) return { ...res, zu_angebot: offer.nr };
       const status = await ctx.hero.gql(
         `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
         { d: offerId, t: "WON" }
@@ -2920,6 +3138,8 @@ var writeTools = [
         url: str("\xD6ffentlich erreichbare URL der Datei. Alternative zu content_base64."),
         content_base64: str("Dateiinhalt base64-kodiert. Alternative zu url."),
         project_match_id: int("Optional: Projekt, an das die Datei geh\xE4ngt wird."),
+        customer_id: int("Optional: Kontakt, an den die Datei geh\xE4ngt wird (statt an ein Projekt)."),
+        job_id: int("Optional: Auftrag, an den die Datei geh\xE4ngt wird."),
         doc_type: str("Optional, nur mit project_match_id: h\xE4ngt die Datei als eigenst\xE4ndiges Dokument an (z. B. ein fremdes PDF als 'allgemein') statt als lose Datei. Nicht als Rechnung: das verbrauchte eine Rechnungsnummer.")
       },
       required: ["filename"],
@@ -2944,18 +3164,31 @@ var writeTools = [
         );
         return { ...d.upload_document, document_id: d.upload_document?.id, file_upload_uuid: uuid };
       }
-      if (args.project_match_id) {
+      let target = args.project_match_id ?? null;
+      let where = target ? { angehaengt_an_projekt: target } : {};
+      if (!target && args.customer_id) {
+        // A contact's own files live in its pseudo project ("KONT-...").
+        const c = (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { full_name company_name project_matches { id project_nr } } }`, { i: [args.customer_id] })).contacts?.[0];
+        target = (c?.project_matches ?? []).find((x) => String(x.project_nr).startsWith("KONT-"))?.id ?? null;
+        if (!target) throw new HeroError(`Am Kontakt ${args.customer_id} l\xE4sst sich keine Datei ablegen (kein Kontakt-Ordner in HERO). Die Datei ist hochgeladen (file_upload_uuid ${uuid}); an ein Projekt des Kunden h\xE4ngen.`);
+        where = { angehaengt_an_kontakt: c.company_name || c.full_name };
+      }
+      if (target) {
         await ctx.hero.gql(
           `mutation ($u: String!, $t: Int!) {
              upload_image(file_upload_uuid: $u, target: project_match, target_id: $t) {
                id uuid filename url } }`,
-          { u: uuid, t: args.project_match_id }
+          { u: uuid, t: target }
         );
+      } else if (args.job_id) {
+        await ctx.hero.gql(`mutation ($u: String!, $t: Int!) { upload_image(file_upload_uuid: $u, target: field_service_job, target_id: $t) { id } }`, { u: uuid, t: args.job_id });
+        where = { angehaengt_an_auftrag: args.job_id };
       }
       return {
         file_upload_uuid: uuid,
         filename,
-        angehaengt_an_projekt: args.project_match_id ?? null
+        ...where,
+        ...(Object.keys(where).length ? {} : { hinweis: "Die Datei ist hochgeladen, h\xE4ngt aber noch nirgends: project_match_id, customer_id oder job_id angeben, oder die uuid in create_receipt verwenden." })
       };
     }
   }
