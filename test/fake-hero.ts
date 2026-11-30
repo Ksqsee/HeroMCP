@@ -3,6 +3,8 @@ import { buildSchema, graphql } from "graphql";
 
 export const HERO = "https://hero.test/graphql";
 export const KEY = "hero-key";
+/** A colleague's own HERO API key, as used for signing in without an access code. */
+export const OWN_KEY = "own-hero-key-0123456789";
 
 export interface FakeState {
   calls: { url: string; auth: string | null; redirect: string | undefined; query: string; variables: Record<string, unknown> }[];
@@ -20,9 +22,11 @@ const schema = buildSchema(`
     customer_documents(ids: [Int], project_match_ids: [Int], first: Int, offset: Int): [CustomerDocument]
     calendar_events(start: String, end: String, project_match_id: Int, first: Int): [CalendarEvent]
     supply_product_versions(search: String, first: Int, offset: Int): [Product]
-    supply_services(search: String, first: Int, offset: Int): [Service]
+    supply_services(search: String, first: Int): [Service]
     company: Company
+    user: User
   }
+  type User { email: String }
   type Mutation {
     create_contact(contact: ContactInput): Contact
     update_contact(contact: ContactInput): Contact
@@ -80,6 +84,7 @@ const root = (state: FakeState) => ({
   supply_services: (a: any) =>
     page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
   company: () => ({ name: "Muster Bau GmbH" }),
+  user: () => ({ email: "ben@muster-bau.test" }),
   create_contact: (a: any) => ((state.mutated = true), { ...a.contact, id: 99 }),
   update_contact: (a: any) => ((state.mutated = true), { ...anna, ...a.contact }),
   // Like HERO: a project's is_deleted is accepted but ignored.
@@ -96,7 +101,7 @@ export function fakeHero(state: FakeState) {
     const body = (await req.json()) as { query: string; variables?: Record<string, unknown> };
     state.calls.push({ url: req.url, auth: req.headers.get("Authorization"), redirect: init?.redirect, query: body.query, variables: body.variables ?? {} });
     if (state.respond) return state.respond();
-    if (req.headers.get("Authorization") !== `Bearer ${KEY}`) return new Response("unauthorized", { status: 401 });
+    if (![`Bearer ${KEY}`, `Bearer ${OWN_KEY}`].includes(req.headers.get("Authorization") ?? "")) return new Response("unauthorized", { status: 401 });
     const result = await graphql({ schema, source: body.query, variableValues: body.variables, rootValue: root(state) });
     return Response.json(result);
   };

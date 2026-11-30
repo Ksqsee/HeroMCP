@@ -1,6 +1,7 @@
 import OAuthProvider, { type AuthRequest, type OAuthHelpers, OAuthError } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { env as globalEnv } from "cloudflare:workers";
+import { Hero } from "./hero";
 import { buildServer, type Props, type Role } from "./tools";
 
 export interface Env {
@@ -36,6 +37,8 @@ async function userFor(env: Env, codeHash: string): Promise<{ name: string; role
   return { name: value, role };
 }
 
+const VERSION = "3.0.0";
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function page(handle: string, redirectHost: string, error = ""): string {
@@ -54,10 +57,10 @@ button{width:100%;padding:.7rem;font-size:1rem;background:#1d4ed8;color:#fff;bor
 </style></head><body>
 <form method="post">
 <h1>HERO für Claude</h1>
-<p>Geben Sie Ihren persönlichen Zugangscode ein. Claude arbeitet danach in HERO mit Ihren Rechten: lesen, und wenn freigegeben auch ändern oder löschen.</p>
+<p>Geben Sie Ihren persönlichen Zugangscode ein, oder Ihren eigenen HERO-API-Schlüssel (HERO → Einstellungen → API). Claude arbeitet danach in HERO mit Ihren Rechten: lesen, und wenn freigegeben auch anlegen, ändern oder löschen.</p>
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <input type="hidden" name="handle" value="${esc(handle)}">
-<label for="c">Zugangscode</label>
+<label for="c">Zugangscode oder HERO-API-Schlüssel</label>
 <input id="c" name="code" type="password" autocomplete="off" required autofocus>
 <button type="submit">Anmelden</button>
 <p style="margin:1rem 0 0;font-size:.8rem">Zugriff geht an: ${esc(redirectHost)}</p>
@@ -68,6 +71,20 @@ const html = (body: string, headers: Headers, status = 200) => {
   headers.set("Content-Type", "text/html; charset=utf-8");
   return new Response(body, { status, headers });
 };
+
+/**
+ * A person may also sign in with their own HERO API key, as with the earlier hero-mcp: valid when HERO
+ * answers with it. They then work with that key and the write role (create and change, no deletes).
+ */
+async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
+  if (key.length < 20 || /\s/.test(key)) return undefined;
+  try {
+    const d = await new Hero(env.HERO_URL, key).query("query { company { name } user { email } }");
+    return `${d.user?.email ?? "HERO-Nutzer"} (${d.company?.name ?? "eigener Schlüssel"})`;
+  } catch {
+    return undefined;
+  }
+}
 
 async function authorize(request: Request, env: Env): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
@@ -89,12 +106,15 @@ async function authorize(request: Request, env: Env): Promise<Response> {
 
   const form = await request.formData();
   const handle = String(form.get("handle") ?? "");
-  const codeHash = await hashCode(String(form.get("code") ?? ""));
-  const user = (await userFor(env, codeHash))?.name;
+  const input = String(form.get("code") ?? "").trim();
+  const codeHash = await hashCode(input);
+  let user = (await userFor(env, codeHash))?.name;
+  let props: Props = { user: user ?? "", codeHash };
+  if (!user && (user = await ownKeyUser(env, input))) props = { user, codeHash, apiKey: input };
   if (!user) {
     await new Promise((r) => setTimeout(r, 1000)); // slows guessing; codes are 128-bit anyway
     const headers = new Headers({ "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'", "Cache-Control": "no-store" });
-    return html(page(handle, "claude.ai", "Zugangscode ungültig."), headers, 401);
+    return html(page(handle, "claude.ai", "Zugangscode oder API-Schlüssel ungültig."), headers, 401);
   }
   try {
     const approved = await oauth.approveConsent(request, handle);
@@ -103,7 +123,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       userId: codeHash,
       metadata: { user },
       scope: approved.request.scope,
-      props: { user, codeHash } satisfies Props,
+      props,
     });
     console.log(`login ok: ${user}`);
     approved.headers.set("Location", redirectTo);
@@ -114,13 +134,50 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/**
+ * Public tool catalog for the mcp-hub overview (no data, no login): exactly what tools/list gives an
+ * admin, produced by the MCP server itself so the two never drift apart.
+ */
+async function catalog(origin: string, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const list = new Request(`${origin}/mcp`, {
+    method: "POST",
+    // Host explicitly: the MCP handler checks it (DNS rebinding), and a Request built in a Worker has none.
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Host: new URL(origin).host },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  const res = await createMcpHandler(() => buildServer(env.HERO_URL, "", { user: "catalog", codeHash: "" }, "admin"))(list, env, ctx);
+  const text = await res.text();
+  const body = JSON.parse(text.startsWith("{") ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? "{}"));
+  if (!body.result) return Response.json({ error: "catalog unavailable", detail: body.error ?? text.slice(0, 300) }, { status: 502 });
+  const tools = body.result.tools.map(({ name, title, description, inputSchema, annotations }: any) => ({ name, title, description, inputSchema, annotations }));
+  return Response.json(
+    { server: { name: "hero", version: VERSION }, mcpUrl: `${origin}/mcp`, auth: "oauth2", tools },
+    { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } },
+  );
+}
+
+const landing = (origin: string) =>
+  new Response(
+    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HERO MCP</title><style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#18181b;line-height:1.5}code{background:#f4f4f5;padding:.15rem .35rem;border-radius:4px}</style></head><body>
+<h1>HERO MCP</h1>
+<p>Verbindet Claude mit der HERO-Handwerkersoftware: Projekte, Kunden, Angebote, Rechnungen, Termine, Zeiten, Aufträge und Dateien – lesen, anlegen, bearbeiten und (mit Admin-Rolle) löschen.</p>
+<p>In Claude unter <b>Einstellungen → Connectors</b> einen eigenen Connector mit dieser Adresse hinzufügen:<br><code>${esc(origin)}/mcp</code></p>
+<p>Beim Verbinden den persönlichen Zugangscode oder den eigenen HERO-API-Schlüssel eingeben. <a href="/tools.json">Alle Werkzeuge</a></p>
+</body></html>`,
+    { headers: { "Content-Type": "text/html; charset=utf-8" } },
+  );
+
 const mcp = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: Props }) {
+    const { apiKey } = ctx.props;
+    // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
+    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.
     // The role is read on every request too, so a changed role applies at once.
     const user = await userFor(env, ctx.props.codeHash);
     if (!user) return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
-    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role))(request, env, ctx);
+    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV))(request, env, ctx);
   },
 };
 
@@ -128,9 +185,12 @@ const provider = new OAuthProvider<Env>({
   apiRoute: "/mcp",
   apiHandler: mcp as any,
   defaultHandler: {
-    fetch(request: Request, env: Env) {
-      if (new URL(request.url).pathname === "/authorize") return authorize(request, env);
-      return new Response("HERO MCP. In Claude als Connector hinzufügen: <diese Adresse>/mcp", { status: 404 });
+    fetch(request: Request, env: Env, ctx: ExecutionContext) {
+      const { pathname, origin } = new URL(request.url);
+      if (pathname === "/authorize") return authorize(request, env);
+      if (pathname === "/tools.json") return catalog(origin, env, ctx);
+      if (pathname === "/") return landing(origin);
+      return new Response("Nicht gefunden.", { status: 404 });
     },
   } as any,
   authorizeEndpoint: "/authorize",
@@ -144,7 +204,7 @@ const provider = new OAuthProvider<Env>({
   },
   // A removed person cannot refresh their way back in.
   tokenExchangeCallback: async ({ grantType, props, env }) => {
-    if (grantType !== "refresh_token") return;
+    if (grantType !== "refresh_token" || (props as Props).apiKey) return;
     if (!(await userFor(env as Env, (props as Props).codeHash)))
       throw new OAuthError("invalid_grant", { description: "Access revoked" });
   },

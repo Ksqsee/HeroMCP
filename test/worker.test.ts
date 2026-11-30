@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashCode } from "../src/index";
-import { type FakeState, fakeHero, newState } from "./fake-hero";
+import { type FakeState, fakeHero, newState, OWN_KEY } from "./fake-hero";
 
 const ORIGIN = "https://hero-mcp.test";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -63,9 +63,9 @@ function submit(login: { handle: string; cookie: string }, code: string, ip = cr
   });
 }
 
-async function signIn() {
+async function signIn(code = CODE) {
   const login = await openLogin();
-  const res = await submit(login, CODE);
+  const res = await submit(login, code);
   expect(res.status).toBe(302);
   const loc = new URL(res.headers.get("Location")!);
   expect(loc.origin + loc.pathname).toBe(CALLBACK);
@@ -110,19 +110,11 @@ describe("sign-in", () => {
     expect((await mcp(null, "tools/list")).status).toBe(401);
     const list = await mcp(access_token, "tools/list");
     const tools = list.body.result.tools;
-    expect(tools.map((t: any) => t.name).sort()).toEqual([
-      "describe_schema",
-      "get_contact",
-      "get_project",
-      "graphql_query",
-      "list_calendar_events",
-      "list_contacts",
-      "list_documents",
-      "list_products",
-      "list_projects",
-      "list_services",
-      "status",
-    ]);
+    const names = tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["status", "list_projects", "list_services", "describe_schema", "graphql_query"]));
+    // The domain tools taken over from the earlier hero-mcp: their reads for everyone, their writes not.
+    expect(names).toEqual(expect.arrayContaining(["dashboard", "search", "get_project", "list_customers", "list_open_invoices", "download_document"]));
+    expect(names).not.toContain("create_offer");
     expect(tools.every((t: any) => t.annotations?.readOnlyHint === true)).toBe(true);
   });
 
@@ -130,7 +122,7 @@ describe("sign-in", () => {
     const login = await openLogin();
     const bad = await submit(login, "falsch");
     expect(bad.status).toBe(401);
-    expect(await bad.text()).toContain("Zugangscode ungültig");
+    expect(await bad.text()).toContain("ungültig");
     expect((await submit(login, CODE)).status).toBe(302);
   });
 
@@ -232,15 +224,12 @@ describe("tools", () => {
     expect(next.data.has_more).toBe(false);
   });
 
-  it("answers drop empty fields, public file links and HTML", async () => {
+  it("answers drop empty fields and turn HTML into text", async () => {
     const { access_token } = await signIn();
-    const c = await tool(access_token, "get_contact", { id: 7 });
-    expect(Object.keys(c.data)[0]).toBe("id");
-    expect(c.data).not.toHaveProperty("company_name");
-    expect(c.data).not.toHaveProperty("phone_home");
-    const d = await tool(access_token, "list_documents", { project_id: 3 });
-    expect(lastQuery().variables).toMatchObject({ project_match_ids: [3] });
-    expect(d.data.items[0].file_upload).toEqual({ url: "https://files.test/r1.pdf", filename: "r1.pdf" });
+    const p = await tool(access_token, "list_projects", { limit: 1 });
+    expect(Object.keys(p.data.items[0])[0]).toBe("id");
+    expect(p.data.items[0].customer).not.toHaveProperty("company_name");
+    expect(p.data.items[0].customer).not.toHaveProperty("phone_home");
     const s = await tool(access_token, "list_services", { limit: 1 });
     expect(s.data.items[0].description).toMatch(/^Montage inkl\.\nx+$/);
   });
@@ -254,51 +243,25 @@ describe("tools", () => {
     expect(data.note).toContain("next_offset");
   });
 
-  it("products come with their name", async () => {
-    const { access_token } = await signIn();
-    const { data } = await tool(access_token, "list_products", { search: "Rohr" });
-    expect(data.items[0]).toMatchObject({ nr: "303", base_data: { name: "Rohr" } });
-  });
-
-  it("a plain from-date becomes a full-day timestamp and a 12-month window", async () => {
-    const { access_token } = await signIn();
-    await tool(access_token, "list_calendar_events", { from: "2026-02-01" });
-    expect(lastQuery().variables).toMatchObject({ start: "2026-02-01T00:00:00+02:00", end: "2027-02-01T23:59:59+01:00" });
-    const bad = await tool(access_token, "list_calendar_events", { from: "morgen" });
-    expect(bad.isError).toBe(true);
-  });
-
-  it("get_project brings documents with file links and logbook entries", async () => {
-    const { access_token } = await signIn();
-    const { data } = await tool(access_token, "get_project", { id: "2" });
-    expect(lastQuery().variables).toEqual({ ids: [2] });
-    expect(data.project_nr).toBe("P-2");
-    expect(data.customer_documents[0]).toMatchObject({ nr: "R-1", file_upload: { url: "https://files.test/r1.pdf" } });
-    expect(data.histories[0].custom_title).toBe("Anruf");
-  });
-
   it("lists with a page size but no offset argument fetch only what the page needs", async () => {
     const { access_token } = await signIn();
-    const { data } = await tool(access_token, "list_calendar_events", { limit: 2, offset: 1, arguments: { start: "2026-02-01" } });
+    const { data } = await tool(access_token, "list_services", { limit: 2, offset: 1 });
     expect(data.items.map((e: any) => e.id)).toEqual([2, 3]);
     expect(data).toMatchObject({ has_more: true, next_offset: 3 });
-    expect(lastQuery().variables).toEqual({ start: "2026-02-01", first: 4 });
+    expect(lastQuery().variables).toEqual({ first: 4 });
   });
 
-  it("unknown arguments and missing search fail with a helpful message", async () => {
+  it("unknown arguments fail with a helpful message", async () => {
     const { access_token } = await signIn();
-    const bad = await tool(access_token, "list_documents", { arguments: { drop_table: 1 } });
+    const bad = await tool(access_token, "list_projects", { arguments: { drop_table: 1 } });
     expect(bad.isError).toBe(true);
-    expect(bad.text).toContain("Available: ids: [Int], project_match_ids: [Int]");
-    const noSearch = await tool(access_token, "list_documents", { search: "R-1" });
-    expect(noSearch.isError).toBe(true);
-    expect(noSearch.text).toContain("no free-text search");
+    expect(bad.text).toContain("Available: ids: [Int], search: String");
   });
 
   it("numbers sent as strings are coerced to the schema's types", async () => {
     const { access_token } = await signIn();
-    await tool(access_token, "list_documents", { arguments: '{"project_match_ids": "3"}', limit: "5" });
-    expect(lastQuery().variables).toMatchObject({ project_match_ids: [3], first: 6 });
+    await tool(access_token, "list_projects", { arguments: '{"ids": "3"}', limit: "5" });
+    expect(lastQuery().variables).toMatchObject({ ids: [3], first: 6 });
   });
 
   it("describe_schema shows queries but never mutations", async () => {
@@ -332,7 +295,7 @@ describe("tools", () => {
 
   it("ids cannot smuggle GraphQL into the query", async () => {
     const { access_token } = await signIn();
-    const r = await tool(access_token, "get_contact", { id: "7) { id } } mutation { delete_contact(id: 7" });
+    const r = await tool(access_token, "list_projects", { customer_id: "7) { id } } mutation { delete_contact(id: 7" });
     expect(r.isError).toBe(true);
     expect(hero.mutated).toBe(false);
   });
@@ -346,7 +309,7 @@ describe("writes", () => {
     const { access_token } = await signIn();
     expect(await toolNames(access_token)).not.toContain("hero_write");
     await asRole("write");
-    expect(await toolNames(access_token)).toEqual(expect.arrayContaining(["hero_write", "add_logbook_entry"]));
+    expect(await toolNames(access_token)).toEqual(expect.arrayContaining(["hero_write", "create_offer", "add_logbook_note"]));
     expect(await toolNames(access_token)).not.toContain("hero_delete");
     await asRole("admin");
     const tools = (await mcp(access_token, "tools/list")).body.result.tools;
@@ -369,10 +332,13 @@ describe("writes", () => {
     expect(missing.isError).toBe(true);
   });
 
-  it("add_logbook_entry writes on the project", async () => {
+  it("hero_write runs a logbook entry with its enum and coerced id", async () => {
     await asRole("write");
     const { access_token } = await signIn();
-    const r = await tool(access_token, "add_logbook_entry", { project_id: 3, text: "Kunde angerufen" });
+    const r = await tool(access_token, "hero_write", {
+      write: "add_logbook_entry",
+      arguments: { logbook_entry: { target: "project_match", target_id: "3", custom_text: "Kunde angerufen" } },
+    });
     expect(r.data.result.custom_text).toBe("Kunde angerufen");
     expect(lastQuery().variables).toEqual({ logbook_entry: { target: "project_match", target_id: 3, custom_text: "Kunde angerufen" } });
   });
@@ -424,5 +390,57 @@ describe("writes", () => {
       tool: "hero_write",
       arguments: { logbook_entry: { custom_text: "String!", target: "HistoryTargetEnum (one of: project_match, field_service_job)" } },
     });
+  });
+});
+
+describe("domain tools", () => {
+  it("their input is validated inside the Worker runtime, with numbers sent as text accepted", async () => {
+    const { access_token } = await signIn();
+    const missing = await tool(access_token, "get_customer", {});
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("customer_id");
+    // Valid after "7" becomes 7; it then runs and reaches HERO (whose answer the fake cannot give).
+    const ran = await tool(access_token, "get_customer", { customer_id: "7" });
+    expect(ran.text).not.toMatch(/Input validation|Code generation/);
+    expect(hero.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("own HERO key", () => {
+  it("signing in with one's own HERO key works with that key and the write role", async () => {
+    const { access_token } = await signIn(OWN_KEY);
+    const { data } = await tool(access_token, "status", {});
+    expect(data).toMatchObject({ user: "ben@muster-bau.test (Muster Bau GmbH)", role: "write" });
+    expect(hero.calls.at(-1)!.auth).toBe(`Bearer ${OWN_KEY}`);
+    const names = (await mcp(access_token, "tools/list")).body.result.tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["hero_write", "create_offer", "record_payment"]));
+    expect(names).not.toContain("hero_delete");
+  });
+
+  it("a key HERO does not accept is refused like a wrong code", async () => {
+    const login = await openLogin();
+    const res = await submit(login, "not-a-hero-key-0123456789");
+    expect(res.status).toBe(401);
+    expect(await res.text()).toContain("ungültig");
+  });
+});
+
+describe("mcp-hub", () => {
+  it("serves the public tool catalog the hub reads, without login and without asking HERO", async () => {
+    const res = await call("/tools.json");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const body = (await res.json()) as any;
+    expect(body.server).toMatchObject({ name: "hero", version: "3.0.0" });
+    const names = body.tools.map((t: any) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["dashboard", "create_offer", "hero_write", "hero_delete"]));
+    expect(body.tools.find((t: any) => t.name === "create_offer").inputSchema.properties).toHaveProperty("positions");
+    expect(hero.calls.length).toBe(0);
+  });
+
+  it("has a landing page that says how to connect", async () => {
+    const res = await call("/");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(`${ORIGIN}/mcp`);
   });
 });

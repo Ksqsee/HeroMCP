@@ -1,18 +1,29 @@
 # hero-mcp
 
 An MCP server that lets Claude work in [HERO Software](https://hero-software.de)
-(Handwerkersoftware): look up contacts, projects, documents, appointments and
-articles, and, for people allowed to, create, change and delete anything HERO's API
-offers. It runs as a Cloudflare Worker, and colleagues connect it in Claude as a
-connector. It is built the same way as
-[DocuwareMCP](https://github.com/Ksqsee/DocuwareMCP)'s Worker.
+(Handwerkersoftware): look things up, write offers and invoices, book time and
+payments, upload files, and, for people allowed to, change and delete anything
+HERO's API offers. It runs as a Cloudflare Worker (`hero-mcp`, listed in the
+mcp-hub), and people connect it in Claude as a connector.
 
-**Each person gets a role** with their access code:
+Version 3 merges two servers: the domain tools of the earlier hub `hero-mcp`
+(`src/domain.ts`, taken over with fixes, see below) and this repository's roles,
+generic writes and safeguards.
+
+## Signing in and roles
+
+People connect with **either**
+
+- a **personal access code** (`npm run user -- add …`): Claude then uses the
+  company's HERO API key (a Worker secret nobody sees), with the person's role; or
+- their **own HERO API key** (HERO → Einstellungen → API), as with the earlier
+  server: Claude uses that key, with the `write` role. It is kept only inside the
+  encrypted grant; regenerating the key in HERO ends the access.
 
 | Role | May |
 | --- | --- |
-| `read` (default) | look everything up; nothing can be changed |
-| `write` | also create and change (`hero_write`, `add_logbook_entry`) |
+| `read` (default for codes) | look everything up; nothing can be changed |
+| `write` | also create and change (the domain write tools and `hero_write`) |
 | `admin` | also delete and everything that cannot be undone or leaves HERO (`hero_delete`) |
 
 Reading tools reject any GraphQL that is not a `query` before it leaves the Worker.
@@ -22,50 +33,61 @@ everyone: `delete_company_account` (deletes the whole HERO account) and
 
 ```
 Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (login + tools by role)
-                                                     │  company HERO API key (secret)
+                                                     │  company key, or the person's own key
                                                      ▼
                                      login.hero-software.de/api/external/v7/graphql
 ```
 
 ## Tools
 
+**Everyday work** (`src/domain.ts`):
+
+| Read (all roles) | Write (`write` and `admin`) |
+| --- | --- |
+| `dashboard` – open invoices, next 7 days' appointments, open jobs | `create_customer`, `create_project` |
+| `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
+| `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
+| `list_customers`, `get_customer` | `create_job`, `create_checklist` |
+| `list_documents`, `download_document`, `download_file` | `create_article` (with sales price) |
+| `list_open_invoices`, `get_payment_status`, `list_receipts` | `record_payment` (reads it back) |
+| `list_articles`, `get_stock` | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
+| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `create_lead`, `upload_file`, `attach_pdf` |
+
+**Everything else:**
+
 | Tool | What it does |
 | --- | --- |
-| `status` | Checks the HERO connection and shows the company and who is signed in |
-| `list_contacts` | Contacts with address (`search`) |
-| `get_contact` | One contact by id |
-| `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`) |
-| `get_project` | One project with contact person, documents (PDF links) and logbook entries |
-| `list_documents` | Offers, order confirmations, invoices, delivery notes with PDF links (`project_id`) |
-| `list_calendar_events` | Appointments (`from`, `to`, `project_id`) |
-| `list_products` | Articles with name, manufacturer, unit and price (`search`) |
-| `list_services` | Services (Leistungen) with description and price (`search`) |
-| `describe_schema` | Shows the HERO data model: the read queries, their arguments and each type's fields |
-| `graphql_query` | Any read-only GraphQL query, for things the tools above don't cover |
-| `add_logbook_entry` | *write:* a logbook entry on a project |
-| `hero_write` | *write:* any HERO operation that creates or changes (85 operations: contacts, projects, documents, payments, articles, services, tasks, time tracking, absences, checklists, custom fields, …) |
-| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, webhooks, calendar share links, document status transitions, approving receipts |
+| `status` | The HERO connection, company, who is signed in and their role |
+| `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`, paging) |
+| `list_services` | Services (Leistungen) with description and price |
+| `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
+| `graphql_query` | Any read-only GraphQL query |
+| `hero_write` | *write:* any of HERO's 85 create/change operations |
+| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
 
-`describe_schema` with an operation's name (e.g. `create_contact`) shows its
-arguments with every input field, so Claude can fill a write correctly. Writes are
-checked against HERO's schema before they are sent: a misspelt field or a missing
-required argument comes back as a clear message, and numbers sent as text are
-fixed. `hero_delete` is marked destructive, so Claude asks before it runs. Where
-HERO quietly ignores a delete (projects cannot be deleted through the API), the
-tool says so instead of reporting success. Lists hide deleted entries unless
-`arguments: { show_deleted: true }` is given. The Worker log records who ran which
-write, never the data.
+Writes through `hero_write`/`hero_delete` are checked against HERO's schema before
+they are sent (misspelt field, missing required argument → clear message). Where
+HERO quietly ignores a delete (projects), the tool says so. Lists hide deleted
+entries unless `arguments: { show_deleted: true }` is given. The Worker log records
+who ran which write, never the data. Numbers sent as text (`"7023369"`, `"19,90"`)
+are accepted everywhere.
 
-Every list takes `limit` (default 25, at most 200) and `offset`, and says
-`has_more` and `next_offset` when there is more. The tools read HERO's schema at
-runtime, fetch every plain field of each object, and use HERO's own paging and
-search arguments where they exist. User input always travels as GraphQL
-variables, never pasted into the query text.
+### Fixed when the domain tools were taken over
 
-The tools are forgiving with what Claude sends: ids and numbers as text or
-number, an empty search, a plain day such as `2026-03-01` (it becomes HERO's
-timestamp for the whole day in German time), or only `from` without `to` (HERO
-allows at most 13 months of appointments, so this becomes a 12-month window).
+These were wrong in the earlier server, found by running every tool against HERO:
+
+- `dashboard`, `list_open_invoices`, `list_calendar`, `list_jobs`, `list_receipts`
+  failed: HERO no longer accepts `orderBy: "date desc"`; now `last: N, orderBy: "date"`.
+- Open amounts were net minus gross payments: a paid invoice showed −19 %, open ones
+  19 % too little. Now gross (`value + vat`), with `netto` alongside.
+- `create_invoice_from_offer` / `create_document "rechnung"` could create a
+  **Stornorechnung**, and offers could become **Wartungsangebote**: document types were
+  picked by a name containing the word. Now by HERO's `base_type`.
+- Invoices of deleted document types and invoices HERO marks as paid were counted
+  wrongly in open items.
+- `upload_file` / `attach_pdf` failed: HERO now files lead uploads as documents.
+- `schedule_appointment` filed appointments without a category under whichever came
+  first ("Schlechtwetter"); it now asks for one. `§13b` invoices default to 0 % VAT.
 
 Answers stay small: empty fields are left out, HTML texts become plain text, and
 an answer longer than 60,000 characters (what Claude accepts from a tool) loses
@@ -79,7 +101,8 @@ returns exactly what HERO sends.
 HERO gives out **one API key per company**, and that key can do everything. The key
 therefore only exists as a Worker secret, and colleagues never see it; what each
 person may do is set by their role, which is checked on every request. Each
-colleague signs in with a **personal access code** instead:
+colleague signs in with a **personal access code** instead (or their own HERO key,
+see above):
 
 - Codes are stored only as SHA-256 hashes in Workers KV.
 - Removing a person stops their access within about a minute, even for sessions
@@ -108,7 +131,8 @@ npm run deploy
 
 Then, in Claude (Team/Enterprise: organization settings → **Connectors**), add a
 custom connector with the URL `https://<your-worker>/mcp`. Each colleague clicks
-**Connect** and enters their access code.
+**Connect** and enters their access code or HERO key. `GET /tools.json` is the
+public tool catalog the mcp-hub overview reads; `GET /` explains how to connect.
 
 ## Managing colleagues
 
@@ -150,6 +174,11 @@ schema changed, the run fails, GitHub e-mails you, and the run summary lists
 what changed. The check only reads the schema, never business data.
 
 ## Good to know
+
+- HERO's API cannot delete projects, and cannot delete or withdraw published
+  invoices (cancel them in HERO with a Stornorechnung).
+- `upload_file`, `attach_pdf` and `create_lead` go through HERO's lead API, which
+  always creates a project (uploads land in an "Upload-Eingang" inbox project).
 
 - Everything Claude reads from HERO is sent to Anthropic. Whoever signs in sees
   everything the company's API key can read.

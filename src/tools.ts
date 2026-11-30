@@ -1,10 +1,13 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
+import { checkVariables, domainTools, getConfig } from "./domain";
 import { z } from "zod";
 import { argName, buildQuery, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
 
 export interface Props {
   user: string;
   codeHash: string;
+  /** Set when the person signed in with their own HERO API key instead of an access code (kept encrypted in the grant). */
+  apiKey?: string;
 }
 
 /** read: the read tools. write: also create and change. admin: also delete and everything final. */
@@ -128,21 +131,27 @@ async function run(fn: () => Promise<unknown>, raw = false) {
   }
 }
 
+// The domain tools' messages are written for the person (missing argument, unknown document type …),
+// so every error goes back as text, with HERO's own detail when there is one.
+async function runDomain(fn: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: fit(await fn()) }] };
+  } catch (e) {
+    const { message, detail } = e as { message: string; detail?: unknown };
+    const text = detail ? `${message}\n${JSON.stringify(detail).slice(0, 600)}` : message;
+    return { isError: true, content: [{ type: "text" as const, text }] };
+  }
+}
+
 // Models send ids and numbers as either strings or numbers; accept both.
 const idArg = z.coerce.string().regex(/^[\w-]{1,64}$/, "id must be a HERO id as returned by a list tool");
-const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "use a date like 2026-03-31");
 
 /** A simple named filter that maps onto whichever of these HERO arguments the live schema has. */
 interface Filter {
   args: string[];
   describe: string;
-  /** A date; a plain day becomes HERO's timestamp format, covering the whole day in German time. */
-  date?: "start" | "end";
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-// +02:00 at the start and +01:00 at the end cover the full day in both summer and winter time.
-const toTimestamp = (v: string, edge: "start" | "end") => (DAY.test(v) ? (edge === "start" ? `${v}T00:00:00+02:00` : `${v}T23:59:59+01:00`) : v);
 
 interface ListTool {
   tool: string;
@@ -152,47 +161,14 @@ interface ListTool {
   filters?: Record<string, Filter>;
 }
 
-const PROJECT: Filter = { args: ["project_match_ids", "project_match_id"], describe: "Only entries of this project (id from list_projects)" };
-
 const LISTS: ListTool[] = [
-  {
-    tool: "list_contacts",
-    field: "contacts",
-    description: "Find contacts (customers, suppliers, partners) with their address. Use search for a name, company, e-mail or customer number.",
-    spec: { address: {} },
-  },
   {
     tool: "list_projects",
     field: "project_matches",
     description:
       "Find projects (Projekte/Aufträge) with customer, address, trade (measure) and current status. Use search for a project number, name or street; use customer_id for all projects of one customer.",
     spec: { measure: {}, customer: {}, address: {}, current_project_match_status: {} },
-    filters: { customer_id: { args: ["customer_id"], describe: "Only projects of this customer (contact id from list_contacts)" } },
-  },
-  {
-    tool: "list_documents",
-    field: "customer_documents",
-    description:
-      "List customer documents (Angebote, Auftragsbestätigungen, Rechnungen, Lieferscheine …) with amount, status and a link to the PDF. Use project_id for one project's documents.",
-    spec: { file_upload: {} },
-    filters: { project_id: PROJECT },
-  },
-  {
-    tool: "list_calendar_events",
-    field: "calendar_events",
-    description: "List calendar appointments (Termine). Use from/to for a date range (at most 13 months; without dates HERO only shows the days around today) and project_id for one project's appointments.",
-    spec: { category: {} },
-    filters: {
-      from: { args: ["start", "startDate"], describe: "First day, e.g. 2026-03-01", date: "start" },
-      to: { args: ["end", "endDate"], describe: "Last day (included), e.g. 2026-03-31", date: "end" },
-      project_id: PROJECT,
-    },
-  },
-  {
-    tool: "list_products",
-    field: "supply_product_versions",
-    description: "Find articles in the product master data (Artikelstamm) with name, manufacturer, unit and price. Use search for a name or article number.",
-    spec: { base_data: {} },
+    filters: { customer_id: { args: ["customer_id"], describe: "Only projects of this customer (id from list_customers or search)" } },
   },
   {
     tool: "list_services",
@@ -214,24 +190,11 @@ function listInput(l: ListTool) {
   const input: Record<string, z.ZodType> = {
     search: z.string().max(200).optional().describe("Free-text search, if HERO supports it for this list"),
   };
-  for (const [name, f] of Object.entries(l.filters ?? {})) input[name] = (f.date ? dateArg : idArg).optional().describe(f.describe);
+  for (const [name, f] of Object.entries(l.filters ?? {})) input[name] = idArg.optional().describe(f.describe);
   return { ...input, ...pageInput };
 }
 
-// HERO answers at most 13 months of appointments and fills a missing end with today,
-// so a lone from/to becomes a 12-month window instead of an error.
-function completeRange(input: Record<string, any>) {
-  const shift = (day: string, months: number) => {
-    const d = new Date(`${day.slice(0, 10)}T12:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() + months);
-    return d.toISOString().slice(0, 10);
-  };
-  if (input.from && !input.to) input.to = shift(input.from, 12);
-  else if (input.to && !input.from) input.from = shift(input.to, -12);
-}
-
 async function list(hero: Hero, l: ListTool, input: Record<string, any>) {
-  if (l.filters?.from && l.filters?.to) completeRange(input);
   const { search, limit, offset, arguments: extra } = input as { search?: string; limit: number; offset: number; arguments?: Record<string, unknown> };
   const schema = await hero.schema();
   const args: Record<string, unknown> = { ...extra };
@@ -245,7 +208,7 @@ async function list(hero: Hero, l: ListTool, input: Record<string, any>) {
     const arg = argName(schema, l.field, f.args);
     if (!arg) throw new InputError(`This HERO account cannot filter "${l.field}" by ${name}.`);
     // List-typed arguments get wrapped and numbers coerced by buildQuery.
-    args[arg] = f.date ? toTimestamp(input[name], f.date) : input[name];
+    args[arg] = input[name];
   }
   // HERO lists deleted entries unless told not to; hide them unless the caller asks via arguments.
   const deleted = argName(schema, l.field, ["show_deleted", "showDeleted"]);
@@ -267,17 +230,6 @@ async function list(hero: Hero, l: ListTool, input: Record<string, any>) {
   return page;
 }
 
-async function getOne(hero: Hero, field: string, id: string, spec: Spec) {
-  const schema = await hero.schema();
-  const name = argName(schema, field, ID_ARGS);
-  if (!name) throw new InputError(`HERO cannot look up "${field}" by id.`);
-  const { query, variables } = buildQuery(schema, field, { [name]: name === "ids" ? [id] : id }, spec);
-  const result = (await hero.query(query, variables))[field];
-  const item = Array.isArray(result) ? result[0] : result;
-  if (!item) throw new InputError(`No ${field} entry with id ${id}. Ids come from the list tools.`);
-  return item;
-}
-
 /** An input type's fields, with nested input types spelled out (two levels), so Claude can fill a write correctly. */
 function inputShape(schema: Schema, ref: TypeRef, depth = 2): unknown {
   const t = schema.types.get(namedType(ref));
@@ -286,11 +238,43 @@ function inputShape(schema: Schema, ref: TypeRef, depth = 2): unknown {
   return Object.fromEntries((t.inputFields ?? []).map((f) => [f.name, inputShape(schema, f.type, depth - 1)]));
 }
 
+interface DomainTool {
+  name: string;
+  title?: string;
+  description: string;
+  inputSchema: any;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  handler: (args: unknown, ctx: unknown) => Promise<unknown>;
+}
+
+/** Numbers sent as text ("7023369", "2,5") become numbers where the JSON schema asks for one, and the other way round. */
+export function numbersFromText(schema: any, v: unknown): unknown {
+  if (schema?.type === "string" && typeof v === "number") return String(v);
+  if (schema?.type === "integer" || schema?.type === "number") {
+    const n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : NaN;
+    return typeof v === "string" && v.trim() !== "" && !Number.isNaN(n) ? n : v;
+  }
+  if (schema?.type === "array" && Array.isArray(v)) return v.map((x) => numbersFromText(schema.items, x));
+  if (schema?.properties && v && typeof v === "object" && !Array.isArray(v))
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, numbersFromText(schema.properties[k], x)]));
+  return v;
+}
+
+/** The JSON schema as the SDK's input schema, forgiving about numbers sent as text. */
+function lenient(schema: any) {
+  const inner = fromJsonSchema(schema);
+  const std = inner["~standard"];
+  return { ...inner, "~standard": { ...std, validate: (v: unknown) => std.validate(numbersFromText(schema, v)) } } as typeof inner;
+}
+
+// Without KV (only in tests that pass none) the company settings are simply read every time.
+const noCache = { get: async () => null, put: async () => {} } as unknown as KVNamespace;
+
 const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_write");
 
-export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read"): McpServer {
+export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace): McpServer {
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "2.0.0" });
+  const server = new McpServer({ name: "hero", version: "3.0.0" });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -322,37 +306,37 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     );
   }
 
-  server.registerTool(
-    "get_contact",
-    {
-      description: "Get one contact with its address, by the id from list_contacts.",
-      inputSchema: { id: idArg },
-      annotations: readOnly,
-    },
-    ({ id }) => run(() => getOne(hero, "contacts", id, { address: {} })),
-  );
-
-  server.registerTool(
-    "get_project",
-    {
-      description:
-        "Get one project by the id from list_projects: customer, contact person, address, status, its documents (with PDF links) and its logbook (Logbuch) entries.",
-      inputSchema: { id: idArg },
-      annotations: readOnly,
-    },
-    ({ id }) =>
-      run(() =>
-        getOne(hero, "project_matches", id, {
-          measure: {},
-          customer: { address: {} },
-          contact: {},
-          address: {},
-          current_project_match_status: {},
-          customer_documents: { file_upload: {} },
-          histories: {},
+  // The domain tools (dashboard, search, offers, invoices, uploads …) need the company's settings
+  // (document types, project steps), which getConfig reads once and caches in KV for 12 hours.
+  let context: Promise<unknown> | undefined;
+  const domainContext = () =>
+    (context ??= (async () => {
+      const h = {
+        gql: (q: string, v: Record<string, unknown> = {}) => (checkVariables(q, v), hero.gql(q, v)),
+        lead: (body: Record<string, unknown>) => hero.lead(body),
+        leadMultipart: (form: FormData) => hero.lead(form),
+      };
+      return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv };
+    })());
+  for (const t of domainTools as DomainTool[]) {
+    const writes = !t.annotations?.readOnlyHint;
+    if (writes && role === "read") continue; // all domain writes only create, so the write role is enough
+    server.registerTool(
+      t.name,
+      {
+        title: t.title,
+        description: t.description,
+        inputSchema: lenient(t.inputSchema),
+        annotations: { readOnlyHint: !writes, destructiveHint: false, openWorldHint: false, ...t.annotations },
+      },
+      (args) =>
+        runDomain(async () => {
+          const out = await t.handler(args, await domainContext());
+          if (writes) console.log(`write by ${props.user}: ${t.name}`);
+          return out;
         }),
-      ),
-  );
+    );
+  }
 
   server.registerTool(
     "describe_schema",
@@ -451,20 +435,6 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ write: name, arguments: args }) => run(() => write(name, args, false)),
-  );
-
-  server.registerTool(
-    "add_logbook_entry",
-    {
-      description: "Write a logbook (Logbuch) entry on a project, e.g. a note about a phone call or a site visit.",
-      inputSchema: {
-        project_id: idArg.describe("Project id from list_projects"),
-        text: z.string().min(1).max(20_000).describe("The entry text"),
-      },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    ({ project_id, text }) =>
-      run(() => write("add_logbook_entry", { logbook_entry: { target: "project_match", target_id: project_id, custom_text: text } }, false)),
   );
 
   if (role !== "admin") return server;

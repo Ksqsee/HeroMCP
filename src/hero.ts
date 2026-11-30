@@ -124,6 +124,31 @@ export class Hero {
     return this.send(query, variables);
   }
 
+  /** For the domain tools: runs a document as a read or as a single write, whichever it is. */
+  gql(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
+    const op = operations(query)[0];
+    const write = op?.kind === Kind.OPERATION_DEFINITION && op.operation === "mutation";
+    return write ? this.mutate(query, variables) : this.query(query, variables);
+  }
+
+  /** HERO's lead API (creates a project; the only way to upload a file). Body: JSON object or multipart form. */
+  async lead(body: Record<string, unknown> | FormData): Promise<any> {
+    const form = body instanceof FormData;
+    const resp = await fetch(`${new URL(this.url).origin}/api/v1/Projects/create`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", ...(form ? {} : { "Content-Type": "application/json" }) },
+      body: form ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    });
+    const text = await resp.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new HeroError(`HERO lead API HTTP ${resp.status}`, resp.status);
+    }
+  }
+
   private async send(query: string, variables: Record<string, unknown>): Promise<Record<string, any>> {
     let resp: Response;
     try {

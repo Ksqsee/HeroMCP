@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { gross, resolveDocumentType } from "../src/domain";
+import { numbersFromText } from "../src/tools";
+
+// The document types of the HERO test account, where name matching used to pick the wrong ones.
+const cfg = {
+  companyName: "Test",
+  documentTypes: {},
+  documentTypeNames: [],
+  documentTypeList: [
+    { id: 1, name: "Stornorechnung - Briefpapier", base_type: "reversal_invoice" },
+    { id: 2, name: "Rechnung §13b - Briefpapier", base_type: "invoice" },
+    { id: 3, name: "Rechnung - Briefpapier", base_type: "invoice" },
+    { id: 4, name: "Wartungsangebot - Briefpapier", base_type: "offer" },
+    { id: 5, name: "Angebot - Briefpapier", base_type: "offer" },
+    { id: 6, name: "Auftragsbestätigung - Briefpapier", base_type: "confirmation" },
+  ],
+};
+
+describe("domain fixes", () => {
+  it("document types resolve by HERO's base type, not by a name that merely contains the word", () => {
+    expect(resolveDocumentType(cfg, "rechnung")).toBe(3);
+    expect(resolveDocumentType(cfg, "rechnung13b")).toBe(2);
+    expect(resolveDocumentType(cfg, "angebot")).toBe(5);
+    expect(resolveDocumentType(cfg, "auftragsbestaetigung")).toBe(6);
+    expect(() => resolveDocumentType(cfg, "lieferschein")).toThrow("Verfügbar");
+  });
+
+  it("what is owed is the gross amount (HERO's value is net)", () => {
+    expect(gross({ value: 74.8, vat: 14.21 })).toBe(89.01);
+    expect(gross({ value: 250 })).toBe(250);
+  });
+
+  it("numbers sent as text become numbers where the schema wants them, nested too, and back", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        nr: { type: "string" },
+        positions: { type: "array", items: { type: "object", properties: { unit_price: { type: "number" }, name: { type: "string" } } } },
+      },
+    };
+    expect(numbersFromText(schema, { id: "42", nr: 7, positions: [{ unit_price: "19,90", name: "3" }] })).toEqual({
+      id: 42,
+      nr: "7",
+      positions: [{ unit_price: 19.9, name: "3" }],
+    });
+    expect(numbersFromText(schema, { id: "abc" })).toEqual({ id: "abc" });
+  });
+});
