@@ -237,12 +237,15 @@ export async function mutationCases(schema: Schema) {
   // --- Folders, custom fields, templates, calendar imports, project types ----------------------
   await step("FileUploadFolder_CreateFileUploadFolder", { name: "MCP-Check Ordner" }, { keep: (r) => (fx.folderId = r.id) });
   await step("FileUploadFolder_UpdateFileUploadFolder", () => need(fx.folderId) && { id: String(fx.folderId), name: "MCP-Check Ordner (geändert)" });
-  await step("create_custom_field_schema", { relates: "project" }, { keep: (r) => (fx.cfSchemaId = r.schemaId ?? r.id) });
+  // HERO cannot delete a custom field schema, so an existing one is reused instead of adding one per run.
+  fx.cfSchemaId = (await gql(`{ custom_fields_schemas(last: 1) { schemaId } }`)).custom_fields_schemas?.[0]?.schemaId;
+  if (fx.cfSchemaId) skip("create_custom_field_schema", "untested", "not run: a schema exists and HERO cannot delete schemas (worked on 2026-11-30)");
+  else await step("create_custom_field_schema", { relates: "project" }, { keep: (r) => (fx.cfSchemaId = r.schemaId ?? r.id) });
   await step("add_custom_fields_to_schema", () => need(fx.cfSchemaId) && { schemaId: String(fx.cfSchemaId), properties: [{ label: "MCP-Check Feld", position: 1, type: "text" }] }, {
     keep: (r) => (fx.cfPropertyUuid = r.properties?.find?.((p: any) => p.label?.startsWith("MCP-Check"))?.uuid),
   });
   if (fx.cfSchemaId && !fx.cfPropertyUuid) {
-    const s = await gql(`{ custom_fields_schemas(first: 20) { schemaId properties { uuid label } } }`);
+    const s = await gql(`{ custom_fields_schemas(last: 5) { schemaId properties { uuid label } } }`);
     fx.cfPropertyUuid = s.custom_fields_schemas?.find((x: any) => String(x.schemaId) === String(fx.cfSchemaId))?.properties?.find((p: any) => p.label?.startsWith("MCP-Check"))?.uuid;
   }
   await step("update_custom_fields_in_schema", () => need(fx.cfSchemaId, fx.cfPropertyUuid) && { schemaId: String(fx.cfSchemaId), properties: [{ uuid: fx.cfPropertyUuid, label: "MCP-Check Feld (geändert)" }] });
@@ -339,7 +342,7 @@ export async function toolCases(readsOnly: boolean) {
   await check("list_open_invoices", {}, (d) => typeof d?.summe === "number");
   seen.add("list_documents (all projects)");
   record("tool", "list_documents (all projects)", judge(await tool("list_documents", { limit: 5 }), (d) => Array.isArray(d?.dokumente)));
-  await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.id === fx.receiptId));
+  await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.receipt_id === fx.receiptId));
   await check("list_calendar", range, (d) => found(d?.termine, (t) => t.id === fx.eventId));
   await check("list_customers", { search: "MCP-Check", limit: 5 }, (d) => found(d?.kontakte, (k) => k.id === fx.contactId));
   await check("list_articles", { search: "MCP-CHECK", limit: 5 }, (d) => found(d?.artikel, (a) => a.product_id === fx.productId));

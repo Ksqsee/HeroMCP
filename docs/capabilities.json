@@ -60,7 +60,7 @@
  "write:WageGroup_SaveWageGroup": "works",
  "write:FileUploadFolder_CreateFileUploadFolder": "works",
  "write:FileUploadFolder_UpdateFileUploadFolder": "works",
- "write:create_custom_field_schema": "works",
+ "write:create_custom_field_schema": "untested",
  "write:add_custom_fields_to_schema": "works",
  "write:update_custom_fields_in_schema": "works",
  "write:set_custom_field_value": "works",

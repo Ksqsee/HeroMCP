@@ -33,6 +33,8 @@ function berlin(v, timeOfDay) {
     .formatToParts(new Date(`${s}Z`)).find((x) => x.type === "timeZoneName");
   return s + (part?.value.replace("GMT", "") || "+00:00");
 }
+/** An ISO time as German local time ("2026-12-03 14:00"), for answers. */
+var local = (iso) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16) : iso);
 var TIME_HINT = "Uhrzeit als '2026-12-01T09:00' (deutsche Ortszeit) oder ISO mit Offset.";
 
 /** Invoices that a Stornorechnung refers to: invoice id -> number of the Stornorechnung. */
@@ -379,7 +381,7 @@ var readTools = [
            address { street zipcode city }
            customer_documents(first: 30) { id nr type value vat date status_code status_name }
            file_uploads(first: 30) { uuid filename type created } }
-           project_histories(project_match_id: $i, last: 10) { created author_name custom_title custom_text } }`,
+           project_histories(project_match_id: $i, last: 10, show_system_histories: false) { created author_name custom_title custom_text } }`,
         { i: id }
       );
       const p = d.project_match;
@@ -663,7 +665,7 @@ var readTools = [
   {
     name: "list_open_invoices",
     title: "Offene Posten",
-    description: "Offene Posten: wer schuldet was, am l\xE4ngsten \xFCberf\xE4llige zuerst. Alle Betr\xE4ge brutto. Stornierte, gel\xF6schte und bezahlte Rechnungen sind nicht dabei. Die Liste ist vollst\xE4ndig (alle Rechnungen werden gepr\xFCft).",
+    description: "Offene Posten der Kunden (Forderungen; was wir Lieferanten schulden, zeigt list_receipts): wer schuldet was, am l\xE4ngsten \xFCberf\xE4llige zuerst. Alle Betr\xE4ge brutto. Stornierte, gel\xF6schte und bezahlte Rechnungen sind nicht dabei. Die Liste ist vollst\xE4ndig (alle Rechnungen werden gepr\xFCft).",
     inputSchema: {
       type: "object",
       properties: { overdue_only: bool("Nur \xFCberf\xE4llige Rechnungen. Default false.") },
@@ -780,7 +782,12 @@ var readTools = [
       const c = d.Receipt_Receipts;
       return {
         anzahl: c?.totalCount ?? 0,
-        belege: (c?.edges ?? []).map((e) => ({ ...e.node, id: Number(e.node.id) }))
+        belege: (c?.edges ?? []).map(({ node: { id, customerCompanyName, statusCode, listStatus, type, ...r } }) => ({
+          receipt_id: Number(id),
+          ...r,
+          lieferant: customerCompanyName,
+          status: { TO_REVIEW: "Entwurf (zu pr\xFCfen)", OPEN: "freigegeben, offen", PAID: "bezahlt" }[listStatus] ?? listStatus
+        }))
       };
     }
   },
@@ -1566,7 +1573,7 @@ var writeTools = [
   {
     name: "schedule_appointment",
     title: "Termin anlegen",
-    description: "Termin am Projekt anlegen, f\xFCr den Inhaber des HERO-Schl\xFCssels als Teilnehmer. category ist der Name einer Terminkategorie dieses Betriebs (z. B. 'Vor-Ort-Termin'); bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren. Die Antwort zeigt Zeiten in UTC.",
+    description: "Termin am Projekt anlegen, f\xFCr den Inhaber des HERO-Schl\xFCssels als Teilnehmer. category ist der Name einer Terminkategorie dieses Betriebs (z. B. 'Vor-Ort-Termin'); bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1608,7 +1615,8 @@ var writeTools = [
            id title start end all_day category { id name } } }`,
         { e: event }
       );
-      return d.create_calendar_event;
+      const ev = d.create_calendar_event;
+      return { id: ev?.id, title: ev?.title, start: local(ev?.start), end: local(ev?.end), kategorie: ev?.category?.name };
     }
   },
   {
@@ -1696,7 +1704,7 @@ var writeTools = [
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
         `mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) {
-           id created } }`,
+           id created custom_title custom_text } }`,
         {
           l: {
             target: "project_match",

@@ -168,7 +168,10 @@ async function runDomain(fn: () => Promise<unknown>) {
 }
 
 // Models send ids and numbers as either strings or numbers; accept both.
-const idArg = z.coerce.string().regex(/^[\w-]{1,64}$/, "id must be a HERO id as returned by a list tool");
+const idArg = z
+  .union([z.number().int(), z.string()])
+  .transform(String)
+  .pipe(z.string().regex(/^[\w-]{1,64}$/, "id must be a HERO id as returned by a list tool"));
 
 /** A simple named filter that maps onto whichever of these HERO arguments the live schema has. */
 interface Filter {
@@ -331,7 +334,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace): McpServer {
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "3.1.0" });
+  const server = new McpServer({ name: "hero", version: "3.2.0" });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -520,7 +523,13 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
     if ((archiving || setsDelete(args)) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)
       throw new InputError(`HERO did not delete it: "${name}" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself.`);
-    return { done: true, write: name, result, ...(data._warnings ? { warnings: data._warnings } : {}) };
+    return {
+      done: true,
+      write: name,
+      result,
+      ...(archiving ? { note: "Archived: it no longer appears in the lists. To restore it: hero_write update_project_match with current_project_match_status of a normal step." } : {}),
+      ...(data._warnings ? { warnings: data._warnings } : {}),
+    };
   }
 
   const writeInput = {

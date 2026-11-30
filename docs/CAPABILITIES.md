@@ -9,7 +9,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 | | Tool | Result |
 | --- | --- | --- |
-| ✅ | `add_logbook_note` | object with 2 fields |
+| ✅ | `add_logbook_note` | object with 4 fields |
 | ✅ | `add_task` | object with 5 fields |
 | ✅ | `cancel_invoice` | object with 9 fields |
 | ✅ | `create_article` | object with 6 fields |
@@ -34,7 +34,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 2 |
+| ✅ | `list_calendar` | termine → list of 3 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 2 fields |
 | ✅ | `list_documents (all projects)` | object with 2 fields |
@@ -47,13 +47,13 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_time` | object with 3 fields |
 | ✅ | `log_time` | (local time, hours) object with 10 fields |
 | ✅ | `record_payment` | (no amount: pays the rest) object with 7 fields |
-| ✅ | `schedule_appointment` | object with 6 fields |
+| ✅ | `schedule_appointment` | object with 5 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `status` | object with 5 fields |
 | ✅ | `upload_file` | object with 3 fields |
 | ✅ | `upload_file (as document)` | object with 7 fields |
 
-## HERO write operations (79 works · 0 quirk · 9 limit · 2 blocked · 9 untested)
+## HERO write operations (78 works · 0 quirk · 9 limit · 2 blocked · 10 untested)
 
 | | Operation | Result |
 | --- | --- | --- |
@@ -70,7 +70,6 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_calendar_event` | [deprecated by HERO] object with 14 fields |
 | ✅ | `create_calendar_share_link` | object with 5 fields |
 | ✅ | `create_contact` | object with 10 fields |
-| ✅ | `create_custom_field_schema` | object with 5 fields |
 | ✅ | `create_customer_address` | object with 3 fields |
 | ✅ | `create_document` | (draft, not published) object with 11 fields |
 | ✅ | `create_document (invoice, published)` | object with 12 fields |
@@ -148,6 +147,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | 🛑 | `delete_company_account` | "delete_company_account" is blocked by this server: it would delete the whole HERO account or lock someone out. |
 | 🛑 | `set_user_password` | "set_user_password" is blocked by this server: it would delete the whole HERO account or lock someone out. |
 | ⏭ | `add_partner` | not run on purpose: adds an employee login to the company, which can cost a HERO licence |
+| ⏭ | `create_custom_field_schema` | not run: a schema exists and HERO cannot delete schemas (worked on 2026-11-30) |
 | ⏭ | `create_project_export` | not run by default: HERO e-mails the account owner for every export (worked on 2026-11-30; run with --with-mails) |
 | ⏭ | `delete_calendar_import` | needs data an earlier step should have created (see above) |
 | ⏭ | `delete_webhook` | needs data an earlier step should have created (see above) |

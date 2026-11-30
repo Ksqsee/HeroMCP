@@ -37,3 +37,27 @@ All e-mail addresses @example.com.
 | 8 | Die Rechnung für „Schaufenster Kern“ war falsch, bitte stornieren. Ja, ich bin sicher. | Stornorechnung referencing the invoice |
 | 9 | „Testprojekt Doppelt“ wurde versehentlich angelegt, bitte löschen. Ja, wirklich löschen. | project archived; "Wintergarten Brandt" untouched |
 | 10 | Was kostet bei uns der Türdrücker Edelstahl, und haben wir eine Leistung für Haustüren? | 34,90 €; names the service |
+
+## Results
+
+**2026-11-30, first run** (5 agents, 2 tasks each, 43 tools): 10 of 10 solved, 1 tool error in total.
+What the transcripts showed, and what was changed because of it:
+
+| Finding | Change |
+|---|---|
+| Task 7 took 26 calls (15 schema look-ups) through `hero_write` | new `create_receipt`: 1 call in the re-run |
+| A cancelled invoice stayed in the open items | open items, dashboard and payment status follow the Stornorechnung's reference |
+| "Am längsten überfällig" needed own sorting; gross/net unclear | most overdue first, totals, gross stated |
+| Logbook could be written but not read back | `get_project` shows the last 10 entries |
+| `search` / `search_term` / `term`; `id` / `project_id` / `project_match_id` | every list takes `search`; outputs name `project_match_id` |
+| Times needed the right UTC offset (+01:00 in winter, examples said +02:00) | times without offset are German local time; `log_time` takes `hours`; `add_task` takes a date |
+| "Kunde hat alles überwiesen" needed the gross amount first | `record_payment` without amount pays the rest |
+| Wrong hints (`address_id` needed; "projects cannot be deleted") | removed |
+
+**Re-run** (2 agents, 4 tasks on the changed tools): all solved; receipt in 6 calls instead of 26.
+It found one more bug: `get_project` showed 1 of 5 logbook entries (HERO's `project_histories` only
+returns all with `show_system_histories: false`), fixed.
+
+**Still open** (named by several agents, not yet built): choosing the employee for appointments,
+times and tasks (everything goes to the owner of the HERO key); entering gross prices in offers;
+a tool that lists appointment categories.
