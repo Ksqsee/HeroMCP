@@ -79,6 +79,16 @@ allowed succeeded without a tool error. What the transcripts showed:
 | Dashboard flooded by jobs, appointments unsorted, no tasks | sorted, next 10 jobs with count, open tasks |
 | "Send the offer by mail": instructions contradicted themselves | one rule: documents are created, the person sends them; PDF link is offered |
 
+**Re-run** (2 agents, 15 tasks, all three roles, on the changed tools): every allowed task
+solved, no tool error on the tools themselves; the refusals for the read and write role were
+explained correctly from the instructions and `status`. Fixed after it: the generic `hero_write`
+could still create a Stornorechnung for the write role; the contact note could not be read back;
+a Stornorechnung showed positive amounts (now negative, cancelled invoices show "Storniert");
+archiving a project now says that its appointments and tasks remain. Sending e-mail from HERO
+failed with "Benutzername oder Passwort falsch": the test account has no mail account set up.
+
 **Still open** (not built; reachable through `hero_write` after `describe_schema`): dedicated
 tools to change a contact's address (the project's address stays as it was), to move or cancel
-an appointment, and to mark an offer as accepted or superseded.
+an appointment or task, to find a free slot (appointments and jobs together), and to mark an
+offer as accepted or superseded. "My appointments" needs the person's name: a login is not
+linked to a HERO employee.

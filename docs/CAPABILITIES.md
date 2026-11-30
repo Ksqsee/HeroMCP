@@ -28,14 +28,14 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `download_document` | object with 4 fields |
 | ✅ | `download_document (file)` | object with 5 fields |
 | ✅ | `get_checklists` | checklisten → list of 1 |
-| ✅ | `get_customer` | object with 15 fields |
+| ✅ | `get_customer` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
 | ✅ | `get_project` | (id as text) object with 11 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 6 |
+| ✅ | `list_calendar` | termine → list of 7 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 3 fields |
 | ✅ | `list_documents (all projects)` | object with 3 fields |

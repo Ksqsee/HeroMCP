@@ -296,20 +296,26 @@ async function openTasks(ctx, vars) {
     zugewiesen_an: names.get(t.target_user_id) ?? null
   }));
 }
-var docOut = (x) => ({
-  document_id: x.id,
-  nr: x.nr,
-  type: x.type,
-  ...(x.document_type?.name ? { dokumenttyp: x.document_type.name } : {}),
-  netto: x.value,
-  mwst: x.vat,
-  brutto: gross(x),
-  date: x.date,
-  status: x.status_name,
-  ...(x.project_match ? { projekt: projectLabel(x.project_match), project_match_id: x.project_match.id } : x.project_match_id ? { project_match_id: x.project_match_id } : {}),
-  ...(x.contact ? { kunde: x.contact.company_name || x.contact.full_name || null } : {}),
-  ...(x.file_upload?.uuid ? { pdf: true } : {})
-});
+// A Stornorechnung carries the invoice's amounts with a plus sign in HERO; shown negative here, so
+// that adding up documents does not count the cancelled amount twice.
+var docOut = (x) => {
+  const sign = x.type === "reversal_invoice" ? -1 : 1;
+  return {
+    document_id: x.id,
+    nr: x.nr,
+    type: x.type,
+    ...(x.document_type?.name ? { dokumenttyp: x.document_type.name } : {}),
+    netto: x.value == null ? null : sign * x.value,
+    mwst: x.vat == null ? null : sign * x.vat,
+    brutto: sign * gross(x),
+    date: x.date,
+    status: x.status_name,
+    ...(x.status_code === DELETED_STATUS ? { geloescht: true } : {}),
+    ...(x.project_match ? { projekt: projectLabel(x.project_match), project_match_id: x.project_match.id } : x.project_match_id ? { project_match_id: x.project_match_id } : {}),
+    ...(x.contact ? { kunde: x.contact.company_name || x.contact.full_name || null } : {}),
+    ...(x.file_upload?.uuid ? { pdf: true } : {})
+  };
+};
 var readTools = [
   {
     name: "dashboard",
@@ -521,7 +527,7 @@ var readTools = [
   {
     name: "list_documents",
     title: "Dokumente",
-    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit Summen netto/brutto je Dokumentart (summen_ohne_stornierte), z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
+    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit Summen netto/brutto je Dokumentart (summen_ohne_stornierte; ohne stornierte und gel\xF6schte), z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
     inputSchema: {
       type: "object",
       properties: {
@@ -555,10 +561,10 @@ var readTools = [
       const storniert = await cancelledInvoices(ctx);
       const docs = (d.customer_documents ?? []).filter(
         (x) => !only || x.status_code !== DELETED_STATUS
-      ).slice(0, clamp(args.limit, 100)).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { storniert_durch: storniert.get(x.id) } : {}) }));
+      ).slice(0, clamp(args.limit, 100)).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id) } : {}) }));
       const summen = {};
       for (const x of docs) {
-        if (x.storniert_durch || x.type === "reversal_invoice") continue;
+        if (x.storniert_durch || x.geloescht || x.type === "reversal_invoice") continue;
         const t = (summen[x.type] ??= { anzahl: 0, summe_netto: 0, summe_brutto: 0 });
         t.anzahl++;
         t.summe_netto = Math.round((t.summe_netto + (x.netto ?? 0)) * 100) / 100;
@@ -674,7 +680,7 @@ var readTools = [
   {
     name: "list_calendar",
     title: "Termine",
-    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
+    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). H\xF6chstens 13 Monate. employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -784,6 +790,7 @@ var readTools = [
         u: args.employee ? [employee(ctx.cfg, args.employee).user_id] : null,
         n: clamp(args.limit, 50)
       });
+      aufgaben.sort((a, b) => String(a.faellig ?? "9").localeCompare(String(b.faellig ?? "9")));
       return { aufgaben, anzahl: aufgaben.length };
     }
   },

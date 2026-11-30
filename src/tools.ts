@@ -18,13 +18,13 @@ const INSTRUCTIONS = (role: Role) => `HERO ist die Handwerkersoftware des Betrie
     ? "Diese Anmeldung darf NUR LESEN. Anlegen, Ändern, Buchen, Löschen geht hier nicht; die Werkzeuge dafür gibt es für diese Person nicht. Das der Person so sagen und auf einen Kollegen mit Schreibrecht verweisen."
     : role === "write"
       ? "Diese Anmeldung darf lesen, anlegen und ändern, aber NICHT löschen, stornieren, freigeben oder E-Mails senden (cancel_invoice und hero_delete gibt es nur für Admins). Wird so etwas verlangt: sagen, dass dafür ein Admin-Zugang nötig ist, und nicht auf anderem Weg nachbauen (keine Stornorechnung von Hand, keine Scheinzahlung)."
-      : "Diese Anmeldung ist Admin: auch löschen und stornieren. Löschen, Stornieren, Freigeben und E-Mails nur nach einem ausdrücklichen Ja der Person zu genau diesem Vorgang."
+      : "Diese Anmeldung ist Admin: auch löschen und stornieren. Löschen, Stornieren und Freigeben nur nach einem ausdrücklichen Ja der Person zu genau diesem Vorgang."
 }
 - Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht. Bei mehreren Treffern (zwei Kunden "Brandt") nachfragen, welcher gemeint ist.
 - Geld: Preise sind netto, wenn nicht ausdrücklich brutto oder "Endpreis" gesagt wird (dann prices_are_gross: true). Nennt jemand für einen Privatkunden nur einen Betrag, nachfragen. Offene Posten und Zahlungen sind brutto. Nie raten.
 - Dokumente (Angebot, Rechnung) werden erzeugt, aber nicht an den Kunden verschickt. Soll etwas verschickt werden: den PDF-Link geben (download_document), die Person verschickt selbst.
 - Dokumente lassen sich nachträglich nicht ändern: neu anlegen und sagen, dass das alte noch besteht. Rechnungen lassen sich nicht löschen, nur stornieren.
-- Uhrzeiten in Antworten sind deutsche Ortszeit; Eingaben ohne Offset ebenso. (Nur graphql_query und hero_write liefern HEROs rohe UTC-Zeiten.)
+- Uhrzeiten in Antworten sind deutsche Ortszeit; Eingaben ohne Offset ebenso. (Nur graphql_query, hero_write und hero_delete liefern HEROs rohe UTC-Zeiten.)
 - Einträge legt HERO im Namen des Inhabers des HERO-Schlüssels an (so steht es z. B. im Logbuch).
 - Meldet ein Werkzeug, es sei unklar, ob eine Änderung ankam: erst nachlesen, nicht einfach wiederholen.
 - Nach jeder Änderung kurz sagen, was angelegt oder geändert wurde, mit Nummer.`;
@@ -579,7 +579,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       done: true,
       write: name,
       result,
-      ...(archiving ? { note: "Archived: it no longer appears in the lists. To restore it: hero_write update_project_match with current_project_match_status of a normal step." } : {}),
+      ...(archiving ? { note: "Archiviert: Das Projekt erscheint nicht mehr in den Listen. Seine Termine und Aufgaben bleiben bestehen (list_calendar und list_tasks mit project_match_id zeigen sie); die Person fragen, ob die auch weg sollen. Zurückholen: hero_write update_project_match mit current_project_match_status einer normalen Stufe." } : {}),
       ...(data._warnings ? { warnings: data._warnings } : {}),
     };
   }
@@ -608,7 +608,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_delete",
     {
       description:
-        "Löschen und alles, was sich nicht rückgängig machen lässt oder HERO verlässt. Immer zuerst genau sagen, was passiert, und ein klares Ja abwarten. Beispiele: ein Projekt löschen = update_project_match mit { project_match: { id, is_deleted: true } } (HERO archiviert es; es verschwindet aus den Listen); einen Kontakt löschen = update_contact mit { contact: { id, is_deleted: true } }; ein Dokument löschen = delete_document; außerdem send_mail, Projekt-Exporte (HERO verschickt sie per E-Mail), Belege freigeben (Receipt_ApproveReceipt), Statuswechsel von Dokumenten, Firmendaten und Logins. Für andere Befehle vorher describe_schema mit dem Namen aufrufen.",
+        "Löschen und alles, was sich nicht rückgängig machen lässt oder HERO verlässt. Immer zuerst genau sagen, was passiert, und ein klares Ja abwarten. Beispiele: ein Projekt löschen = update_project_match mit { project_match: { id, is_deleted: true } } (HERO archiviert es; es verschwindet aus den Listen); einen Kontakt löschen = update_contact mit { contact: { id, is_deleted: true } }; ein Dokument löschen = delete_document; außerdem send_mail (context: 'customer_document', context_id: Dokument-ID; geht nur, wenn im Betrieb das E-Mail-Konto in HERO eingerichtet ist, sonst meldet HERO 'Benutzername oder Passwort falsch' und nichts wurde verschickt), Projekt-Exporte (HERO verschickt sie per E-Mail), Belege freigeben (Receipt_ApproveReceipt), Statuswechsel von Dokumenten, Firmendaten und Logins. Für andere Befehle vorher describe_schema mit dem Namen aufrufen.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
