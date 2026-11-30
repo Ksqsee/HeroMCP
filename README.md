@@ -80,6 +80,7 @@ against the source's amount.
 | `status` | The HERO connection, company, who is signed in and what they may do, plus the names of employees, appointment categories and document types |
 | `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`), newest first |
 | `list_services` | Services (Leistungen) with description and price |
+| `list_changes` | *admin:* who changed what through Claude and when (tool and record numbers, never content), 90 days back. In HERO itself all of it shows as the owner of the HERO key |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
 | `hero_write` | *write:* the HERO create/change operations on an allowlist (`WRITE_OK` in `src/tools.ts`): contacts, projects, documents, appointments, tasks, times, jobs, articles, receipts |
@@ -93,8 +94,8 @@ would store as "unknown". Where HERO quietly ignores a delete (services),
 the tool says so. When HERO fails on a single field of an answer, the write still
 counts as done (it happened) and the answer carries a warning, so Claude does not
 try again and create a duplicate. Lists hide deleted
-entries unless `arguments: { show_deleted: true }` is given. The Worker log records
-who ran which write, never the data. Numbers sent as text (`"7023369"`, `"19,90"`)
+entries unless `arguments: { show_deleted: true }` is given. Every write is logged with the person's
+name (`list_changes`), never the data. Numbers sent as text (`"7023369"`, `"19,90"`)
 are accepted everywhere.
 
 ### Fixed when the domain tools were taken over

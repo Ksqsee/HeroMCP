@@ -339,6 +339,7 @@ export async function toolCases(readsOnly: boolean) {
   await check("describe_schema", { type: "create_contact" }, (d) => d?.write === "create_contact" && d.arguments?.contact);
   await check("graphql_query", { query: "query($n:Int){ contacts(first:$n){ id } }", variables: { n: "2" } }, (d) => Array.isArray(d?.contacts), "(variable as text)");
   await check("dashboard", {}, (d) => d?.offene_posten);
+  await check("list_changes", {}, (d) => Array.isArray(d?.aenderungen));
   await check("search", { term: "MCP-Check" }, (d) => d && (readsOnly || d.kontakte?.some((k: any) => k.id === fx.contactId)));
   await check("list_open_invoices", {}, (d) => typeof d?.summe === "number");
   seen.add("list_documents (all projects)");

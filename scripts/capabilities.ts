@@ -41,6 +41,7 @@ const store = new Map<string, string>();
 const kv = {
   get: async (k: string, type?: string) => (store.has(k) ? (type === "json" ? JSON.parse(store.get(k)!) : store.get(k)) : null),
   put: async (k: string, v: string) => void store.set(k, v),
+  list: async () => ({ keys: [], list_complete: true }),
 } as unknown as KVNamespace;
 
 const clients = new Map<Role, (method: string, params: object) => Promise<any>>();

@@ -443,6 +443,47 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
 
   // The domain tools (dashboard, search, offers, invoices, uploads …) need the company's settings
   // (document types, project steps), which getConfig reads once and caches in KV for 12 hours.
+  // Who changed what, and when. In HERO itself every change made through this server shows as the owner of
+  // the HERO key, so this log is the only place that names the person. Kept for 90 days in KV; it holds the
+  // tool and the numbers of the records (document, project), never their content. Newest first: the key
+  // counts down.
+  const audit = (tool: string, result?: unknown) => {
+    const r = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
+    const what = ["nr", "project_nr", "beleg_nr", "document_id", "project_match_id", "id", "storniert"].flatMap((k) => (r[k] == null || typeof r[k] === "object" ? [] : [`${k} ${String(r[k]).slice(0, 40)}`])).slice(0, 4).join(", ");
+    console.log(`write by ${props.user}: ${tool}`);
+    return kv
+      ?.put(`log:${String(9e15 - Date.now()).padStart(16, "0")}:${crypto.randomUUID().slice(0, 8)}`, "", {
+        expirationTtl: 90 * 86400,
+        metadata: { at: new Date().toISOString(), user: props.user.slice(0, 80), role, tool, ...(what ? { what } : {}) },
+      })
+      .catch(() => {});
+  };
+  if (role === "admin")
+    server.registerTool(
+      "list_changes",
+      {
+        description:
+          "Protokoll: wer über Claude wann was in HERO angelegt, geändert oder gelöscht hat (Werkzeug und Nummern, kein Inhalt), neueste zuerst, 90 Tage zurück. In HERO selbst erscheinen all diese Änderungen unter dem Inhaber des HERO-Schlüssels; hier steht die Person. user filtert auf einen Namen.",
+        inputSchema: {
+          user: z.string().max(100).optional().describe("Nur Änderungen dieser Person (Teil des Namens genügt)"),
+          limit: z.coerce.number().int().min(1).max(500).default(50).describe("Wie viele Einträge (Default 50)"),
+        },
+        annotations: readOnly,
+      },
+      ({ user, limit }) =>
+        run(async () => {
+          if (!kv) return { aenderungen: [] };
+          const found: unknown[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = await kv.list<{ user?: string }>({ prefix: "log:", cursor, limit: 1000 });
+            for (const k of page.keys) if (k.metadata && (!user || String(k.metadata.user ?? "").toLowerCase().includes(user.toLowerCase()))) found.push(k.metadata);
+            cursor = page.list_complete ? undefined : page.cursor;
+          } while (cursor && found.length < limit);
+          return { aenderungen: localTimes(found.slice(0, limit)), ...(found.length > limit ? { hinweis: `Es gibt ältere Einträge; limit erhöhen.` } : {}) };
+        }, true),
+    );
+
   let context: Promise<unknown> | undefined;
   const domainContext = () =>
     (context ??= (async () => {
@@ -467,7 +508,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       (args) =>
         runDomain(async () => {
           const out = await t.handler(args, await domainContext());
-          if (writes) console.log(`write by ${props.user}: ${t.name}`);
+          if (writes) await audit(t.name, out);
           return out;
         }),
     );
@@ -606,7 +647,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       query = query.replace(/\{([^{}]*)\} \}$/, (_, sel: string) => `{ ${sel.split(" ").filter((f) => f && !rejected.includes(f)).join(" ") || "__typename"} } }`);
       data = await hero.mutate(query, variables);
     }
-    console.log(`write by ${props.user}: ${name}`); // who changed what, never the data itself
+    await audit(name, data[name]); // who changed what, never the data itself
     const result = data[name];
     // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
     if ((archiving || setsDelete(args)) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)

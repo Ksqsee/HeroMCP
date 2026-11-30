@@ -335,6 +335,18 @@ describe("writes", () => {
     expect(missing.isError).toBe(true);
   });
 
+  it("every write is logged with the person's name, and only an admin can read the log", async () => {
+    await asRole("write");
+    const writer = await signIn();
+    await tool(writer.access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu" } } });
+    expect(await toolNames(writer.access_token)).not.toContain("list_changes");
+    await asRole("admin");
+    const admin = await signIn();
+    const log = (await tool(admin.access_token, "list_changes", {})).data.aenderungen;
+    expect(log[0]).toMatchObject({ user: "Anna Muster", role: "write", tool: "create_contact", what: "id 99" });
+    expect(JSON.stringify(log)).not.toContain("Neu"); // numbers, never content
+  });
+
   it("hero_write runs a logbook entry with its enum and coerced id", async () => {
     await asRole("write");
     const { access_token } = await signIn();
