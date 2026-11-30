@@ -919,31 +919,32 @@ var readTools = [
   },
   {
     name: "list_documents",
-    title: "Dokumente eines Projekts",
-    description: "Dokumente eines Projekts (Angebote, Rechnungen, \u2026) mit Status und Wert. only_active=true blendet gel\xF6schte aus.",
+    title: "Dokumente",
+    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status und Wert, neueste zuerst: eines Projekts, oder ohne project_match_id die neuesten aller Projekte. only_active=true blendet gel\xF6schte aus.",
     inputSchema: {
       type: "object",
       properties: {
-        project_match_id: int("Die Projekt-ID (nicht die Projektnummer)."),
-        only_active: bool("Nur nicht-gel\xF6schte Dokumente. Default true.")
+        project_match_id: int("Die Projekt-ID (nicht die Projektnummer). Leer = alle Projekte."),
+        only_active: bool("Nur nicht-gel\xF6schte Dokumente. Default true."),
+        limit: int("Maximale Trefferzahl (1\u2013200, Default 100).")
       },
-      required: ["project_match_id"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
-        `query ($p: [Int]) {
-           customer_documents(project_match_ids: $p, last: 100, orderBy: "date") {
-             id nr type value vat date status_code status_name
+        `query ($p: [Int], $n: Int) {
+           customer_documents(project_match_ids: $p, last: $n, orderBy: "date") {
+             id nr type value vat date status_code status_name project_match_id
              document_type { id name base_type }
              file_upload { uuid filename } } }`,
-        { p: [req(args, "project_match_id")] }
+        // Deleted documents count into "last"; ask for the most HERO allows and cut after filtering.
+        { p: args.project_match_id ? [args.project_match_id] : null, n: MAX_LIMIT }
       );
       const only = args.only_active !== false;
       const docs = (d.customer_documents ?? []).filter(
         (x) => !only || x.status_code !== DELETED_STATUS
-      );
+      ).slice(0, clamp(args.limit, 100));
       return { dokumente: docs, anzahl: docs.length };
     }
   },
@@ -1243,26 +1244,29 @@ var readTools = [
   {
     name: "list_receipts",
     title: "Belege (Eingangsseite)",
-    description: "Eingangsbelege inklusive Zahlungsstand. offen = Wert minus paid_sum. Hinweis: Belege lassen sich \xFCber die HERO-API nur lesen, nicht anlegen.",
+    description: "Eingangsbelege (Lieferantenrechnungen) inklusive Zahlungsstand, neueste zuerst. Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen geht \xFCber hero_write (Receipt_CreateReceipt).",
     inputSchema: {
       type: "object",
-      properties: { limit: int("Maximale Trefferzahl (1\u2013200, Default 50).") },
+      properties: {
+        search_term: str("Freitext: Belegnummer, Lieferant, Projekt."),
+        limit: int("Maximale Trefferzahl (1\u2013200, Default 50).")
+      },
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
+      // HERO's receipt plugin (Receipt_Receipts); the older "receipts" query is slated for removal.
       const d = await ctx.hero.gql(
-        `query ($n: Int) {
-           receipts(last: $n, orderBy: "receipt_date") {
-             id number type status_code receipt_date due_date paid_date paid_sum value
-             customer { id full_name company_name } } }`,
-        { n: clamp(args.limit, 50) }
+        `query ($n: Int, $f: Receipt_ReceiptFiltersInput) {
+           Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
+             edges { node { id number internalNumber type category statusCode listStatus receiptDate dueDate paidDate
+               netValue value paidSum openAmount customerCompanyName currency } } } }`,
+        { n: clamp(args.limit, 50), f: args.search_term ? { searchTerm: { contains: String(args.search_term) } } : null }
       );
+      const c = d.Receipt_Receipts;
       return {
-        belege: (d.receipts ?? []).map((r) => ({
-          ...r,
-          offen: Math.round(((r.value ?? 0) - (r.paid_sum ?? 0)) * 100) / 100
-        }))
+        anzahl: c?.totalCount ?? 0,
+        belege: (c?.edges ?? []).map((e) => ({ ...e.node, id: Number(e.node.id) }))
       };
     }
   },

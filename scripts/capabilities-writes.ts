@@ -328,6 +328,8 @@ export async function toolCases(readsOnly: boolean) {
   await check("dashboard", {}, (d) => d?.offene_posten);
   await check("search", { term: "MCP-Check" }, (d) => d && (readsOnly || d.kontakte?.some((k: any) => k.id === fx.contactId)));
   await check("list_open_invoices", {}, (d) => typeof d?.summe === "number");
+  seen.add("list_documents (all projects)");
+  record("tool", "list_documents (all projects)", judge(await tool("list_documents", { limit: 5 }), (d) => Array.isArray(d?.dokumente)));
   await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.id === fx.receiptId));
   await check("list_calendar", range, (d) => found(d?.termine, (t) => t.id === fx.eventId));
   await check("list_customers", { search_term: "MCP-Check", limit: 5 }, (d) => found(d?.kontakte, (k) => k.id === fx.contactId));
@@ -337,6 +339,7 @@ export async function toolCases(readsOnly: boolean) {
     await check("get_project", { nr_or_id: String(fx.projectId) }, (d) => d?.id === fx.projectId, "(id as text)");
     await check("list_documents", { project_match_id: fx.projectId }, (d) => found(d?.dokumente, (x) => x.id === fx.invoiceId));
     await check("list_time", { project_match_id: fx.projectId }, (d) => found(d?.zeiten, (t) => t.id === fx.timeId));
+    await check("list_tasks", { project_id: fx.projectId }, (d) => found(d?.items, (t) => t.id === fx.taskId));
   }
   if (fx.contactId) await check("get_customer", { customer_id: fx.contactId }, (d) => d?.id === fx.contactId);
   if (fx.productId) await check("get_stock", { product_id: fx.productId }, (d) => d?.product_id === fx.productId);

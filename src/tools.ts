@@ -178,6 +178,14 @@ const LISTS: ListTool[] = [
     filters: { customer_id: { args: ["customer_id"], describe: "Only projects of this customer (id from list_customers or search)" } },
   },
   {
+    tool: "list_tasks",
+    field: "tasks",
+    description:
+      "List tasks (Aufgaben) with due date and status. Use project_id for one project's tasks; arguments: { is_done: false } for open ones only.",
+    spec: {},
+    filters: { project_id: { args: ["project_match_id"], describe: "Only tasks of this project (id from list_projects or search)" } },
+  },
+  {
     tool: "list_services",
     field: "supply_services",
     description: "Find services (Leistungen) with description, unit, time and net price. Use search for a name or number.",
@@ -257,6 +265,11 @@ const PITFALLS: { when: (name: string, args: any) => boolean; say: string }[] = 
   {
     when: (n, a) => /^(create|update)_supply_service$/.test(n) && a?.supply_service?.net_price_per_unit != null && a.supply_service.is_fixed_net_price !== true,
     say: "A service's net_price_per_unit is only saved together with is_fixed_net_price: true; without it HERO keeps the price it computes from the service's positions and still reports success. Add is_fixed_net_price: true.",
+  },
+  {
+    // HERO stores any number as a job status and shows "unknown" for it (found by the capability check).
+    when: (n, a) => /^(create|update)_field_service_job$/.test(n) && a?.job?.status_code != null && ![0, 100, 500, 1000].includes(Number(a.job.status_code)),
+    say: "A job's status_code must be 0 (offen), 100 (zugewiesen), 500 (erledigt) or 1000 (abgeschlossen); HERO would store any other number as an \"unknown\" status.",
   },
 ];
 
