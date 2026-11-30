@@ -51,7 +51,7 @@
  "write:Receipt_CreateReceipt": "works",
  "write:Receipt_UpdateReceipt": "works",
  "write:Receipt_SetPositionDivision": "limit",
- "write:Receipt_ApproveReceipt": "limit",
+ "write:Receipt_ApproveReceipt": "works",
  "write:Absence_CreateAbsence": "works",
  "write:Absence_UpdateAbsence": "works",
  "write:Absence_ChangeAbsenceStatus": "works",

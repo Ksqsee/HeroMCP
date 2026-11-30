@@ -365,7 +365,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       const h = {
         gql: (q: string, v: Record<string, unknown> = {}) => hero.gql(q, v),
         lead: (body: Record<string, unknown>) => hero.lead(body),
-        leadMultipart: (form: FormData) => hero.lead(form),
+        upload: (blob: Blob, filename: string) => hero.upload(blob, filename),
       };
       return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv };
     })());

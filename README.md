@@ -207,8 +207,10 @@ lists what. Neither check changes anything in HERO.
   and `is_deleted: true` moves the project to its archiving status ("Archiviert"); it
   leaves the lists and can be restored with a normal status. Published invoices cannot
   be deleted, only cancelled (`cancel_invoice`). Services cannot be deleted via the API.
-- `upload_file`, `attach_pdf` and `create_lead` go through HERO's lead API, which
-  always creates a project (uploads land in an "Upload-Eingang" inbox project).
+- Files go to HERO's REST upload (`/app/v8/FileUploads/upload`), which is not in HERO's
+  public docs. `create_lead` uses the lead API, which always creates a project.
+- HERO says what exactly is wrong in `extensions.validation` of an error; the tools pass
+  that on (e.g. which field a receipt still needs before it can be approved).
 - `send_mail` needs a working mail login in the HERO account (in the test account it
   fails with "Benutzername oder Passwort falsch").
 - Everything Claude reads from HERO is sent to Anthropic. Whoever signs in sees

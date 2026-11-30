@@ -1699,7 +1699,7 @@ var writeTools = [
   {
     name: "upload_file",
     title: "Datei hochladen",
-    description: "Datei nach HERO hochladen und optional an ein Projekt h\xE4ngen. Inhalt entweder als url (wird geladen) oder als content_base64. Liefert die file_upload_uuid, die alle Datei-Konsumenten von HERO brauchen. \u26A0 HERO kennt nur einen Upload-Weg (die Lead API), der dabei zwangsl\xE4ufig ein Eingangs-Projekt anlegt; dieses Projekt ist nicht l\xF6schbar.",
+    description: "Datei nach HERO hochladen und optional an ein Projekt h\xE4ngen. Inhalt entweder als url (wird geladen) oder als content_base64. Liefert die file_upload_uuid, die alle Datei-Konsumenten von HERO brauchen. Ohne project_match_id bleibt die Datei ein tempor\xE4rer Upload, wie ihn z. B. Receipt_CreateReceipt (fileUploadUuid) f\xFCr Belege braucht.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1714,7 +1714,7 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     async handler(args, ctx) {
       const { blob, filename } = await loadFile(args);
-      const uuid = await leadUpload(ctx, blob, filename, "documents[]");
+      const uuid = await ctx.hero.upload(blob, filename);
       if (args.project_match_id) {
         await ctx.hero.gql(
           `mutation ($u: String!, $t: Int!) {
@@ -1726,8 +1726,7 @@ var writeTools = [
       return {
         file_upload_uuid: uuid,
         filename,
-        angehaengt_an_projekt: args.project_match_id ?? null,
-        hinweis: "Der Upload hat systembedingt ein Eingangs-Projekt in HERO erzeugt."
+        angehaengt_an_projekt: args.project_match_id ?? null
       };
     }
   },
@@ -1752,7 +1751,7 @@ var writeTools = [
       const pm = req(args, "project_match_id");
       const typeId = resolveDocumentType(ctx.cfg, args.doc_type ?? "allgemein");
       const { blob, filename } = await loadFile(args);
-      const uuid = await leadUpload(ctx, blob, filename, "documents[]");
+      const uuid = await ctx.hero.upload(blob, filename);
       const d = await ctx.hero.gql(
         `mutation ($doc: CustomerDocumentInput!, $u: String!, $t: LinkTargetEnum!, $id: Int!) {
            upload_document(document: $doc, file_upload_uuid: $u, target: $t, target_id: $id) {
@@ -1800,40 +1799,6 @@ async function loadFile(args) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   if (bytes.byteLength > 2e7) throw new HeroError("Datei gr\xF6\xDFer als 20 MB.");
   return { blob: new Blob([bytes]), filename };
-}
-async function leadUpload(ctx, blob, filename, field) {
-  const form = new FormData();
-  form.set("measure", "PRJ");
-  form.set("customer[email]", "upload-inbox@example.com");
-  form.set("customer[last_name]", "Upload-Eingang");
-  form.set("address[zipcode]", "20095");
-  form.set("project_match[comment]", `Datei-Upload: ${filename}`);
-  form.set(field, blob, filename);
-  const inboxFiles = async () => {
-    const d = await ctx.hero.gql(
-      `query { contacts(search: "upload-inbox@example.com", first: 1) {
-         project_matches { file_uploads(first: 50) { uuid filename created }
-           customer_documents { file_upload { uuid filename created } } } } }`
-    );
-    return (d.contacts?.[0]?.project_matches ?? [])
-      .flatMap((pm) => [...(pm.file_uploads ?? []), ...(pm.customer_documents ?? []).map((c) => c.file_upload)])
-      .filter((f) => f?.uuid);
-  };
-  // What is there already: an earlier file of the same name must never be taken for the new one.
-  const before = new Set((await inboxFiles()).map((f) => f.uuid));
-  const res = await ctx.hero.leadMultipart(form);
-  if (res?.status !== "success") {
-    throw new HeroError(`Upload fehlgeschlagen: ${JSON.stringify(res).slice(0, 300)}`);
-  }
-  // HERO files a lead upload as a document of the inbox project, a moment after the call returns.
-  let uploads = [];
-  for (let attempt = 0; attempt < 3 && !uploads.length; attempt++) {
-    await sleep(2e3);
-    uploads = (await inboxFiles()).filter((f) => f.filename === filename && !before.has(f.uuid));
-  }
-  if (!uploads.length) throw new HeroError("Upload gemeldet, aber keine Datei auffindbar.");
-  uploads.sort((a, b) => String(b.created).localeCompare(String(a.created)));
-  return uploads[0].uuid;
 }
 
 

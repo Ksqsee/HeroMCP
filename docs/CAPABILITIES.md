@@ -37,7 +37,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_write` | (id as text) object with 12 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
 | ✅ | `list_calendar` | termine → list of 1 |
-| ✅ | `list_customers` | kontakte → list of 1 |
+| ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 2 fields |
 | ✅ | `list_documents (all projects)` | object with 2 fields |
 | ✅ | `list_jobs` | auftraege → list of 1 |
@@ -52,9 +52,9 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `schedule_appointment` | object with 6 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `status` | object with 5 fields |
-| ✅ | `upload_file` | object with 4 fields |
+| ✅ | `upload_file` | object with 3 fields |
 
-## HERO write operations (78 works · 0 quirk · 10 limit · 2 blocked · 9 untested)
+## HERO write operations (79 works · 0 quirk · 9 limit · 2 blocked · 9 untested)
 
 | | Operation | Result |
 | --- | --- | --- |
@@ -95,9 +95,10 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `FileUploadFolder_DeleteFileUploadFolder` | object with 7 fields |
 | ✅ | `FileUploadFolder_UpdateFileUploadFolder` | object with 7 fields |
 | ✅ | `read_notifications` | list of 1 |
-| ✅ | `Receipt_CreateReceipt` | object with 28 fields |
-| ✅ | `Receipt_DeleteReceipt` | object with 28 fields |
-| ✅ | `Receipt_UpdateReceipt` | object with 28 fields |
+| ✅ | `Receipt_ApproveReceipt` | object with 31 fields |
+| ✅ | `Receipt_CreateReceipt` | (with file, supplier and book account) object with 31 fields |
+| ✅ | `Receipt_DeleteReceipt` | object with 29 fields |
+| ✅ | `Receipt_UpdateReceipt` | object with 31 fields |
 | ✅ | `remove_custom_field_from_schema` | object with 5 fields |
 | ✅ | `remove_field_service_job_assignment` | object with 16 fields |
 | ✅ | `rotate_image` | object with 13 fields |
@@ -141,8 +142,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ⛔ | `create_field_service_checklist_template` | with an entry: HERO: Internal server error |
 | ⛔ | `create_stock_material` | HERO: Access denied to this endpoint. |
 | ⛔ | `create_webhook` | HERO: External webhook access is not enabled for this company. |
-| ⛔ | `Receipt_ApproveReceipt` | (receipt without file and supplier, which the API cannot provide; see Receipt_CreateReceipt): HERO: Der Beleg kann erst freigegeben werden, wenn alle Pflichtangaben vorliegen. |
-| ⛔ | `Receipt_SetPositionDivision` | HERO: Positionen lassen sich noch nicht auf mehrere Projekte aufteilen. |
+| ⛔ | `Receipt_SetPositionDivision` | HERO: Positionen lassen sich noch nicht auf mehrere Projekte aufteilen. ({"receiptPositions":{"dividingNotAvailable":"Positionen lassen sich noch nicht auf mehrere Projekte aufteilen."}}) |
 | ⛔ | `transition_payment_relevance_status` | invoice: HERO: This document type does not support payment relevance status. |
 | ⛔ | `update_field_service_object` | (no id: creates) HERO: A service object id is required. |
 | ⛔ | `update_supply_service → soft delete` | HERO did not delete it: "update_supply_service" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself. |
@@ -203,7 +203,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `project_leads` | project_leads → list of 0 |
 | ✅ | `project_match` | project_match → object with 24 fields |
 | ✅ | `project_match_checklists` | project_match_checklists → list of 0 |
-| ✅ | `project_matches` | project_matches → list of 3 |
+| ✅ | `project_matches` | project_matches → list of 1 |
 | ✅ | `project_types` | project_types → list of 3 |
 | ✅ | `ProjectSource_ProjectSources` | ProjectSource_ProjectSources → totalCount → number |
 | ✅ | `ProjectType_ProjectTypes` | ProjectType_ProjectTypes → totalCount → number |

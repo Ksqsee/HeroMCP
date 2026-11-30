@@ -200,15 +200,19 @@ export async function mutationCases(schema: Schema) {
   await step("update_stock_material", () => need(fx.stockId) && { stock_material: { id: fx.stockId, name: "MCP-Check Material", min_stock: 2 } });
 
   // --- Receipts (incoming invoices) ------------------------------------------------------------
-  await step("Receipt_CreateReceipt", {
+  // A receipt wants a temporary upload, a supplier (a contact of category "supplier") and, to be
+  // approved, a book account on every position.
+  const supplier = (await write("create_contact", { findExisting: true, contact: { company_name: "MCP-Check Lieferant GmbH", category: "supplier", type: "commercial", email: "mcp-check-lieferant@example.com" } })).data?.result?.id;
+  fx.supplierId = supplier;
+  const bookAccount = (await gql(`{ bookaccounts(first: 1) { id } }`)).bookaccounts?.[0]?.id;
+  fx.receiptFileUuid = await uploadPdf("mcp-check-beleg.pdf");
+  await step("Receipt_CreateReceipt", () => need(supplier, fx.receiptFileUuid) && {
     input: {
-      // No file: the lead API files every upload at once, and a receipt only takes a "temporary" one.
-      // No customerId: it refers to HERO's supplier records, not to contacts.
-      category: "INVOICE", number: "MCP-CHECK-ER-1", receiptDate: day(0), serviceDate: day(0), dueDate: day(14),
-      statedTotalGross: 119, statedTotalNet: 100, statedTotalVat: 19, currency: "EUR",
-      receiptPositions: [{ value: 100, vat: 19, quantity: 1, unitPrice: 100, description: "MCP-Check Material", projectMatchId: fx.projectId }],
+      category: "INVOICE", number: "MCP-CHECK-ER-1", customerId: supplier, receiptDate: day(0), serviceDate: day(0), dueDate: day(14),
+      statedTotalGross: 119, statedTotalNet: 100, statedTotalVat: 19, currency: "EUR", fileUploadUuid: fx.receiptFileUuid,
+      receiptPositions: [{ value: 119, vat: 19, vatIncl: true, description: "MCP-Check Material", bookAccountId: bookAccount, projectMatchId: fx.projectId }],
     },
-  }, { keep: (r) => (fx.receiptId = Number(r.id)) });
+  }, { keep: (r) => (fx.receiptId = Number(r.id)), note: "(with file, supplier and book account)" });
   await step("Receipt_UpdateReceipt", () => need(fx.receiptId) && { input: { id: fx.receiptId, number: "MCP-CHECK-ER-1b" } });
   if (fx.receiptId && !fx.receiptPositionId) {
     const p = await gql(`query($i:Int!){ Receipt_Receipt(id:$i){ receiptPositions { id } } }`, { i: Number(fx.receiptId) });
@@ -216,9 +220,7 @@ export async function mutationCases(schema: Schema) {
   }
   await step("Receipt_SetPositionDivision", () =>
     fx.receiptPositionId ? { input: { positionId: Number(fx.receiptPositionId), fractions: [{ projectMatchId: fx.projectId, quantity: 1 }] } } : undefined);
-  await step("Receipt_ApproveReceipt", () => need(fx.receiptId) && { input: { receiptId: fx.receiptId } }, {
-    note: "(receipt without file and supplier, which the API cannot provide; see Receipt_CreateReceipt):",
-  });
+  await step("Receipt_ApproveReceipt", () => need(fx.receiptId) && { input: { receiptId: fx.receiptId } });
 
   // --- Absences, wage groups -------------------------------------------------------------------
   await step("Absence_CreateAbsence", () => need(fx.partnerId) && { input: { partnerId: String(fx.partnerId), start: day(30), end: day(31), type: "vacation", comment: "MCP-Check" } }, {
@@ -304,6 +306,7 @@ export async function cleanupCases(schema: Schema) {
     });
   if (fx.serviceId)
     await step("update_supply_service", { supply_service: { id: fx.serviceId, is_deleted: true } }, { worked: (r) => r?.is_deleted === true, note: "", label: "update_supply_service → soft delete" });
+  if (fx.supplierId) await write("update_contact", { contact: { id: fx.supplierId, is_deleted: true } });
   if (fx.contactId) await step("update_contact", { contact: { id: fx.contactId, is_deleted: true } }, { worked: (r) => r?.is_deleted === true, note: "", label: "update_contact → soft delete" });
   if (fx.projectId) await step("update_project_match", { project_match: { id: fx.projectId, is_deleted: true } }, { worked: (r) => r?.is_deleted === true, note: "", label: "update_project_match → soft delete" });
 

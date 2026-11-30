@@ -30,50 +30,36 @@ konnten wir weder mit dem Schema noch mit Ihrer öffentlichen Doku klären:
    man einen Auftrag? Die API speichert jede Zahl (z. B. 999 → Status „unknown“). Bekannt
    sind uns 0, 100, 500 und 1000.
 
-**Dateien**
-
-5. **Upload-Endpunkt:** Die Beschreibungen von `upload_image` und `associate_file_uploads`
-   sagen: „must be uploaded beforehand via the REST upload endpoint“. Dieser Endpunkt ist
-   nirgends dokumentiert. Welche URL ist das, und darf er mit dem API-Schlüssel genutzt
-   werden? (Ihre Web-App lädt über `/files/ajax_upload/` hoch.) Bisher laden wir über die
-   Lead-API hoch, die dabei jedes Mal ein Projekt anlegt.
-6. **Belege mit Datei:** `Receipt_CreateReceipt` mit einer Datei aus der Lead-API ergibt
-   „Upload is not temporary“. Hängt das ebenfalls am Upload-Endpunkt aus Frage 5?
-
 **Formate**
 
-7. **Checklisten-Vorlagen:** `create_field_service_checklist_template` funktioniert nur mit
+5. **Checklisten-Vorlagen:** `create_field_service_checklist_template` funktioniert nur mit
    leerem `data.entries`. Jeder Eintrag ergibt „Internal server error“ (meist TypeError).
    Probiert haben wir 15 Formate: `{label, type}` mit `checkbox`, `text`, `headline`, und
    jeweils zusätzlich `options`, `multiple`, `id`, `uuid`, `required`, `description`,
    `hint`, `value`, `name`, `title`. Bei normalen Checklisten
    (`create_field_service_checklist`) klappt `{label, type}`. Welches Format erwarten
    Vorlagen?
-8. **Kalender-Import:** `create_calendar_import` antwortet bei jedem Wert für `resource` mit
+6. **Kalender-Import:** `create_calendar_import` antwortet bei jedem Wert für `resource` mit
    `resource.0: "invalid"`. Probiert haben wir 24 Werte, darunter `partner`, Partner- und
    Nutzer-IDs, `partner:<id>`, JSON-Listen, die Kalender-URL selbst, `calendar`, `ical`,
    `events`, `all`, `own`, `absences`, `jobs`, `events_jobs` und `holidays`. Was erwartet
    `resource`?
-9. **Sortierung:** `orderBy` nimmt nur noch einen Feldnamen (aufsteigend), `"date desc"`
+7. **Sortierung:** `orderBy` nimmt nur noch einen Feldnamen (aufsteigend), `"date desc"`
    wird abgelehnt. Für „neueste zuerst“ nutzen wir `last: n` + `offset`. Ist das so
    gedacht und stabil?
 
 **Belege (Receipt-Plugin)**
 
-10. **Freigeben:** `Receipt_ApproveReceipt` antwortet „Der Beleg kann erst freigegeben
-    werden, wenn alle Pflichtangaben vorliegen.“ Welche Angaben sind Pflicht? Wie setzt man
-    den Lieferanten (`customerId` mit einer Kontakt-ID ergibt „A referenced record does not
-    belong to the company“)?
-11. **Aufteilen auf Projekte:** `Receipt_SetPositionDivision` antwortet „Positionen lassen
+8. **Aufteilen auf Projekte:** `Receipt_SetPositionDivision` antwortet „Positionen lassen
     sich noch nicht auf mehrere Projekte aufteilen.“ Ab wann?
 
 **Neue und freizuschaltende Funktionen**
 
-12. **Globale Suche:** `global_search` ist veraltet („Use GlobalSearch_ResultItems instead“),
+9. **Globale Suche:** `global_search` ist veraltet („Use GlobalSearch_ResultItems instead“),
     `GlobalSearch_ResultItems` gibt es für uns aber noch nicht. Ab wann?
-13. **Serviceobjekte:** `update_field_service_object` ohne `id` antwortet „A service object
+10. **Serviceobjekte:** `update_field_service_object` ohne `id` antwortet „A service object
     id is required“, und eine Anlege-Mutation gibt es nicht. Wie legt man Serviceobjekte an?
-14. **Für unseren Account nicht freigeschaltet:** Webhooks („External webhook access is not
+11. **Für unseren Account nicht freigeschaltet:** Webhooks („External webhook access is not
     enabled for this company“), `Automation_SyncWebhooks` und Lager
     (`create_stock_material`: „Access denied to this endpoint“). Außerdem hat keiner unserer
     Dokumenttypen `has_payment_relevance_status`. Wie schaltet man das frei?
@@ -98,6 +84,13 @@ Vielen Dank!
 
 ## Inzwischen geklärt (nicht mehr fragen)
 
+- **Datei-Upload:** `POST /app/v8/FileUploads/upload` (multipart, Feld `file`, Bearer-Schlüssel)
+  liefert die UUID eines temporären Uploads für `upload_image`, `upload_document`,
+  `associate_file_uploads` und `Receipt_CreateReceipt`. Gefunden im Open-Source-Projekt
+  `marco2901/hero-mcp-server`; in HEROs Doku steht er nicht.
+- **Belege freigeben:** Lieferant ist ein Kontakt der Kategorie `supplier` (`customerId`), und
+  jede Position braucht ein Buchungskonto (`bookAccountId`). Das nennt HERO in
+  `extensions.validation` der Fehlermeldung, die der MCP jetzt mit ausgibt.
 - **Projekte löschen:** `update_project_match` mit `current_project_match_status` auf den
   Archivierungs-Schritt des Projekttyps (`is_archiving: true`, Statuscode 2100). Das
   Projekt hat danach `is_deleted: true`; ein normaler Status holt es zurück. Ein bloßes

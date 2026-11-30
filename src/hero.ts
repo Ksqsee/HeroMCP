@@ -135,14 +135,35 @@ export class Hero {
     return write ? this.mutate(query, variables) : this.query(query, variables);
   }
 
-  /** HERO's lead API (creates a project; the only way to upload a file). Body: JSON object or multipart form. */
-  async lead(body: Record<string, unknown> | FormData): Promise<any> {
-    const form = body instanceof FormData;
+  /**
+   * HERO's REST upload: returns the uuid of a temporary upload, which upload_image, upload_document,
+   * associate_file_uploads and Receipt_CreateReceipt then take. (Not in HERO's public docs; their own
+   * schema descriptions refer to "the REST upload endpoint".)
+   */
+  async upload(blob: Blob, filename: string): Promise<string> {
+    const form = new FormData();
+    form.set("file", blob, filename);
+    const resp = await fetch(`${new URL(this.url).origin}/app/v8/FileUploads/upload`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json" },
+      body: form,
+      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    }).catch(() => {
+      throw new HeroError("HERO did not take the upload (no answer). Try again.");
+    });
+    const data = (await resp.json().catch(() => ({}))) as { status?: string; data?: { uuid?: string } };
+    if (!resp.ok || data.status !== "success" || !data.data?.uuid) throw new HeroError(`HERO refused the upload (HTTP ${resp.status}).`, resp.status);
+    return data.data.uuid;
+  }
+
+  /** HERO's lead API (creates a customer and a project from an enquiry). */
+  async lead(body: Record<string, unknown>): Promise<any> {
     const resp = await fetch(`${new URL(this.url).origin}/api/v1/Projects/create`, {
       method: "POST",
       redirect: "manual",
-      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", ...(form ? {} : { "Content-Type": "application/json" }) },
-      body: form ? body : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS * 2),
     }).catch(() => {
       throw new HeroError(UNSURE);
@@ -174,13 +195,19 @@ export class Hero {
     if (resp.status === 429) throw new HeroError("HERO is rate-limiting requests. Wait a minute and try again.", 429);
     if (resp.status === 401 || resp.status === 403) throw new HeroError("HERO rejected the API key (check HERO_API_KEY).", resp.status);
     if (!resp.ok) throw new HeroError(`HERO HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`, resp.status);
-    const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string; path?: (string | number)[] }[] };
+    const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string; path?: (string | number)[]; extensions?: { validation?: unknown } }[] };
     if (body.errors?.length) {
       // HERO fails on some single fields ("Internal server error" at path [operation, field]). The rest of the
       // answer is valid then, and above all a write has already happened: report it as done, with a warning,
       // instead of as failed (which would make Claude try again and create a duplicate).
       const fieldOnly = body.data && Object.values(body.data).some((v) => v != null) && body.errors.every((e) => (e.path?.length ?? 0) > 1);
-      if (!fieldOnly) throw new HeroError(`HERO: ${body.errors.map((e) => e.message).join("; ")}`);
+      // HERO puts what exactly is wrong (which field, which rule) into extensions.validation: pass it on.
+      const say = (e: (typeof body.errors)[number]) => {
+        const v = e.extensions?.validation;
+        const detail = v && typeof v === "object" && Object.keys(v).length ? ` (${JSON.stringify(v).slice(0, 500)})` : "";
+        return e.message.includes("Found the following errors") ? e.message : e.message + detail;
+      };
+      if (!fieldOnly) throw new HeroError(`HERO: ${body.errors.map(say).join("; ")}`);
       return { ...body.data, _warnings: body.errors.map((e) => `HERO could not give ${e.path!.slice(1).join(".")}: ${e.message}`) };
     }
     return body.data ?? {};
