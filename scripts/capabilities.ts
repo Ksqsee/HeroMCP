@@ -206,7 +206,8 @@ async function queries(schema: Schema) {
     });
     const head = `query${decls.length ? `(${decls.join(", ")})` : ""} { ${f.name}${uses.length ? `(${uses.join(", ")})` : ""}`;
     const run = (fields: string[]) => tool("graphql_query", { query: `${head}${leaf ? "" : ` { ${fields.join(" ") || "__typename"} }`} }`, variables: args });
-    const names = scalars.map((x) => x.name);
+    // the server refuses to hand out public links and tokens (assertAllowedFields)
+    const names = scalars.map((x) => x.name).filter((n) => !["temporary_url", "token", "webcal_url", "calendar_url"].includes(n));
     const c = await run(names);
     let r = judge(c, (d) => d && f.name in d);
     // A server error can come from a single broken field, not the query: find which before judging.

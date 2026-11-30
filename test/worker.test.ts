@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashCode } from "../src/index";
-import { type FakeState, fakeHero, newState, OWN_KEY } from "./fake-hero";
+import { type FakeState, fakeHero, FOREIGN_KEY, newState, OWN_KEY } from "./fake-hero";
 
 const ORIGIN = "https://hero-mcp.test";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -508,9 +508,14 @@ describe("own HERO key", () => {
     expect(hero.calls.length).toBe(before);
   });
 
+  it("a valid HERO key of another company does not get in", async () => {
+    const login = await openLogin();
+    expect((await submit(login, FOREIGN_KEY)).status).toBe(401);
+  });
+
   it("a key HERO does not accept is refused like a wrong code", async () => {
     const login = await openLogin();
-    const res = await submit(login, "not-a-hero-key-0123456789");
+    const res = await submit(login, "ac_not-a-hero-key-0123456789abcdef");
     expect(res.status).toBe(401);
     expect(await res.text()).toContain("ungültig");
   });
@@ -522,7 +527,7 @@ describe("mcp-hub", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res.json()) as any;
-    expect(body.server).toMatchObject({ name: "hero", version: "3.3.0" });
+    expect(body.server).toMatchObject({ name: "hero", version: "3.4.0" });
     const names = body.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["dashboard", "create_offer", "hero_write", "hero_delete"]));
     expect(body.tools.find((t: any) => t.name === "create_offer").inputSchema.properties).toHaveProperty("positions");

@@ -1,5 +1,5 @@
 // Minimal read-only client for the HERO Software GraphQL API.
-import { Kind, parse, type TypeNode } from "graphql";
+import { Kind, parse, visit, type TypeNode } from "graphql";
 
 export class HeroError extends Error {
   constructor(
@@ -90,6 +90,23 @@ export function assertReadOnly(source: string): void {
       throw new InputError("Only read queries are allowed here. Changes go through hero_write or hero_delete, if this login has them (see status).");
 }
 
+// Fields that hand out access rather than information: public file links valid for days, tokens,
+// calendar feed addresses. And HR data (absences with their reason, wages) that the everyday tools
+// do not show: only for admins.
+const NEVER = new Set(["temporary_url", "token", "webcal_url", "calendar_url", "share_link", "share_links"]);
+const ADMIN_ONLY = new Set(["absences", "Absence_Absences", "Absence_Absence", "WageGroup_WageGroups", "wage_groups", "webhooks", "partner_birthdays", "wagePerHour", "wageCostPrice", "adminPermissions"]);
+/** Throw when a read query asks for fields this role must not get. */
+export function assertAllowedFields(source: string, admin: boolean): void {
+  let bad: string | undefined;
+  visit(parse(source), {
+    Field(node) {
+      const n = node.name.value;
+      if (NEVER.has(n) || (!admin && ADMIN_ONLY.has(n))) bad ??= n;
+    },
+  });
+  if (bad) throw new InputError(NEVER.has(bad) ? `"${bad}" hands out public links or access tokens and is not available here. For a file use download_document.` : `"${bad}" (absences, wages, permissions) can only be read with the admin role.`);
+}
+
 /** Throw unless the document is exactly one mutation calling exactly one HERO operation. */
 function assertSingleMutation(source: string): void {
   const ops = operations(source);
@@ -175,6 +192,8 @@ export class Hero {
     }
     if (resp.status === 429) throw new HeroError("HERO is rate-limiting requests. Wait a minute and try again.", 429);
     if (resp.status === 401 || resp.status === 403) throw new HeroError("HERO rejected the API key (check HERO_API_KEY).", resp.status);
+    // A gateway error (502, 504) on a write says nothing about whether HERO carried it out.
+    if (write && resp.status >= 500) throw new HeroError(UNSURE, resp.status);
     if (!resp.ok) throw new HeroError(`HERO HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`, resp.status);
     const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string; path?: (string | number)[]; extensions?: { validation?: unknown } }[] };
     if (body.errors?.length) {
@@ -234,6 +253,7 @@ export function selection(schema: Schema, typeName: string, spec: Spec = {}): st
   const parts: string[] = [];
   for (const f of schema.types.get(typeName)?.fields ?? []) {
     if (f.args.some((a) => a.type.kind === "NON_NULL")) continue;
+    if (NEVER.has(f.name)) continue; // public links and tokens are never asked for
     if (isLeaf(schema, f.type)) parts.push(f.name);
     else if (spec[f.name]) {
       const sub = selection(schema, namedType(f.type), spec[f.name]);

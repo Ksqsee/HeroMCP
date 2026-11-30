@@ -18,6 +18,8 @@
   // Rate-limit namespace ids are shared across the whole Cloudflare account; keep them unique.
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "73101", "simple": { "limit": 10, "period": 60 } },
-    { "name": "REGISTER_LIMIT", "namespace_id": "73102", "simple": { "limit": 20, "period": 60 } }
+    { "name": "REGISTER_LIMIT", "namespace_id": "73102", "simple": { "limit": 20, "period": 60 } },
+    // per signed-in person: all share the company's HERO key and HERO's rate limit
+    { "name": "MCP_LIMIT", "namespace_id": "73103", "simple": { "limit": 120, "period": 60 } }
   ]
 }

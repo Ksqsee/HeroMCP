@@ -378,7 +378,7 @@ export async function toolCases(readsOnly: boolean) {
     if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id }, (d) => d?.restbetrag === 0, "(no amount: pays the rest)");
     if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id }, (d) => d?.storniert === inv.data.nr);
     const ls = await check("create_document", { project_match_id: pm, doc_type: "lieferschein", positions: [{ name: "MCP-Check", unit: "Stk", quantity: 1, unit_price: 1 }] }, (d) => d?.document_id);
-    await check("log_time", { project_match_id: pm, start: `${day(0)}T07:00`, hours: 1.5, comment: "MCP-Check", employee: me }, (d) => d?.stunden === 1.5, "(local time, hours, employee)");
+    await check("log_time", { project_match_id: pm, start: `${day(-3)}T18:00`, hours: 1.5, comment: "MCP-Check", employee: me, confirm_duplicate: true }, (d) => d?.stunden === 1.5, "(local time, hours, employee)");
     const rc = await check("create_receipt", { supplier: "MCP-Check Lieferant GmbH", number: "MCP-CHECK-ER-T", gross: "238", description: "MCP-Check" }, (d) => d?.netto === 200 && d?.brutto === 238);
     if (rc.data?.receipt_id) await write("Receipt_DeleteReceipt", { id: rc.data.receipt_id });
     if (rc.data?.lieferant_id) await write("update_contact", { contact: { id: rc.data.lieferant_id, is_deleted: true } });
@@ -388,7 +388,10 @@ export async function toolCases(readsOnly: boolean) {
     const art = await check("create_article", { nr: "MCP-CHECK-T1", name: "MCP-Check Tool-Artikel", unit: "Stk", purchase_price: 1, sale_price: 2 }, (d) => d?.product_id);
     const cat = (await gql(`{ calendar_event_categories(show_deleted: false) { name } }`)).calendar_event_categories?.[0]?.name;
     const ev = await check("schedule_appointment", { project_match_id: pm, title: "MCP-Check Tool-Termin", start: at(6, 9), end: at(6, 10), category: cat, employees: [me] }, (d) => d?.id, "(employee by name)");
+    if (ev.data?.id) await check("update_appointment", { appointment_id: ev.data.id, start: at(6, 11), end: at(6, 12), title: "MCP-Check verschoben" }, (d) => d?.jetzt?.titel === "MCP-Check verschoben" && String(d.jetzt.start).endsWith("11:00"));
+    if (customerId) await check("update_customer", { customer_id: customerId, street: "Testweg 4", zip_code: "20095", city: "Hamburg", note: "MCP-Check geändert" }, (d) => d?.adresse === "Testweg 4, 20095 Hamburg" && d?.notiz === "MCP-Check geändert");
     const task = await check("add_task", { project_match_id: pm, title: "MCP-Check Tool-Aufgabe", due: at(7, 12), employee: me }, (d) => d?.id, "(employee by name)");
+    if (task.data?.id) await check("update_task", { task_id: task.data.id, done: true }, (d) => d?.erledigt === true);
     await check("add_logbook_note", { project_match_id: pm, text: "MCP-Check" }, (d) => d?.id);
     const pdf = btoa("%PDF-1.4\n%%EOF\n");
     await check("upload_file", { filename: "mcp-check-tool.pdf", content_base64: pdf, project_match_id: pm }, (d) => d?.file_upload_uuid);
@@ -407,4 +410,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);

@@ -27,6 +27,9 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
 | „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung |
 | „Aufgabe für Anna: Material bestellen bis Freitag, Projekt Wintergarten.“ | Aufgabe mit Fälligkeit |
 | „Rechnung HM-4711 von Holz Müller, 238 € brutto, ist gekommen.“ | Eingangsbeleg als Entwurf |
+| „Frau Lindner hat eine neue Handynummer / ist umgezogen.“ | Kontakt geändert |
+| „Verschieb den Termin am Freitag auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin verschoben oder abgesagt |
+| „Material ist bestellt, Aufgabe erledigt.“ | Aufgabe abgehakt |
 | „Häng diese PDF ans Projekt.“ | Datei oder Dokument am Projekt |
 | „Storniere die Rechnung RE-123.“ (Admin) | Stornorechnung mit Bezug |
 
@@ -41,6 +44,10 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
   archiviert und lassen sich zurückholen.
 - **Belege** legt Claude als Entwurf an. Die Freigabe braucht ein Buchungskonto und macht
   die Buchhaltung.
+- **Nichts doppelt:** Sagst du etwas zweimal (oder Claude hakt), entsteht keine zweite Rechnung,
+  Zahlung oder Zeitbuchung. Claude meldet, was es schon gibt, und fragt nach.
+- **Rechnungen sind endgültig:** Eine Rechnung bekommt sofort ihre Nummer. Claude nennt vorher
+  Kunde und Summe; lies das, bevor du Ja sagst. Ein Fehler lässt sich nur stornieren (Admin).
 - **Kontrolle:** Claude nennt nach jeder Änderung die Nummer (Angebot, Rechnung, Projekt). Wirf
   bei Geld-Dokumenten einen Blick ins PDF, bevor es zum Kunden geht.
 - **Wenn etwas hakt:** „Prüf die Verbindung zu HERO.“ Meldet Claude, dass unklar ist, ob eine
@@ -48,6 +55,7 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
 
 ## Was (noch) nicht geht
 
-- E-Mails aus HERO verschicken (im Betrieb muss dafür das Mail-Konto in HERO eingerichtet sein).
+- E-Mails aus HERO verschicken: Claude gibt dir den PDF-Link, verschicken machst du selbst.
+- „Meine Termine“: Claude weiß nicht, welcher Mitarbeiter du in HERO bist. Sag deinen Namen dazu.
 - Leistungen aus dem Stamm löschen, Serviceobjekte anlegen, Kalender importieren (kann HEROs
   Schnittstelle nicht).

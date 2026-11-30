@@ -16,7 +16,8 @@ People connect with **either**
 
 - a **personal access code** (`npm run user -- add …`): Claude then uses the
   company's HERO API key (a Worker secret nobody sees), with the person's role; or
-- their **own HERO API key** (HERO → Einstellungen → API), as with the earlier
+- their **own HERO API key** of the same company (HERO → Einstellungen → API; keys of other
+  HERO accounts are refused), as with the earlier
   server: Claude uses that key, with the `write` role. It is kept only inside the
   encrypted grant; regenerating the key in HERO ends the access.
 
@@ -26,7 +27,10 @@ People connect with **either**
 | `write` | also create and change (the domain write tools and `hero_write`) |
 | `admin` | also delete and everything that cannot be undone or leaves HERO (`hero_delete`) |
 
-Reading tools reject any GraphQL that is not a `query` before it leaves the Worker.
+Reading tools reject any GraphQL that is not a `query` before it leaves the Worker;
+`graphql_query` also refuses fields that hand out public file links or tokens, and (below
+admin) absences and wages. Uploading from a URL is admin only. Each person is limited to
+120 requests a minute.
 Writes run exactly one HERO operation per call. Two operations are blocked for
 everyone: `delete_company_account` (deletes the whole HERO account) and
 `set_user_password`.
@@ -47,10 +51,11 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `dashboard` – open invoices, next 7 days' appointments, open tasks and jobs | `create_customer`, `create_project` |
 | `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
-| `list_customers`, `get_customer` | `create_job`, `create_checklist` |
+| `list_customers`, `get_customer` | `update_customer` (data, note, address; a project's own address only on request) |
+| | `create_job`, `create_checklist` |
 | `list_documents` (one project, one customer or all, with sums), `download_document` (PDF or any file) | `create_article` (with sales price) |
 | `list_open_invoices` (most overdue first, cancelled ones left out), `get_payment_status`, `list_receipts` | `record_payment` (without an amount: the whole rest), `create_receipt` (supplier invoice; finds or creates the supplier) |
-| `list_articles` (with stock) | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
+| `list_articles` (with stock) | `schedule_appointment`, `update_appointment` (move, cancel), `add_task`, `update_task` (done, reassign, remove), `log_time`, `add_logbook_note` |
 | `list_jobs`, `get_checklists`, `list_calendar`, `list_time` (sums per project and employee), `list_tasks` | `upload_file` (loose file or as a document) |
 | | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
 
@@ -59,6 +64,14 @@ answer says why it cannot be). Appointments, jobs, times and tasks take an emplo
 All times in answers are German local time. The server tells every model the house rules for
 its role (`INSTRUCTIONS` in `src/tools.ts`); the guide for colleagues is
 [`docs/ANLEITUNG.md`](docs/ANLEITUNG.md).
+
+**No duplicates.** The same request twice (a retry after a timeout, a second "mach die Rechnung")
+does not create a second record: a second invoice for the same offer, the same payment on the same
+day, an overlapping time entry of the same person, the same appointment, task, project, customer or
+offer are refused with what already exists; `confirm_duplicate: true` overrides after the person
+confirmed. A payment above the open amount, on a cancelled invoice or on something that is not an
+invoice is refused. A copy (invoice from offer, Stornorechnung) carries the discount and is checked
+against the source's amount.
 
 **Everything else:**
 
@@ -69,8 +82,8 @@ its role (`INSTRUCTIONS` in `src/tools.ts`); the guide for colleagues is
 | `list_services` | Services (Leistungen) with description and price |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
-| `hero_write` | *write:* any HERO create/change operation (company data, logins and absence decisions need admin) |
-| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted`/`deleted: true`, `status: "deleted"`), company data (`update_company`), logins (`update_user_data`, `add_partner`, `update_partner`), sending e-mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
+| `hero_write` | *write:* the HERO create/change operations on an allowlist (`WRITE_OK` in `src/tools.ts`): contacts, projects, documents, appointments, tasks, times, jobs, articles, receipts |
+| `hero_delete` | *admin:* everything else, including whatever HERO adds to its API later: deleting and soft deletes, e-mail, exports, webhooks, share links, status transitions, approvals, signatures, payments, bank data of contacts, e-mail templates, wages, logins, company data and the account's set-up (project types, custom fields, folders); also submitting a time entry (it can never be changed afterwards) and emptying a list of assigned people |
 
 Writes through `hero_write`/`hero_delete` are checked against HERO's schema before
 they are sent (misspelt field, missing required argument → clear message). Known

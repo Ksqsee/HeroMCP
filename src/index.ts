@@ -12,6 +12,7 @@ export interface Env {
   PUBLIC_URL: string;
   LOGIN_LIMIT: RateLimit;
   REGISTER_LIMIT: RateLimit;
+  MCP_LIMIT: RateLimit;
 }
 
 // Only Claude may receive sign-ins, so nobody can register a look-alike app
@@ -37,7 +38,7 @@ async function userFor(env: Env, codeHash: string): Promise<{ name: string; role
   return { name: value, role };
 }
 
-const VERSION = "3.3.0";
+const VERSION = "3.4.0";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -76,11 +77,19 @@ const html = (body: string, headers: Headers, status = 200) => {
  * A person may also sign in with their own HERO API key, as with the earlier hero-mcp: valid when HERO
  * answers with it. They then work with that key and the write role (create and change, no deletes).
  */
+let ownCompany: Promise<number | undefined> | undefined;
 async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
-  // Not what looks like one of our access codes (22 URL-safe characters): a mistyped code must not be sent to HERO.
-  if (key.length < 20 || /\s/.test(key) || /^[\w-]{22}$/.test(key)) return undefined;
+  // Not what looks like one of our access codes (22 URL-safe characters, or a mistyped one): never sent to HERO.
+  if (key.length < 28 || /\s/.test(key)) return undefined;
   try {
-    const d = await new Hero(env.HERO_URL, key).query("query { company { name } user { email } }");
+    const d = await new Hero(env.HERO_URL, key).query("query { company { id name } user { email } }");
+    // Only keys of the company this server belongs to. Without this, anyone with any HERO account
+    // (a free trial is enough) could sign in and use the server.
+    if (env.HERO_API_KEY) {
+      ownCompany ??= new Hero(env.HERO_URL, env.HERO_API_KEY).query("query { company { id } }").then((c) => c.company?.id as number | undefined);
+      const mine = await ownCompany.catch(() => ((ownCompany = undefined), undefined));
+      if (mine === undefined || d.company?.id !== mine) return undefined;
+    }
     return `${d.user?.email ?? "HERO-Nutzer"} (${d.company?.name ?? "eigener Schlüssel"})`;
   } catch {
     return undefined;
@@ -126,7 +135,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
       scope: approved.request.scope,
       props,
     });
-    console.log(`login ok: ${user}`);
+    console.log(`login ok: ${props.apiKey ? `own key ${codeHash.slice(0, 8)}` : user}`); // no e-mail addresses in the log
     approved.headers.set("Location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (e) {
@@ -172,6 +181,9 @@ const landing = (origin: string) =>
 const mcp = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: Props }) {
     const { apiKey } = ctx.props;
+    // All colleagues share the company's one HERO key and its rate limit: one runaway session must not lock out the rest.
+    if (!(await env.MCP_LIMIT.limit({ key: ctx.props.codeHash })).success)
+      return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten." }, id: null }, { status: 429 });
     // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
     if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.

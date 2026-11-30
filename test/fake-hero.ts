@@ -4,7 +4,9 @@ import { buildSchema, graphql } from "graphql";
 export const HERO = "https://hero.test/graphql";
 export const KEY = "hero-key";
 /** A colleague's own HERO API key, as used for signing in without an access code. */
-export const OWN_KEY = "own-hero-key-0123456789";
+export const OWN_KEY = "ac_own-hero-key-0123456789abcdef";
+/** A valid HERO key, but of another company. */
+export const FOREIGN_KEY = "ac_foreign-hero-key-0123456789abc";
 
 export interface FakeState {
   calls: { url: string; auth: string | null; redirect: string | undefined; query: string; variables: Record<string, unknown> }[];
@@ -64,7 +66,7 @@ const schema = buildSchema(`
   type ProductBaseData { name: String manufacturer: String }
   type Product { product_id: String nr: String base_price: Float base_data: ProductBaseData }
   type Service { id: Int name: String description: String }
-  type Company { name: String }
+  type Company { id: Int name: String }
 `);
 
 const anna = { id: 7, nr: "K-7", first_name: "Anna", last_name: "Muster", company_name: "", phone_home: null, email: "anna@example.com", address: { street: "Hauptstr. 1", city: "Köln", zipcode: "50667" } };
@@ -94,7 +96,7 @@ const root = (state: FakeState) => ({
   // 200 long entries: more than one answer may hold.
   supply_services: (a: any) =>
     page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
-  company: () => ({ name: "Muster Bau GmbH" }),
+  company: (_: unknown, ctx: any) => (ctx?.foreign ? { id: 99, name: "Fremde Firma" } : { id: 1, name: "Muster Bau GmbH" }),
   user: () => ({ email: "ben@muster-bau.test" }),
   project_match: () => ({ id: 2, type_id: 5 }),
   project_types: () => [{ id: 5, project_status_steps: [{ id: 50, status_code: 201, is_archiving: false }, { id: 59, status_code: 2100, is_archiving: true }] }],
@@ -118,8 +120,8 @@ export function fakeHero(state: FakeState) {
     state.calls.push({ url: req.url, auth: req.headers.get("Authorization"), redirect: init?.redirect, query: body.query, variables: body.variables ?? {} });
     const instead = state.respond?.(body);
     if (instead) return instead;
-    if (![`Bearer ${KEY}`, `Bearer ${OWN_KEY}`].includes(req.headers.get("Authorization") ?? "")) return new Response("unauthorized", { status: 401 });
-    const result = await graphql({ schema, source: body.query, variableValues: body.variables, rootValue: root(state) });
+    if (![`Bearer ${KEY}`, `Bearer ${OWN_KEY}`, `Bearer ${FOREIGN_KEY}`].includes(req.headers.get("Authorization") ?? "")) return new Response("unauthorized", { status: 401 });
+    const result = await graphql({ schema, source: body.query, variableValues: body.variables, rootValue: root(state), contextValue: { foreign: req.headers.get("Authorization") === `Bearer ${FOREIGN_KEY}` } });
     return Response.json(result);
   };
 }

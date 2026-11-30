@@ -5,7 +5,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (45 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (48 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
@@ -35,10 +35,10 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 7 |
+| ✅ | `list_calendar` | termine → list of 2 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 3 fields |
-| ✅ | `list_documents (all projects)` | object with 3 fields |
+| ✅ | `list_documents (all projects)` | object with 4 fields |
 | ✅ | `list_jobs` | auftraege → list of 1 |
 | ✅ | `list_open_invoices` | object with 5 fields |
 | ✅ | `list_projects` | object with 4 fields |
@@ -52,6 +52,9 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `schedule_appointment` | (employee by name) object with 6 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `status` | object with 8 fields |
+| ✅ | `update_appointment` | object with 2 fields |
+| ✅ | `update_customer` | object with 11 fields |
+| ✅ | `update_task` | object with 7 fields |
 | ✅ | `upload_file` | object with 3 fields |
 | ✅ | `upload_file (as document)` | object with 7 fields |
 
@@ -70,7 +73,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `associate_file_uploads` | list of 1 |
 | ✅ | `create_absence` | object with 12 fields |
 | ✅ | `create_calendar_event` | [deprecated by HERO] object with 14 fields |
-| ✅ | `create_calendar_share_link` | object with 5 fields |
+| ✅ | `create_calendar_share_link` | object with 2 fields |
 | ✅ | `create_contact` | object with 10 fields |
 | ✅ | `create_customer_address` | object with 3 fields |
 | ✅ | `create_document` | (draft, not published) object with 11 fields |

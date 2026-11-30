@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { allPages, buildPositions, employee, gross, resolveDocumentType } from "../src/domain";
-import { fit, numbersFromText } from "../src/tools";
+import { allPages, berlin, buildPositions, employee, gross, resolveDocumentType } from "../src/domain";
+import { fit, isFinal, numbersFromText } from "../src/tools";
+import { assertAllowedFields } from "../src/hero";
 
 // The document types of the HERO test account, where name matching used to pick the wrong ones.
 const cfg = {
@@ -17,7 +18,51 @@ const cfg = {
   ],
 };
 
+describe("what needs the admin role", () => {
+  it("everyday creates and changes are write; everything else, and anything HERO adds later, is admin", () => {
+    for (const ok of ["update_contact", "create_calendar_event", "update_task", "create_document", "add_logbook_entry"]) expect(isFinal(ok, {})).toBe(false);
+    for (const no of ["send_mail", "create_payment", "submit_document_signature", "update_email_template", "update_contact_accounting", "create_calendar_import", "WageGroup_SaveWageGroup", "update_project_type", "delete_document", "some_operation_hero_adds_next_year"])
+      expect(isFinal(no, {})).toBe(true);
+  });
+
+  it("a normal update that decides or removes something is admin too", () => {
+    expect(isFinal("update_tracking_time", { tracking_time: { id: 1, status_code: 200 } })).toBe(true); // submitted: frozen for ever
+    expect(isFinal("update_tracking_time", { tracking_time: { id: 1, comment: "x" } })).toBe(false);
+    expect(isFinal("create_absence", { absence: { status: "approved" } })).toBe(true);
+    expect(isFinal("create_contact", { contact: { last_name: "x", accounting: { iban: "DE00" } } })).toBe(true);
+    expect(isFinal("update_project_match_assignments", { project_match_id: 1, assigned_user_ids: [] })).toBe(true);
+    expect(isFinal("update_project_match_assignments", { project_match_id: 1, assigned_user_ids: [5] })).toBe(false);
+    expect(isFinal("Receipt_UpdateReceipt", { input: { id: 1, statusCode: 2 } })).toBe(true);
+    expect(isFinal("update_field_service_job", { job: { id: 1, status_code: 500 } })).toBe(false); // "erledigt" is everyday work
+    expect(isFinal("update_contact", { contact: { id: 1, is_deleted: true } })).toBe(true);
+  });
+
+  it("raw queries cannot fetch public file links or tokens; absences and wages only as admin", () => {
+    expect(() => assertAllowedFields("{ customer_documents { file_upload { temporary_url(expires: 604800) } } }", true)).toThrow("public links");
+    expect(() => assertAllowedFields("{ a: webhooks { token } }", true)).toThrow();
+    expect(() => assertAllowedFields("{ absences(show_all_partners: true) { type } }", false)).toThrow("admin role");
+    expect(() => assertAllowedFields("{ absences { type } }", true)).not.toThrow();
+    expect(() => assertAllowedFields("{ contacts { id full_name } }", false)).not.toThrow();
+  });
+});
+
 describe("domain fixes", () => {
+  it("times without an offset are German local time, also around the clock change; anything else is refused", () => {
+    expect(berlin("2026-12-01T09:00")).toBe("2026-12-01T09:00:00+01:00");
+    expect(berlin("2026-07-01 09:00")).toBe("2026-07-01T09:00:00+02:00"); // the form the tools' answers use
+    expect(berlin("2026-03-29T01:30")).toBe("2026-03-29T01:30:00+01:00"); // before the clocks go forward
+    expect(berlin("2026-10-25T03:30")).toBe("2026-10-25T03:30:00+01:00"); // after they went back
+    expect(berlin("2026-12-01", "23:59:59")).toBe("2026-12-01T23:59:59+01:00");
+    expect(berlin("2026-12-01T09:00:00Z")).toBe("2026-12-01T09:00:00Z");
+    expect(() => berlin("01.12.2026 09:00")).toThrow("keine gültige Zeitangabe");
+    expect(() => berlin("morgen 9 Uhr")).toThrow("keine gültige Zeitangabe");
+  });
+
+  it("a gross total HERO's net arithmetic cannot hit is flagged before anything is created", () => {
+    expect((buildPositions([{ name: "x", unit: "Stk", quantity: 1, unit_price: 99.99 }], true) as any).inexact).toBe(true);
+    expect((buildPositions([{ name: "x", unit: "Stk", quantity: 1, unit_price: 119 }], true) as any).inexact).toBe(false);
+  });
+
   it("gross prices become the net price HERO wants, so that the total is the amount asked for", () => {
     const [a, b] = buildPositions([
       { name: "Anfahrt", unit: "pauschal", quantity: 1, unit_price: 119 },
