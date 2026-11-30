@@ -17,9 +17,11 @@ const schema = buildSchema(`
   type Query {
     contacts(ids: [Int], search: String, first: Int, offset: Int): [Contact]
     project_matches(ids: [Int], search: String, status_code: Int, first: Int, offset: Int): [ProjectMatch]
-    customer_documents(project_match_id: Int, first: Int, offset: Int): [CustomerDocument]
-    calendar_events(start: String, first: Int): [CalendarEvent]
+    customer_documents(ids: [Int], project_match_ids: [Int], first: Int, offset: Int): [CustomerDocument]
+    calendar_events(start: String, end: String, project_match_id: Int, first: Int): [CalendarEvent]
     supply_product_versions(search: String, first: Int, offset: Int): [Product]
+    supply_services(search: String, first: Int, offset: Int): [Service]
+    company: Company
   }
   type Mutation {
     create_contact(first_name: String): Contact
@@ -29,7 +31,7 @@ const schema = buildSchema(`
   type Contact { id: Int nr: String first_name: String last_name: String company_name: String email: String phone_home: String address: Address }
   type Measure { short: String name: String }
   type Status { status_code: Int name: String }
-  type FileUpload { url: String filename: String }
+  type FileUpload { url: String filename: String temporary_url: String }
   type CustomerDocument { id: Int type: String nr: String value: Float created: String file_upload: FileUpload }
   type History { custom_title: String custom_text: String created: String }
   type ProjectMatch {
@@ -38,11 +40,14 @@ const schema = buildSchema(`
     secret(level: Int!): String
   }
   type CalendarEvent { id: Int title: String start: String }
-  type Product { id: Int name: String price: Float }
+  type ProductBaseData { name: String manufacturer: String }
+  type Product { product_id: String nr: String base_price: Float base_data: ProductBaseData }
+  type Service { id: Int name: String description: String }
+  type Company { name: String }
 `);
 
-const anna = { id: 7, nr: "K-7", first_name: "Anna", last_name: "Muster", email: "anna@example.com", address: { street: "Hauptstr. 1", city: "Köln", zipcode: "50667" } };
-const docs = [{ id: 1, type: "invoice", nr: "R-1", value: 1190, created: "2026-01-02", file_upload: { url: "https://files.test/r1.pdf", filename: "r1.pdf" } }];
+const anna = { id: 7, nr: "K-7", first_name: "Anna", last_name: "Muster", company_name: "", phone_home: null, email: "anna@example.com", address: { street: "Hauptstr. 1", city: "Köln", zipcode: "50667" } };
+const docs = [{ id: 1, type: "invoice", nr: "R-1", value: 1190, created: "2026-01-02", file_upload: { url: "https://files.test/r1.pdf", filename: "r1.pdf", temporary_url: "https://public.test/r1.pdf?sig=x" } }];
 const projects = [1, 2, 3].map((i) => ({
   id: i,
   project_nr: `P-${i}`,
@@ -62,7 +67,11 @@ const root = (state: FakeState) => ({
   project_matches: (a: any) => page(projects.filter((p) => !a.ids || a.ids.includes(p.id)), a),
   customer_documents: (a: any) => page(docs, a),
   calendar_events: (a: any) => page([1, 2, 3, 4].map((i) => ({ id: i, title: `Termin ${i}`, start: `2026-02-0${i}` })), a),
-  supply_product_versions: (a: any) => page([{ id: 1, name: "Rohr", price: 2.5 }], a),
+  supply_product_versions: (a: any) => page([{ product_id: "Ab1", nr: "303", base_price: 2.5, base_data: { name: "Rohr", manufacturer: "" } }], a),
+  // 200 long entries: more than one answer may hold.
+  supply_services: (a: any) =>
+    page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
+  company: () => ({ name: "Muster Bau GmbH" }),
   create_contact: () => ((state.mutated = true), anna),
   delete_contact: () => ((state.mutated = true), true),
 });

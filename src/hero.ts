@@ -61,6 +61,7 @@ const INTROSPECTION = `query {
 }`;
 
 const SCHEMA_TTL_MS = 10 * 60_000;
+const TIMEOUT_MS = 30_000;
 let schemaCache: { url: string; at: number; schema: Schema } | undefined;
 
 /**
@@ -102,12 +103,20 @@ export class Hero {
 
   async query(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
     assertReadOnly(query);
-    const resp = await fetch(this.url, {
-      method: "POST",
-      redirect: "manual", // following a redirect would send the API key (which can also write) elsewhere
-      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${this.apiKey}` },
-      body: JSON.stringify({ query, variables }),
-    });
+    let resp: Response;
+    try {
+      resp = await fetch(this.url, {
+        method: "POST",
+        redirect: "manual", // following a redirect would send the API key (which can also write) elsewhere
+        headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      const timedOut = (e as Error).name === "TimeoutError";
+      throw new HeroError(timedOut ? "HERO did not answer in time. Try again, or ask for fewer items." : "HERO is not reachable right now. Try again shortly.");
+    }
+    if (resp.status === 429) throw new HeroError("HERO is rate-limiting requests. Wait a minute and try again.", 429);
     if (resp.status === 401 || resp.status === 403) throw new HeroError("HERO rejected the API key (check HERO_API_KEY).", resp.status);
     if (!resp.ok) throw new HeroError(`HERO HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`, resp.status);
     const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string }[] };

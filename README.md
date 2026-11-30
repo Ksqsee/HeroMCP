@@ -21,23 +21,35 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 
 | Tool | What it does |
 | --- | --- |
-| `status` | Checks the HERO connection and shows who is signed in |
-| `list_contacts` | Contacts with address (`search`, `limit`, `offset`) |
+| `status` | Checks the HERO connection and shows the company and who is signed in |
+| `list_contacts` | Contacts with address (`search`) |
 | `get_contact` | One contact by id |
-| `list_projects` | Projects (`project_matches`) with customer, address, trade and status |
-| `get_project` | One project with its documents (file links) and logbook entries |
-| `list_documents` | Customer documents (offers, invoices, …) with file links |
-| `list_calendar_events` | Appointments |
-| `list_products` | Article master data (`supply_product_versions`) |
+| `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`) |
+| `get_project` | One project with contact person, documents (PDF links) and logbook entries |
+| `list_documents` | Offers, order confirmations, invoices, delivery notes with PDF links (`project_id`) |
+| `list_calendar_events` | Appointments (`from`, `to`, `project_id`) |
+| `list_products` | Articles with name, manufacturer, unit and price (`search`) |
+| `list_services` | Services (Leistungen) with description and price (`search`) |
 | `describe_schema` | Shows the HERO data model: the read queries, their arguments and each type's fields |
 | `graphql_query` | Any read-only GraphQL query, for things the tools above don't cover |
 
-The tools read HERO's schema at runtime. They fetch every plain field of each
-object, use HERO's own paging and search arguments where they exist, and pass any
-extra filter through `arguments` (`describe_schema` lists the filters each query
-accepts). User input always travels as GraphQL variables, never pasted into the
-query text. One answer is capped at 60,000 characters, which fits what Claude
-accepts from a tool. If a list is cut, ask for fewer items.
+Every list takes `limit` (default 25, at most 200) and `offset`, and says
+`has_more` and `next_offset` when there is more. The tools read HERO's schema at
+runtime, fetch every plain field of each object, and use HERO's own paging and
+search arguments where they exist. User input always travels as GraphQL
+variables, never pasted into the query text.
+
+The tools are forgiving with what Claude sends: ids and numbers as text or
+number, an empty search, a plain day such as `2026-03-01` (it becomes HERO's
+timestamp for the whole day in German time), or only `from` without `to` (HERO
+allows at most 13 months of appointments, so this becomes a 12-month window).
+
+Answers stay small: empty fields are left out, HTML texts become plain text, and
+an answer longer than 60,000 characters (what Claude accepts from a tool) loses
+whole items from the end and says where to continue, so it is always valid
+JSON. HERO's signed public file links (`temporary_url`, valid for about a year)
+are left out; the PDF links that remain need a HERO login. `graphql_query`
+returns exactly what HERO sends.
 
 ## Access
 
@@ -64,7 +76,8 @@ can request from HERO support.
 npm install
 npx wrangler login
 npx wrangler kv namespace create OAUTH_KV     # paste the id into wrangler.jsonc
-# in wrangler.jsonc, set PUBLIC_URL to where the Worker will run (without /mcp)
+# in wrangler.jsonc, set PUBLIC_URL to where the Worker will run (without /mcp),
+# and make the two ratelimits namespace_ids unique in your Cloudflare account
 npx wrangler secret put HERO_API_KEY          # paste the HERO API key
 npm run deploy
 ```

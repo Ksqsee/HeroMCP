@@ -120,6 +120,7 @@ describe("sign-in", () => {
       "list_documents",
       "list_products",
       "list_projects",
+      "list_services",
       "status",
     ]);
     expect(tools.every((t: any) => t.annotations?.readOnlyHint === true)).toBe(true);
@@ -201,7 +202,7 @@ describe("tools", () => {
   it("status uses the API key and reports the person", async () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "status", {});
-    expect(data).toEqual({ connected: true, user: "Anna Muster" });
+    expect(data).toEqual({ connected: true, company: "Muster Bau GmbH", user: "Anna Muster" });
     expect(hero.calls.every((c) => c.auth === "Bearer hero-key")).toBe(true);
   });
 
@@ -209,14 +210,62 @@ describe("tools", () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "list_projects", { search: 'x") { id } }', limit: 2, offset: 1 });
     const q = lastQuery();
-    expect(q.variables).toEqual({ search: 'x") { id } }', first: 2, offset: 1 });
+    expect(q.variables).toEqual({ search: 'x") { id } }', first: 3, offset: 1 });
     expect(q.query).not.toContain("x\")");
     expect(q.query).not.toContain("secret");
     expect(data.items.map((p: any) => p.project_nr)).toEqual(["P-2", "P-3"]);
+    expect(data).toMatchObject({ returned: 2, offset: 1, has_more: false });
     expect(data.items[0]).toMatchObject({
-      customer: { last_name: "Muster", address: { city: "Köln" } },
+      id: 2,
+      customer: { last_name: "Muster" },
+      address: { city: "Köln" },
       current_project_match_status: { status_code: 100, name: "Angebot" },
     });
+  });
+
+  it("pages say whether more exist and where to continue", async () => {
+    const { access_token } = await signIn();
+    const { data } = await tool(access_token, "list_projects", { limit: 2 });
+    expect(data).toMatchObject({ returned: 2, has_more: true, next_offset: 2 });
+    const next = await tool(access_token, "list_projects", { limit: 2, offset: data.next_offset });
+    expect(next.data.items.map((p: any) => p.id)).toEqual([3]);
+    expect(next.data.has_more).toBe(false);
+  });
+
+  it("answers drop empty fields, public file links and HTML", async () => {
+    const { access_token } = await signIn();
+    const c = await tool(access_token, "get_contact", { id: 7 });
+    expect(Object.keys(c.data)[0]).toBe("id");
+    expect(c.data).not.toHaveProperty("company_name");
+    expect(c.data).not.toHaveProperty("phone_home");
+    const d = await tool(access_token, "list_documents", { project_id: 3 });
+    expect(lastQuery().variables).toMatchObject({ project_match_ids: [3] });
+    expect(d.data.items[0].file_upload).toEqual({ url: "https://files.test/r1.pdf", filename: "r1.pdf" });
+    const s = await tool(access_token, "list_services", { limit: 1 });
+    expect(s.data.items[0].description).toMatch(/^Montage inkl\.\nx+$/);
+  });
+
+  it("an answer that is too long loses whole items and stays valid JSON", async () => {
+    const { access_token } = await signIn();
+    const { text, data } = await tool(access_token, "list_services", { limit: 200 });
+    expect(text.length).toBeLessThanOrEqual(60_000);
+    expect(data.returned).toBeLessThan(200);
+    expect(data).toMatchObject({ has_more: true, next_offset: data.returned });
+    expect(data.note).toContain("next_offset");
+  });
+
+  it("products come with their name", async () => {
+    const { access_token } = await signIn();
+    const { data } = await tool(access_token, "list_products", { search: "Rohr" });
+    expect(data.items[0]).toMatchObject({ nr: "303", base_data: { name: "Rohr" } });
+  });
+
+  it("a plain from-date becomes a full-day timestamp and a 12-month window", async () => {
+    const { access_token } = await signIn();
+    await tool(access_token, "list_calendar_events", { from: "2026-02-01" });
+    expect(lastQuery().variables).toMatchObject({ start: "2026-02-01T00:00:00+02:00", end: "2027-02-01T23:59:59+01:00" });
+    const bad = await tool(access_token, "list_calendar_events", { from: "morgen" });
+    expect(bad.isError).toBe(true);
   });
 
   it("get_project brings documents with file links and logbook entries", async () => {
@@ -232,14 +281,15 @@ describe("tools", () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "list_calendar_events", { limit: 2, offset: 1, arguments: { start: "2026-02-01" } });
     expect(data.items.map((e: any) => e.id)).toEqual([2, 3]);
-    expect(lastQuery().variables).toEqual({ start: "2026-02-01", first: 3 });
+    expect(data).toMatchObject({ has_more: true, next_offset: 3 });
+    expect(lastQuery().variables).toEqual({ start: "2026-02-01", first: 4 });
   });
 
   it("unknown arguments and missing search fail with a helpful message", async () => {
     const { access_token } = await signIn();
     const bad = await tool(access_token, "list_documents", { arguments: { drop_table: 1 } });
     expect(bad.isError).toBe(true);
-    expect(bad.text).toContain("Available: project_match_id: Int");
+    expect(bad.text).toContain("Available: ids: [Int], project_match_ids: [Int]");
     const noSearch = await tool(access_token, "list_documents", { search: "R-1" });
     expect(noSearch.isError).toBe(true);
     expect(noSearch.text).toContain("no free-text search");
@@ -247,8 +297,8 @@ describe("tools", () => {
 
   it("numbers sent as strings are coerced to the schema's types", async () => {
     const { access_token } = await signIn();
-    await tool(access_token, "list_documents", { arguments: '{"project_match_id": "3"}' });
-    expect(lastQuery().variables).toMatchObject({ project_match_id: 3 });
+    await tool(access_token, "list_documents", { arguments: '{"project_match_ids": "3"}', limit: "5" });
+    expect(lastQuery().variables).toMatchObject({ project_match_ids: [3], first: 6 });
   });
 
   it("describe_schema shows queries but never mutations", async () => {
