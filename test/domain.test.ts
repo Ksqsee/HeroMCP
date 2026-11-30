@@ -66,6 +66,9 @@ describe("domain fixes", () => {
     expect(berlin("2026-12-01T09:00:00Z")).toBe("2026-12-01T09:00:00Z");
     expect(() => berlin("01.12.2026 09:00")).toThrow("keine gültige Zeitangabe");
     expect(() => berlin("morgen 9 Uhr")).toThrow("keine gültige Zeitangabe");
+    expect(() => berlin("2026-02-31T09:00")).toThrow("gibt es nicht"); // JavaScript would make it 3 March
+    expect(() => berlin("2026-02-31")).toThrow("gibt es nicht");
+    expect(() => berlin("2026-12-01T24:00")).toThrow("gibt es nicht");
   });
 
   it("a gross total HERO's net arithmetic cannot hit is flagged before anything is created", () => {

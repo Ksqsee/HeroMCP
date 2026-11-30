@@ -25,12 +25,18 @@ function berlin(v, timeOfDay = "") {
   // "2026-12-01 09:00" is how the tools' own answers show times; accept it back.
   let s = String(v).trim().replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/, "$1T$2");
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    if (Number.isNaN(new Date(`${s}T00:00:00Z`).getTime()) || new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) !== s) throw new HeroError(`Den Tag '${v}' gibt es nicht. Nachfragen, welcher Tag gemeint ist.`);
     if (!timeOfDay) return s;
     s += `T${timeOfDay}`;
   }
   // Anything else ("01.12.2026 09:00", "morgen 9 Uhr") would reach HERO as some other moment, or as none.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(s) || Number.isNaN(new Date(s.replace(/(Z|[+-]\d{2}:?\d{2})$/, "") + "Z").getTime()))
     throw new HeroError(`'${v}' ist keine g\xFCltige Zeitangabe. Erwartet: '2026-12-01T09:00' (deutsche Ortszeit) oder '2026-12-01'.`);
+  // "2026-02-31" and "T24:00" pass the pattern, and JavaScript would quietly roll them over to another day.
+  const day = s.slice(0, 10);
+  const [hh, mm] = [Number(s.slice(11, 13)), Number(s.slice(14, 16))];
+  if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day || hh > 23 || mm > 59)
+    throw new HeroError(`'${v}' gibt es nicht (Tag oder Uhrzeit ung\xFCltig). Nachfragen, welcher Termin gemeint ist.`);
   if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) return s;
   if (/T\d{2}:\d{2}$/.test(s)) s += ":00";
   const offset = (at) => new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", timeZoneName: "longOffset" })
@@ -670,11 +676,12 @@ var readTools = [
       const storniert = await cancelledInvoices(ctx);
       const docs = (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id) } : {}) }));
       // Planning and hours are extras: if one of them fails, the file is still worth having.
-      const [aufgaben, termine, zeiten, offen] = await Promise.all([
+      const [aufgaben, termine, zeiten, offen, belege] = await Promise.all([
         openTasks(ctx, { p: id, d: false, u: null, n: 50 }).catch(() => null),
         ctx.hero.gql(`query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 20, orderBy: "start") { ${EVENT_FIELDS} } }`, { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: id }).then((x) => (x.calendar_events ?? []).map(eventOut), () => null),
         allPages(async (n, o) => (await ctx.hero.gql(`query ($p: Int, $n: Int, $o: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: $n, offset: $o) { duration_in_seconds status_code } }`, { p: id, n, o })).tracking_times ?? []).then((all) => Math.round(all.filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100, () => null),
-        readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null)
+        readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null),
+        readTools.find((t) => t.name === "list_receipts").handler({ project_match_id: id }, ctx).then((r) => r.belege, () => null)
       ]);
       return {
         project_match_id: p.id,
@@ -688,6 +695,7 @@ var readTools = [
         ...(aufgaben ? { aufgaben_offen: aufgaben.map(({ projekt, project_match_id, ...t }) => t) } : {}),
         ...(termine ? { termine_kommend: termine.map(({ projekt, project_match_id, ...t }) => t) } : {}),
         ...(zeiten !== null ? { stunden_gebucht: zeiten } : {}),
+        ...(belege?.length ? { eingangsbelege: belege.map((b) => ({ receipt_id: b.receipt_id, lieferant: b.lieferant, nummer: b.nummer, netto: b.netto, brutto: b.brutto, status: b.status })), materialkosten_netto: Math.round(belege.reduce((sum, b) => sum + (b.netto ?? 0), 0) * 100) / 100 } : {}),
         logbuch: (d.project_histories ?? []).map((h) => ({ am: h.created, von: h.author_name, titel: h.custom_title, text: h.custom_text }))
       };
     }
@@ -3612,6 +3620,7 @@ var writeTools = [
         start: str(`Beginn. ${TIME_HINT}`),
         end: str("Ende (gleiche Form). Alternative zu hours."),
         hours: num("Dauer in Stunden, z. B. 3.5. Alternative zu end."),
+        category: str("Art der Zeit, z. B. 'Umsetzung', 'Fahrzeit', 'B\xFCroarbeit' (die Arten des Betriebs nennt die Fehlermeldung bei unbekanntem Namen). Leer = HEROs Standard. F\xFCr eine Pause zwei Buchungen anlegen: vor und nach der Pause."),
         confirm_duplicate: DUP,
         employee: str(EMPLOYEE_HINT),
         comment: str("Was wurde gemacht.")
@@ -3632,6 +3641,12 @@ var writeTools = [
       };
       if (args.employee) t.partner_id = employee(ctx, args.employee).partner_id;
       else if (defaultPartner(ctx)) t.partner_id = defaultPartner(ctx);
+      if (args.category) {
+        const cats = (await ctx.hero.gql(`query { tracking_times_categories(is_active: true) { id name is_working_time } }`)).tracking_times_categories ?? [];
+        const hit = cats.filter((x) => norm(x.name) === norm(args.category));
+        if (hit.length !== 1) throw new HeroError(`Zeitart '${args.category}' gibt es nicht. Vorhanden: ${cats.map((x) => x.name).join(", ")}.`);
+        t.tracking_times_category_id = hit[0].id;
+      }
       if (!(new Date(t.end) > new Date(t.start))) throw new HeroError("Das Ende muss nach dem Beginn liegen.");
       if (new Date(t.end) - new Date(t.start) > 16 * 36e5) throw new HeroError("Mehr als 16 Stunden am St\xFCck: bitte Beginn und Dauer pr\xFCfen.");
       // Nobody works in two places at once: an entry overlapping another of the same person is refused.
