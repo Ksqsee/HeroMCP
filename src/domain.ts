@@ -184,9 +184,10 @@ async function discoverConfig(hero) {
 }
 var TTL_SECONDS = 60 * 10; // short, so a new document type or calendar category is known soon
 async function getConfig(kv, hero, apiKey) {
-  const cacheKey = `cfg:${(await sha256hex(apiKey)).slice(0, 32)}`;
+  const cacheKey = `cfg4:${(await sha256hex(apiKey)).slice(0, 32)}`;
+  // The key carries the shape's version (bump it when fields are added); an entry of an older shape is ignored.
   const cached = await kv.get(cacheKey, "json");
-  if (cached) return cached;
+  if (cached?.employees && cached.calendarCategoryNames && cached.reversalTypeIds) return cached;
   const cfg = await discoverConfig(hero);
   await kv.put(cacheKey, JSON.stringify(cfg), { expirationTtl: TTL_SECONDS });
   return cfg;
