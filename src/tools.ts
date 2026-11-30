@@ -553,6 +553,11 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       );
     if (!fin && final) throw new InputError(`"${name}" is not a delete: use hero_write.`);
     for (const p of PITFALLS) if (p.when(name, args)) throw new InputError(p.say);
+    // A Stornorechnung cancels an invoice: only an admin may create one, and cancel_invoice does it properly.
+    if (name === "create_document" && role !== "admin") {
+      const reversal: number[] = await domainContext().then((c: any) => c.cfg.reversalTypeIds ?? [], () => []);
+      if (reversal.includes(Number((args as any)?.input?.document_type_id))) throw new InputError("A Stornorechnung cancels an invoice, which needs the admin role (cancel_invoice).");
+    }
     let { query, variables } = buildQuery(schema, name, args, {}, "mutation");
     let data: Record<string, any>;
     try {

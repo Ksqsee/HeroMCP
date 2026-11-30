@@ -491,7 +491,7 @@ var readTools = [
   {
     name: "get_customer",
     title: "Kontakt mit Projekten",
-    description: "Ein Kontakt mit allen Adressen und seinen Projekten.",
+    description: "Ein Kontakt mit allen Adressen, Notiz (partner_notes) und seinen Projekten.",
     inputSchema: {
       type: "object",
       properties: { customer_id: int("Die Kontakt-ID aus list_customers oder search.") },
@@ -504,7 +504,7 @@ var readTools = [
         `query ($i: [Int]) {
            contacts(ids: $i, first: 1) {
              id nr full_name title first_name last_name company_name email
-             phone_mobile phone_home category address_id
+             phone_mobile phone_home category type partner_notes address_id
              address { id street zipcode city }
              customer_addresses { id title address_id address { street zipcode city } }
              project_matches { id project_nr name volume created
@@ -521,7 +521,7 @@ var readTools = [
   {
     name: "list_documents",
     title: "Dokumente",
-    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit summe_netto/summe_brutto je Dokumentart, z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
+    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit Summen netto/brutto je Dokumentart (summen_ohne_stornierte), z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
     inputSchema: {
       type: "object",
       properties: {
@@ -674,7 +674,7 @@ var readTools = [
   {
     name: "list_calendar",
     title: "Termine",
-    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert.",
+    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
     inputSchema: {
       type: "object",
       properties: {
