@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashCode } from "../src/index";
-import { type FakeState, fakeHero, FOREIGN_KEY, newState, OWN_KEY } from "./fake-hero";
+import { type FakeState, fakeHero, FOREIGN_KEY, newState, OWN_KEY, SECOND_KEY } from "./fake-hero";
 
 const ORIGIN = "https://hero-mcp.test";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -499,6 +499,46 @@ describe("domain tools", () => {
     const ran = await tool(access_token, "get_customer", { customer_id: "7" });
     expect(ran.text).not.toMatch(/Input validation|Code generation/);
     expect(hero.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("several companies on one server", () => {
+  const as = async (meta: object) => kv.put(`user:${await hashCode(CODE)}`, "Anna Muster", { metadata: { name: "Anna Muster", ...meta } });
+
+  it("a code works with its own company's HERO key, and only with that", async () => {
+    await as({ role: "write", company: "Werner Bau" });
+    const { access_token } = await signIn();
+    const { data } = await tool(access_token, "status", {});
+    expect(data).toMatchObject({ company: "Werner Bau GmbH", firma_kuerzel: "Werner Bau", role: "write" });
+    expect(hero.calls.every((c) => c.auth === `Bearer ${SECOND_KEY}`)).toBe(true);
+  });
+
+  it("a company without a key on the server gets no access, not another company's data", async () => {
+    await as({ role: "admin", company: "Maler Hankte" });
+    const { access_token } = await signIn();
+    const before = hero.calls.length;
+    const res = await mcp(access_token, "tools/list");
+    expect(res.status).toBe(503);
+    expect(hero.calls.length).toBe(before);
+  });
+
+  it("the change log is kept per company", async () => {
+    await as({ role: "admin" });
+    const muster = await signIn();
+    const before = (await tool(muster.access_token, "list_changes", { limit: 500 })).data.aenderungen.length;
+    await as({ role: "admin", company: "Werner Bau" });
+    const werner = await signIn();
+    await tool(werner.access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu" } } });
+    expect((await tool(werner.access_token, "list_changes", {})).data.aenderungen).toHaveLength(1);
+    await as({ role: "admin" });
+    expect((await tool(muster.access_token, "list_changes", { limit: 500 })).data.aenderungen).toHaveLength(before);
+  });
+
+  it("a code can name the HERO employee the person is", async () => {
+    await as({ role: "read", employee: "Ben Muster" });
+    const { access_token } = await signIn();
+    const init = await mcp(access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    expect(init.body.result.instructions).toContain('der Mitarbeiter "Ben Muster"');
   });
 });
 

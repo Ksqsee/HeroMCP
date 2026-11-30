@@ -32,12 +32,31 @@ export async function hashCode(code: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function userFor(env: Env, codeHash: string): Promise<{ name: string; role: Role } | null> {
-  const { value, metadata } = await env.OAUTH_KV.getWithMetadata<{ role?: string }>(`user:${codeHash}`);
+interface User {
+  name: string;
+  role: Role;
+  /** Short name of the company this code belongs to; its HERO key is the secret HERO_API_KEY_<COMPANY>. */
+  company?: string;
+  /** Who the person is in HERO. */
+  employee?: string;
+}
+async function userFor(env: Env, codeHash: string): Promise<User | null> {
+  const { value, metadata } = await env.OAUTH_KV.getWithMetadata<{ role?: string; company?: string; employee?: string }>(`user:${codeHash}`);
   if (!value) return null;
   const role = metadata?.role === "write" || metadata?.role === "admin" ? metadata.role : "read";
-  return { name: value, role };
+  return { name: value, role, company: metadata?.company || undefined, employee: metadata?.employee || undefined };
 }
+
+/** Secret name for a company's HERO key: "Werner Bau" -> HERO_API_KEY_WERNER_BAU. */
+export const keyName = (company: string) => `HERO_API_KEY_${company.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`;
+/** The HERO key a person works with: their company's, or the one key of a single-company server. Never another company's. */
+function keyFor(env: Env, company?: string): string | undefined {
+  const all = env as unknown as Record<string, string | undefined>;
+  return company ? all[keyName(company)] : env.HERO_API_KEY;
+}
+/** Every company key this server holds. */
+const companyKeys = (env: Env) =>
+  Object.entries(env as unknown as Record<string, unknown>).flatMap(([k, v]) => (/^HERO_API_KEY(_|$)/.test(k) && typeof v === "string" && v ? [v] : []));
 
 const VERSION = "3.5.0";
 
@@ -78,7 +97,7 @@ const html = (body: string, headers: Headers, status = 200) => {
  * A person may also sign in with their own HERO API key, as with the earlier hero-mcp: valid when HERO
  * answers with it. They then work with that key and the write role (create and change, no deletes).
  */
-let ownCompany: Promise<number | undefined> | undefined;
+let ownCompanies: Promise<(number | undefined)[]> | undefined;
 async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
   // Not what looks like one of our access codes (22 URL-safe characters, or a mistyped one): never sent to HERO.
   if (key.length < 28 || /\s/.test(key)) return undefined;
@@ -86,10 +105,12 @@ async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
     const d = await new Hero(env.HERO_URL, key).query("query { company { id name } user { email } }");
     // Only keys of the company this server belongs to. Without this, anyone with any HERO account
     // (a free trial is enough) could sign in and use the server.
-    if (env.HERO_API_KEY) {
-      ownCompany ??= new Hero(env.HERO_URL, env.HERO_API_KEY).query("query { company { id } }").then((c) => c.company?.id as number | undefined);
-      const mine = await ownCompany.catch(() => ((ownCompany = undefined), undefined));
-      if (mine === undefined || d.company?.id !== mine) return undefined;
+    const keys = companyKeys(env);
+    if (keys.length) {
+      ownCompanies ??= Promise.all(keys.map((k) => new Hero(env.HERO_URL, k).query("query { company { id } }").then((c) => c.company?.id as number | undefined, () => undefined)));
+      const mine = await ownCompanies;
+      if (mine.every((x) => x === undefined)) ownCompanies = undefined; // HERO was not reachable: ask again next time
+      if (!mine.includes(d.company?.id)) return undefined;
     }
     return `${d.user?.email ?? "HERO-Nutzer"} (${d.company?.name ?? "eigener Schlüssel"})`;
   } catch {
@@ -189,12 +210,14 @@ const mcp = {
     if (!(await env.MCP_LIMIT.limit({ key: ctx.props.codeHash })).success)
       return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten." }, id: null }, { status: 429 });
     // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
-    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, hosts(env)))(request, env, ctx);
+    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, { uploadHosts: hosts(env), company: `own-${ctx.props.codeHash.slice(0, 12)}` }))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.
     // The role is read on every request too, so a changed role applies at once.
     const user = await userFor(env, ctx.props.codeHash);
     if (!user) return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
-    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV, hosts(env)))(request, env, ctx);
+    const key = keyFor(env, user.company);
+    if (!key) return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: `Für die Firma "${user.company ?? ""}" ist auf dem Server kein HERO-Schlüssel hinterlegt (${user.company ? keyName(user.company) : "HERO_API_KEY"}). Bitte der Verwaltung melden.` }, id: null }, { status: 503 });
+    return createMcpHandler(() => buildServer(env.HERO_URL, key, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV, { uploadHosts: hosts(env), company: user.company, employee: user.employee }))(request, env, ctx);
   },
 };
 

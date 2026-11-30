@@ -10,8 +10,17 @@ export interface Props {
   apiKey?: string;
 }
 
+/** What a deployment knows beyond the HERO key: for which company the login is, and who the person is in HERO. */
+export interface Options {
+  uploadHosts?: string[];
+  /** Short name of the company the access code belongs to (several companies can share one server). */
+  company?: string;
+  /** The HERO employee this person is ("Vorname Nachname"), so that "ich" and "meine Termine" work. */
+  employee?: string;
+}
+
 /** What every model is told when it connects: how to work with these tools without doing damage. */
-const INSTRUCTIONS = (role: Role) => `HERO ist die Handwerkersoftware des Betriebs (Kunden, Projekte, Angebote, Rechnungen, Termine, Zeiten).
+const INSTRUCTIONS = (role: Role, me?: string) => `HERO ist die Handwerkersoftware des Betriebs (Kunden, Projekte, Angebote, Rechnungen, Termine, Zeiten).
 - Einstieg: "search" findet Kunden, Projekte und Dokumente; "status" zeigt Betrieb, Rolle, Mitarbeiter, Terminkategorien und Dokumenttypen.
 - ${
   role === "read"
@@ -20,6 +29,7 @@ const INSTRUCTIONS = (role: Role) => `HERO ist die Handwerkersoftware des Betrie
       ? "Diese Anmeldung darf lesen, anlegen und ändern, aber NICHT löschen, stornieren, freigeben oder E-Mails senden (cancel_invoice und hero_delete gibt es nur für Admins). Wird so etwas verlangt: sagen, dass dafür ein Admin-Zugang nötig ist, und nicht auf anderem Weg nachbauen (keine Stornorechnung von Hand, keine Scheinzahlung)."
       : "Diese Anmeldung ist Admin: auch löschen und stornieren. Löschen, Stornieren und Freigeben nur nach einem ausdrücklichen Ja der Person zu genau diesem Vorgang."
 }
+- ${me ? `Die angemeldete Person ist in HERO der Mitarbeiter "${me}": "ich", "mein", "meine Termine" meinen diese Person (employee: "ich").` : `Diese Anmeldung ist keinem HERO-Mitarbeiter zugeordnet: bei "ich", "meine Termine" nach dem Namen fragen (die Namen zeigt status).`}
 - Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht. Bei mehreren Treffern (zwei Kunden "Brandt") nachfragen, welcher gemeint ist.
 - Geld: Preise sind netto, wenn nicht ausdrücklich brutto oder "Endpreis" gesagt wird (dann prices_are_gross: true). Nennt jemand für einen Privatkunden nur einen Betrag, nachfragen. Offene Posten und Zahlungen sind brutto. Nie raten.
 - Angebote möglichst aus dem Stamm bauen: erst list_services / list_articles, dann Positionen als { nr, quantity }. Nur was es im Stamm nicht gibt, als freie Position. So stimmen Preise, Texte und die Kalkulation in HERO.
@@ -388,9 +398,10 @@ const noCache = { get: async () => null, put: async () => {} } as unknown as KVN
 
 const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_write");
 
-export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, uploadHosts: string[] = []): McpServer {
+export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
+  const { uploadHosts = [], company: companyKey, employee: me } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "3.5.0" }, { instructions: INSTRUCTIONS(role) });
+  const server = new McpServer({ name: "hero", version: "3.5.0" }, { instructions: INSTRUCTIONS(role, me) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -424,6 +435,8 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           user: props.user,
           role,
           can,
+          ...(companyKey && !props.apiKey ? { firma_kuerzel: companyKey } : {}),
+          ...(me ? { du_bist: cfg?.employees?.some((e: any) => e.name.toLowerCase() === me.toLowerCase()) ? me : `${me} (ACHTUNG: diesen Mitarbeiter gibt es in HERO nicht; der Verwaltung melden)` } : {}),
           mitarbeiter: cfg?.employees?.map((e: any) => e.name),
           terminkategorien: cfg?.calendarCategoryNames,
           dokumenttypen: cfg?.documentTypeNames,
@@ -449,12 +462,14 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
   // the HERO key, so this log is the only place that names the person. Kept for 90 days in KV; it holds the
   // tool and the numbers of the records (document, project), never their content. Newest first: the key
   // counts down.
+  // One log per company: an admin of one company never sees what happened in another.
+  const logPrefix = `log:${(companyKey ?? "default").toLowerCase()}:`;
   const audit = (tool: string, result?: unknown) => {
     const r = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
     const what = ["nr", "project_nr", "beleg_nr", "document_id", "project_match_id", "id", "storniert"].flatMap((k) => (r[k] == null || typeof r[k] === "object" ? [] : [`${k} ${String(r[k]).slice(0, 40)}`])).slice(0, 4).join(", ");
     console.log(`write by ${props.user}: ${tool}`);
     return kv
-      ?.put(`log:${String(9e15 - Date.now()).padStart(16, "0")}:${crypto.randomUUID().slice(0, 8)}`, "", {
+      ?.put(`${logPrefix}${String(9e15 - Date.now()).padStart(16, "0")}:${crypto.randomUUID().slice(0, 8)}`, "", {
         expirationTtl: 90 * 86400,
         metadata: { at: new Date().toISOString(), user: props.user.slice(0, 80), role, tool, ...(what ? { what } : {}) },
       })
@@ -478,7 +493,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           const found: unknown[] = [];
           let cursor: string | undefined;
           do {
-            const page = await kv.list<{ user?: string }>({ prefix: "log:", cursor, limit: 1000 });
+            const page = await kv.list<{ user?: string }>({ prefix: logPrefix, cursor, limit: 1000 });
             for (const k of page.keys) if (k.metadata && (!user || String(k.metadata.user ?? "").toLowerCase().includes(user.toLowerCase()))) found.push(k.metadata);
             cursor = page.list_complete ? undefined : page.cursor;
           } while (cursor && found.length < limit);
@@ -493,7 +508,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
         gql: (q: string, v: Record<string, unknown> = {}) => hero.gql(q, v),
         upload: (blob: Blob, filename: string) => hero.upload(blob, filename),
       };
-      return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv, role, uploadHosts };
+      return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv, role, uploadHosts, me, user: props.apiKey ? undefined : props.user };
     })());
   for (const t of domainTools as DomainTool[]) {
     const writes = !t.annotations?.readOnlyHint;

@@ -6,7 +6,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        bindings: { HERO_URL: "https://hero.test/graphql", HERO_API_KEY: "hero-key", PUBLIC_URL: "https://hero-mcp.test" },
+        bindings: { HERO_URL: "https://hero.test/graphql", HERO_API_KEY: "hero-key", HERO_API_KEY_WERNER_BAU: "hero-key-werner-bau", PUBLIC_URL: "https://hero-mcp.test" },
       },
     }),
   ],

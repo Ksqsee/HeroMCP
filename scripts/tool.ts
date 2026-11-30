@@ -9,7 +9,7 @@ const key = process.env.HERO_API_KEY?.trim();
 if (!key) throw new Error("Set HERO_API_KEY.");
 const store = new Map<string, string>();
 const kv = { get: async (k: string, t?: string) => (store.has(k) ? (t === "json" ? JSON.parse(store.get(k)!) : store.get(k)) : null), put: async (k: string, v: string) => void store.set(k, v), list: async () => ({ keys: [], list_complete: true }) } as unknown as KVNamespace;
-const server = buildServer(process.env.HERO_URL ?? "https://login.hero-software.de/api/external/v7/graphql", key, { user: "eval", codeHash: "-" }, (process.env.HERO_ROLE ?? "admin") as Role, kv, (process.env.UPLOAD_HOSTS ?? "").split(",").filter(Boolean));
+const server = buildServer(process.env.HERO_URL ?? "https://login.hero-software.de/api/external/v7/graphql", key, { user: "eval", codeHash: "-" }, (process.env.HERO_ROLE ?? "admin") as Role, kv, { uploadHosts: (process.env.UPLOAD_HOSTS ?? "").split(",").filter(Boolean), employee: process.env.HERO_EMPLOYEE });
 const [client, srv] = InMemoryTransport.createLinkedPair();
 await server.connect(srv);
 let id = 0;

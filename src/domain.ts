@@ -89,15 +89,31 @@ async function cancelledInvoices(ctx) {
 }
 
 /** The employee with this name (as "Vorname Nachname", or any unambiguous part of it). */
-function employee(cfg, wanted) {
+function employee(c, wanted) {
+  const cfg = c.cfg ?? c;
   const list = cfg.employees ?? [];
+  // "ich", "mir", "mein": the employee this login belongs to (set with the access code).
+  if (/^(ich|mich|mir|me|mein|meine|selbst|ich selbst)$/i.test(String(wanted).trim())) {
+    const me = myself(c);
+    if (me) return me;
+    throw new HeroError(`Diese Anmeldung ist keinem Mitarbeiter zugeordnet. Nach dem Namen fragen. Mitarbeiter: ${list.map((e) => e.name).join(", ")}`);
+  }
   const n = norm(wanted);
   const hits = list.filter((e) => norm(e.name) === n);
   const found = hits.length ? hits : list.filter((e) => norm(e.name).includes(n));
   if (found.length === 1) return found[0];
   throw new HeroError(`Mitarbeiter '${wanted}' ${found.length ? "ist nicht eindeutig" : "gibt es nicht"}. Mitarbeiter: ${list.map((e) => e.name).join(", ")}`);
 }
-var EMPLOYEE_HINT = "Name des Mitarbeiters (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels.";
+/** The employee the signed-in person is (their access code names one), if that employee exists in HERO. */
+function myself(c) {
+  if (!c.me) return null;
+  const list = (c.cfg ?? c).employees ?? [];
+  const n = norm(c.me);
+  return list.find((e) => norm(e.name) === n) ?? null;
+}
+/** Whose calendar or time sheet a new entry goes to when nobody is named: the signed-in employee, else the owner of the HERO key. */
+var defaultPartner = (ctx) => myself(ctx)?.partner_id ?? ctx.cfg.partnerId ?? null;
+var EMPLOYEE_HINT = "Name des Mitarbeiters (die Namen zeigt status), oder 'ich' f\xFCr die angemeldete Person. Leer = die angemeldete Person, sonst der Inhaber des HERO-Schl\xFCssels.";
 
 // HERO returns at most what one page asks for. Read on until a page comes back short, so that
 // old entries (the oldest open invoice, the first hours of a long project) are not silently missing.
@@ -772,7 +788,7 @@ var readTools = [
           s: berlin(req(args, "start"), "00:00:00"),
           e: berlin(req(args, "end"), "23:59:59"),
           p: args.project_match_id ?? null,
-          u: args.employee ? [employee(ctx.cfg, args.employee).partner_id] : null,
+          u: args.employee ? [employee(ctx, args.employee).partner_id] : null,
           n: clamp(args.limit, 100)
         }
       );
@@ -797,7 +813,7 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       if (!args.project_match_id && !args.start) throw new HeroError("Ohne project_match_id bitte einen Zeitraum angeben (start, end als 'YYYY-MM-DD').");
-      const who = args.employee ? [employee(ctx.cfg, args.employee).partner_id] : null;
+      const who = args.employee ? [employee(ctx, args.employee).partner_id] : null;
       const raw = await allPages(async (n, o) => (await ctx.hero.gql(
         `query ($p: Int, $s: Date, $e: Date, $u: [Int], $all: Boolean, $n: Int, $o: Int) {
            tracking_times(project_match_id: $p, start: $s, end: $e, partner_ids: $u, first: $n, offset: $o,
@@ -955,7 +971,7 @@ var readTools = [
       const aufgaben = await openTasks(ctx, {
         p: args.project_match_id ?? null,
         d: args.include_done ? null : false,
-        u: args.employee ? [employee(ctx.cfg, args.employee).user_id] : null,
+        u: args.employee ? [employee(ctx, args.employee).user_id] : null,
         n: clamp(args.limit, 50)
       });
       aufgaben.sort((a, b) => String(a.faellig ?? "9").localeCompare(String(b.faellig ?? "9")));
@@ -1752,7 +1768,7 @@ var writeTools = [
           if (c === void 0) throw new HeroError(`Terminkategorie '${args.category}' unbekannt. Verf\xFCgbar: ${(ctx.cfg.calendarCategoryNames ?? []).join(", ")}`);
           e.category_id = c;
         }
-        if (args.employees?.length) e.partner_ids = args.employees.map((n) => employee(ctx.cfg, n).partner_id);
+        if (args.employees?.length) e.partner_ids = args.employees.map((n) => employee(ctx, n).partner_id);
         if (Object.keys(e).length === 1) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       }
       await ctx.hero.gql(`mutation ($e: CalendarEventInput) { update_calendar_event(calendar_event: $e) { id } }`, { e });
@@ -1792,7 +1808,7 @@ var writeTools = [
         if (args.title) t.title = args.title;
         if (args.comment !== void 0) t.comment = args.comment;
         if (args.due) t.due_date = berlin(args.due, "17:00:00");
-        if (args.employee) t.target_user_id = employee(ctx.cfg, args.employee).user_id;
+        if (args.employee) t.target_user_id = employee(ctx, args.employee).user_id;
         if (Object.keys(t).length === 1) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       }
       await ctx.hero.gql(`mutation ($t: TaskInput) { update_task(task: $t) { id } }`, { t });
@@ -2506,8 +2522,8 @@ var writeTools = [
         end: berlin(req(args, "end"))
       };
       if (args.project_match_id) job.project_match_id = args.project_match_id;
-      if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx.cfg, n).partner_id);
-      else if (ctx.cfg.partnerId) job.partners = [ctx.cfg.partnerId];
+      if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx, n).partner_id);
+      else if (defaultPartner(ctx)) job.partners = [defaultPartner(ctx)];
       const d = await ctx.hero.gql(
         `mutation ($j: FieldService_JobInput) { create_field_service_job(job: $j) {
            id display_nr title type status_code status_name start end project_match_id } }`,
@@ -2684,8 +2700,8 @@ var writeTools = [
       };
       if (!(new Date(event.end) > new Date(event.start))) throw new HeroError("end muss nach start liegen.");
       if (categoryId !== null) event.category_id = categoryId;
-      if (args.employees?.length) event.partner_ids = args.employees.map((n) => employee(ctx.cfg, n).partner_id);
-      else if (ctx.cfg.partnerId) event.partner_ids = [ctx.cfg.partnerId];
+      if (args.employees?.length) event.partner_ids = args.employees.map((n) => employee(ctx, n).partner_id);
+      else if (defaultPartner(ctx)) event.partner_ids = [defaultPartner(ctx)];
       // The same people at the same time: an exact repeat is refused, an overlap is reported.
       const near = (await ctx.hero.gql(
         `query ($s: DateTime, $e: DateTime, $u: [Int]) { calendar_events(start: $s, end: $e, partner_ids: $u, first: 50) { id title start end project_match_id } }`,
@@ -2735,7 +2751,7 @@ var writeTools = [
             comment: args.comment ?? "",
             due_date: berlin(req(args, "due"), "17:00:00"),
             target_project_match_id: req(args, "project_match_id"),
-            ...(args.employee ? { target_user_id: employee(ctx.cfg, args.employee).user_id } : {})
+            ...(args.employee ? { target_user_id: employee(ctx, args.employee).user_id } : {})
           }
         }
       );
@@ -2772,8 +2788,8 @@ var writeTools = [
         end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + args.hours * 36e5).toISOString(),
         comment: args.comment ?? ""
       };
-      if (args.employee) t.partner_id = employee(ctx.cfg, args.employee).partner_id;
-      else if (ctx.cfg.partnerId) t.partner_id = ctx.cfg.partnerId;
+      if (args.employee) t.partner_id = employee(ctx, args.employee).partner_id;
+      else if (defaultPartner(ctx)) t.partner_id = defaultPartner(ctx);
       if (!(new Date(t.end) > new Date(t.start))) throw new HeroError("Das Ende muss nach dem Beginn liegen.");
       if (new Date(t.end) - new Date(t.start) > 16 * 36e5) throw new HeroError("Mehr als 16 Stunden am St\xFCck: bitte Beginn und Dauer pr\xFCfen.");
       // Nobody works in two places at once: an entry overlapping another of the same person is refused.
@@ -2817,7 +2833,8 @@ var writeTools = [
           l: {
             target: "project_match",
             target_id: req(args, "project_match_id"),
-            custom_text: req(args, "text")
+            // In HERO every entry shows the owner of the HERO key as its author: name the person who wrote it.
+            custom_text: ctx.user ? `${req(args, "text")} (${ctx.user}, \xFCber Claude)` : req(args, "text")
           }
         }
       );
