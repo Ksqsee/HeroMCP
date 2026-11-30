@@ -342,6 +342,10 @@ export async function toolCases(readsOnly: boolean) {
   await check("list_changes", {}, (d) => Array.isArray(d?.aenderungen));
   await check("search", { term: "MCP-Check" }, (d) => d && (readsOnly || d.kontakte?.some((k: any) => k.id === fx.contactId)));
   await check("list_open_invoices", {}, (d) => typeof d?.summe === "number");
+  await check("list_payments", { start: day(-30) }, (d) => typeof d?.summe === "number" && Array.isArray(d.zahlungen));
+  await check("revenue_report", { start: day(-30), group_by: "kunde" }, (d) => typeof d?.gesamt?.netto === "number" && Array.isArray(d.nach_kunde));
+  await check("get_schedule", { start: day(0), end: day(7) }, (d) => Array.isArray(d?.tage));
+  if (me) await check("find_free_slots", { employees: [me], duration_hours: 1, start: day(1), end: day(10) }, (d) => Array.isArray(d?.freie_tage));
   seen.add("list_documents (all projects)");
   record("tool", "list_documents (all projects)", judge(await tool("list_documents", { limit: 5 }), (d) => Array.isArray(d?.dokumente)));
   await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.receipt_id === fx.receiptId));
@@ -408,12 +412,24 @@ export async function toolCases(readsOnly: boolean) {
     const ls = await check("create_document", { project_match_id: pm, doc_type: "lieferschein", positions: [{ name: "MCP-Check", unit: "Stk", quantity: 1, unit_price: 1 }] }, (d) => d?.document_id);
     await check("log_time", { project_match_id: pm, start: `${day(-3)}T18:00`, hours: 1.5, comment: "MCP-Check", employee: me, confirm_duplicate: true }, (d) => d?.stunden === 1.5, "(local time, hours, employee)");
     const rc = await check("create_receipt", { supplier: "MCP-Check Lieferant GmbH", number: "MCP-CHECK-ER-T", gross: "238", description: "MCP-Check" }, (d) => d?.netto === 200 && d?.brutto === 238);
-    if (rc.data?.receipt_id) await write("Receipt_DeleteReceipt", { id: rc.data.receipt_id });
+    const account = (await gql(`{ bookaccounts(first: 300) { name type } }`)).bookaccounts?.find((x: any) => x.type !== "INCOME" && /waren|material/i.test(x.name))?.name;
+    if (rc.data?.receipt_id && account) await check("approve_receipt", { receipt_id: rc.data.receipt_id, book_account: account }, (d) => d?.freigegeben === true);
+    const rc2 = await tool("create_receipt", { supplier: "MCP-Check Lieferant GmbH", number: "MCP-CHECK-ER-T2", gross: 119, description: "MCP-Check" });
+    if (rc2.data?.receipt_id) await check("delete_record", { kind: "receipt", id: rc2.data.receipt_id }, (d) => d?.geloescht);
     if (rc.data?.lieferant_id) await write("update_contact", { contact: { id: rc.data.lieferant_id, is_deleted: true } });
     await check("create_timesheet", { project_match_id: pm }, (d) => d?.document_id);
     const job = await check("create_job", { customer_id: customerId ?? fx.contactId, project_match_id: pm, title: "MCP-Check Tool-Auftrag", start: at(5, 8), end: at(5, 9), job_type: "maintenance" }, (d) => d?.id);
+    if (job.data?.id) {
+      await check("update_job", { job_id: job.data.id, status: "erledigt", title: "MCP-Check Tool-Auftrag (erledigt)" }, (d) => d?.jetzt?.status === "Erledigt");
+      await check("get_job", { job_id: job.data.id }, (d) => d?.titel === "MCP-Check Tool-Auftrag (erledigt)" && Array.isArray(d.checklisten));
+    }
+    await check("update_project", { project_match_id: pm, note: "MCP-Check Notiz", employees: [me] }, (d) => d?.notiz === "MCP-Check Notiz" && d?.zustaendig?.length > 0);
     if (job.data?.id) await check("create_checklist", { name: "MCP-Check", job_id: job.data.id, items: [{ label: "Sichtprüfung" }] }, (d) => d?.id);
     const art = await check("create_article", { nr: "MCP-CHECK-T1", name: "MCP-Check Tool-Artikel", unit: "Stk", purchase_price: 1, sale_price: 2 }, (d) => d?.product_id);
+    if (art.data?.product_id) await check("update_article", { product_id: art.data.product_id, sale_price: 2.5 }, (d) => d?.jetzt?.vk_netto === 2.5);
+    const svc2 = `MCP-CHK2-${Date.now().toString(36).toUpperCase()}`;
+    const s2 = await check("create_service", { nr: svc2, name: "MCP-Check Leistung zum Ändern", unit: "Std", price: 50 }, (d) => d?.id, "(for update_service)");
+    if (s2.data?.id) await check("update_service", { nr: svc2, price: 55 }, (d) => d?.jetzt?.preis_netto === 55);
     const cat = (await gql(`{ calendar_event_categories(show_deleted: false) { name } }`)).calendar_event_categories?.[0]?.name;
     const ev = await check("schedule_appointment", { project_match_id: pm, title: "MCP-Check Tool-Termin", start: at(6, 9), end: at(6, 10), category: cat, employees: [me] }, (d) => d?.id, "(employee by name)");
     if (ev.data?.id) await check("update_appointment", { appointment_id: ev.data.id, start: at(6, 11), end: at(6, 12), title: "MCP-Check verschoben" }, (d) => d?.jetzt?.titel === "MCP-Check verschoben" && String(d.jetzt.start).endsWith("11:00"));
@@ -438,4 +454,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "create_service", "copy_offer", "set_offer_status", "set_project_stage", "create_partial_invoice", "create_order_confirmation", "create_reminder", "create_lead", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "delete_record", "approve_receipt", "update_project", "update_job", "update_article", "update_service", "create_service", "copy_offer", "set_offer_status", "set_project_stage", "create_partial_invoice", "create_order_confirmation", "create_reminder", "create_lead", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);

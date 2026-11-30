@@ -5,12 +5,13 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (63 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (75 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
 | ✅ | `add_logbook_note` | object with 4 fields |
 | ✅ | `add_task` | (employee by name) object with 6 fields |
+| ✅ | `approve_receipt` | object with 7 fields |
 | ✅ | `cancel_invoice` | (clean-up) object with 9 fields |
 | ✅ | `cancel_invoice` | (clean-up) object with 9 fields |
 | ✅ | `cancel_invoice` | object with 9 fields |
@@ -21,7 +22,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_document` | object with 8 fields |
 | ✅ | `create_invoice_from_offer` | (final invoice, partial deducted) object with 10 fields |
 | ✅ | `create_invoice_from_offer` | object with 8 fields |
-| ✅ | `create_job` | object with 9 fields |
+| ✅ | `create_job` | object with 15 fields |
 | ✅ | `create_lead` | object with 8 fields |
 | ✅ | `create_offer` | (numbers as text) object with 8 fields |
 | ✅ | `create_offer` | (gross prices) object with 8 fields |
@@ -32,43 +33,54 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_receipt` | object with 12 fields |
 | ✅ | `create_reminder` | object with 8 fields |
 | ✅ | `create_service` | object with 7 fields |
+| ✅ | `create_service` | (for update_service) object with 7 fields |
 | ✅ | `create_timesheet` | object with 10 fields |
 | ✅ | `dashboard` | object with 6 fields |
+| ✅ | `delete_record` | geloescht → string |
 | ✅ | `describe_schema` | object with 5 fields |
 | ✅ | `download_document` | object with 4 fields |
 | ✅ | `download_document (file)` | object with 5 fields |
+| ✅ | `find_free_slots` | object with 5 fields |
 | ✅ | `get_checklists` | checklisten → list of 1 |
-| ✅ | `get_customer` | object with 17 fields |
+| ✅ | `get_customer` | object with 19 fields |
 | ✅ | `get_document` | object with 14 fields |
+| ✅ | `get_job` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
-| ✅ | `get_project` | (id as text) object with 11 fields |
+| ✅ | `get_project` | (id as text) object with 16 fields |
+| ✅ | `get_schedule` | object with 2 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 3 |
+| ✅ | `list_calendar` | termine → list of 2 |
 | ✅ | `list_changes` | aenderungen → list of 0 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 3 fields |
 | ✅ | `list_documents (all projects)` | object with 4 fields |
-| ✅ | `list_jobs` | auftraege → list of 1 |
+| ✅ | `list_jobs` | object with 2 fields |
 | ✅ | `list_offers` | object with 3 fields |
 | ✅ | `list_open_invoices` | object with 5 fields |
+| ✅ | `list_payments` | object with 4 fields |
 | ✅ | `list_projects` | object with 4 fields |
-| ✅ | `list_receipts` | object with 2 fields |
+| ✅ | `list_receipts` | object with 3 fields |
 | ✅ | `list_services` | object with 5 fields |
 | ✅ | `list_tasks` | object with 2 fields |
 | ✅ | `list_time` | object with 5 fields |
 | ✅ | `list_time` | (all projects, sums) object with 5 fields |
 | ✅ | `log_time` | (local time, hours, employee) object with 10 fields |
 | ✅ | `record_payment` | (no amount: pays the rest) object with 7 fields |
+| ✅ | `revenue_report` | object with 3 fields |
 | ✅ | `schedule_appointment` | (employee by name) object with 6 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `set_offer_status` | object with 5 fields |
 | ✅ | `set_project_stage` | object with 5 fields |
-| ✅ | `status` | object with 8 fields |
+| ✅ | `status` | object with 10 fields |
 | ✅ | `update_appointment` | object with 2 fields |
+| ✅ | `update_article` | object with 3 fields |
 | ✅ | `update_customer` | object with 11 fields |
+| ✅ | `update_job` | object with 2 fields |
+| ✅ | `update_project` | object with 6 fields |
+| ✅ | `update_service` | object with 3 fields |
 | ✅ | `update_task` | object with 7 fields |
 | ✅ | `upload_file` | object with 3 fields |
 | ✅ | `upload_file (as document)` | object with 7 fields |
