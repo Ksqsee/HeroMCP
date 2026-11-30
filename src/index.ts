@@ -37,7 +37,7 @@ async function userFor(env: Env, codeHash: string): Promise<{ name: string; role
   return { name: value, role };
 }
 
-const VERSION = "3.2.0";
+const VERSION = "3.3.0";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

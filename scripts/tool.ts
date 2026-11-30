@@ -17,7 +17,7 @@ const pending = new Map<number, (m: any) => void>();
 client.onmessage = (m: any) => pending.get(m.id)?.(m);
 await client.start();
 const rpc = (method: string, params: object) => new Promise<any>((r) => (pending.set(++id, r), void client.send({ jsonrpc: "2.0", id, method, params } as any)));
-await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "tool-cli", version: "1" } });
+const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "tool-cli", version: "1" } });
 await client.send({ jsonrpc: "2.0", method: "notifications/initialized" } as any);
 
 console.log = () => {}; // the server's own write log is not part of what a model sees
@@ -26,6 +26,7 @@ const out = (s: string) => process.stdout.write(`${s}\n`);
 const [name, json] = process.argv.slice(2);
 if (!name || name === "--list") {
   const { tools } = (await rpc("tools/list", {})).result;
+  out(`# Instructions from the server\n${init.result?.instructions ?? ""}\n`);
   for (const t of tools) out(`## ${t.name}${t.annotations?.readOnlyHint ? "" : t.annotations?.destructiveHint ? "  [destructive]" : "  [writes]"}\n${t.description}\ninput: ${JSON.stringify(t.inputSchema.properties ?? {})}\nrequired: ${JSON.stringify(t.inputSchema.required ?? [])}\n`);
 } else {
   const res = await rpc("tools/call", { name, arguments: JSON.parse(json || "{}") });

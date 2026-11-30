@@ -57,6 +57,17 @@ async function cancelledInvoices(ctx) {
   return map;
 }
 
+/** The employee with this name (as "Vorname Nachname", or any unambiguous part of it). */
+function employee(cfg, wanted) {
+  const list = cfg.employees ?? [];
+  const n = norm(wanted);
+  const hits = list.filter((e) => norm(e.name) === n);
+  const found = hits.length ? hits : list.filter((e) => norm(e.name).includes(n));
+  if (found.length === 1) return found[0];
+  throw new HeroError(`Mitarbeiter '${wanted}' ${found.length ? "ist nicht eindeutig" : "gibt es nicht"}. Mitarbeiter: ${list.map((e) => e.name).join(", ")}`);
+}
+var EMPLOYEE_HINT = "Name des Mitarbeiters (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels.";
+
 // HERO returns at most what one page asks for. Read on until a page comes back short, so that
 // old entries (the oldest open invoice, the first hours of a long project) are not silently missing.
 var PAGE = 200;
@@ -76,7 +87,7 @@ function norm(s) {
   return (s || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]/g, "");
 }
 var DISCOVERY = `query {
-  company { id name measures { id name short } }
+  company { id name measures { id name short } partners(show_deleted: false) { id user_id full_name } }
   user { id email partner { id full_name } }
   project_types(is_active: true) {
     id name is_default is_active
@@ -132,6 +143,9 @@ async function discoverConfig(hero) {
     documentTypeList: (d.document_types ?? []).filter((t) => t.is_active !== false).map((t) => ({ id: t.id, name: t.name, base_type: t.base_type })),
     reversalTypeIds: (d.all_document_types ?? []).filter((t) => t.base_type === "reversal_invoice").map((t) => t.id),
     invoiceTypeIds: (d.all_document_types ?? []).filter((t) => t.base_type === "invoice").map((t) => t.id),
+    calendarCategoryNames: (d.calendar_event_categories ?? []).map((c) => c.name),
+    // An employee has two ids in HERO: the partner id (appointments, times, jobs) and the user id (tasks).
+    employees: (d.company?.partners ?? []).filter((p) => p.full_name).map((p) => ({ partner_id: p.id, user_id: p.user_id, name: p.full_name })),
     partnerId: d.user?.partner?.id ?? null,
     partnerName: d.user?.partner?.full_name ?? d.user?.email ?? "unbekannt",
     fetchedAt: Date.now()
@@ -907,7 +921,7 @@ var POSITION_SCHEMA = {
       name: { type: "string", description: "Positionsbezeichnung." },
       unit: { type: "string", description: `Einheit \u2014 eine aus: ${UNITS.join(" ")}. F\xFCr Pauschalen 'pauschal' (wird zu 'Satz').` },
       quantity: { type: "number", description: "Menge." },
-      unit_price: { type: "number", description: "Netto-Einzelpreis." },
+      unit_price: { type: "number", description: "Einzelpreis, netto (oder brutto, wenn prices_are_gross: true)." },
       description: { type: "string", description: "Optionaler Langtext." },
       vat_percent: { type: "number", description: "MwSt.-Satz, Default 19 (bei Rechnung \xA713b: 0)." }
     },
@@ -915,10 +929,13 @@ var POSITION_SCHEMA = {
     additionalProperties: false
   }
 };
-function buildPositions(positions) {
+function buildPositions(positions, pricesAreGross) {
   if (!Array.isArray(positions) || positions.length === 0) {
     throw new HeroError("positions darf nicht leer sein.");
   }
+  // HERO only takes net prices. A gross price is divided by its VAT, unrounded, so that HERO's own
+  // total comes out at exactly the gross amount that was asked for.
+  if (pricesAreGross) positions = positions.map((p) => (typeof p?.unit_price === "number" ? { ...p, unit_price: p.unit_price / (1 + (p.vat_percent ?? 19) / 100) } : p));
   return positions.map((p, i) => {
     if (!p || typeof p !== "object") throw new HeroError(`Position ${i + 1} ist kein Objekt.`);
     if (!p.name) throw new HeroError(`Position ${i + 1}: 'name' fehlt.`);
@@ -1218,7 +1235,7 @@ var writeTools = [
   {
     name: "create_offer",
     title: "Angebot anlegen",
-    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
+    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true; nennt der Chef nur einen Betrag ohne 'netto/brutto', gilt bei Gesch\xE4ftskunden netto, bei Privatkunden nachfragen. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1226,7 +1243,8 @@ var writeTools = [
         positions: POSITION_SCHEMA,
         title: str("Optionaler Titel \xFCber den Positionen (h\xF6chstens einer)."),
         intro: str("Optionaler Einleitungstext."),
-        discount_percent: num("Nachlass in Prozent auf das Gesamtdokument.")
+        discount_percent: num("Nachlass in Prozent auf das Gesamtdokument."),
+        prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto.")
       },
       required: ["project_match_id", "positions"],
       additionalProperties: false
@@ -1237,7 +1255,7 @@ var writeTools = [
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
       if (args.intro) actions.push({ add_text: { text: args.intro } });
-      actions.push(...buildPositions(args.positions));
+      actions.push(...buildPositions(args.positions, args.prices_are_gross));
       if (args.discount_percent) {
         actions.push({
           set_document_discount: {
@@ -1320,7 +1338,8 @@ var writeTools = [
         doc_type: str("Dokumenttyp \u2014 K\xFCrzel oder der Name aus der HERO-Konfiguration."),
         positions: POSITION_SCHEMA,
         title: str("Optionaler Titel \xFCber den Positionen."),
-        intro: str("Optionaler Einleitungstext.")
+        intro: str("Optionaler Einleitungstext."),
+        prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto.")
       },
       required: ["project_match_id", "doc_type", "positions"],
       additionalProperties: false
@@ -1335,7 +1354,7 @@ var writeTools = [
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
       const positions = reverseCharge ? args.positions.map((p) => ({ vat_percent: 0, ...p })) : args.positions;
-      actions.push(...buildPositions(positions));
+      actions.push(...buildPositions(positions, args.prices_are_gross));
       return createDocument(ctx, typeId, pm, actions, true);
     }
   },
@@ -1409,8 +1428,9 @@ var writeTools = [
       properties: {
         customer_id: int("Kontakt-ID des Auftraggebers."),
         title: str("Titel des Auftrags."),
-        start: str("Beginn, ISO mit Offset ('2026-08-10T08:00:00+02:00')."),
-        end: str("Ende, ISO mit Offset."),
+        start: str(`Beginn. ${TIME_HINT}`),
+        end: str(`Ende. ${TIME_HINT}`),
+        employees: { type: "array", items: { type: "string" }, description: "Namen der eingeteilten Mitarbeiter (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels." },
         project_match_id: int("Optional: Projekt, zu dem der Auftrag geh\xF6rt."),
         job_type: str(`Einer von: ${JOB_TYPES.join(", ")}. Default maintenance.`),
         description: str("Beschreibung / Arbeitsauftrag.")
@@ -1435,7 +1455,8 @@ var writeTools = [
         end: berlin(req(args, "end"))
       };
       if (args.project_match_id) job.project_match_id = args.project_match_id;
-      if (ctx.cfg.partnerId) job.partners = [ctx.cfg.partnerId];
+      if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx.cfg, n).partner_id);
+      else if (ctx.cfg.partnerId) job.partners = [ctx.cfg.partnerId];
       const d = await ctx.hero.gql(
         `mutation ($j: FieldService_JobInput) { create_field_service_job(job: $j) {
            id display_nr title type status_code status_name start end project_match_id } }`,
@@ -1573,7 +1594,7 @@ var writeTools = [
   {
     name: "schedule_appointment",
     title: "Termin anlegen",
-    description: "Termin am Projekt anlegen, f\xFCr den Inhaber des HERO-Schl\xFCssels als Teilnehmer. category ist der Name einer Terminkategorie dieses Betriebs (z. B. 'Vor-Ort-Termin'); bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren.",
+    description: "Termin am Projekt anlegen. category ist der Name einer Terminkategorie dieses Betriebs (z. B. 'Vor-Ort-Termin'); bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1581,7 +1602,8 @@ var writeTools = [
         title: str("Titel des Termins."),
         start: str(`Beginn. ${TIME_HINT}`),
         end: str(`Ende. ${TIME_HINT}`),
-        category: str("Name der Terminkategorie.")
+        category: str("Name der Terminkategorie (die Namen zeigt status)."),
+        employees: { type: "array", items: { type: "string" }, description: "Namen der Teilnehmer (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels." }
       },
       required: ["project_match_id", "title", "start", "end", "category"],
       additionalProperties: false
@@ -1594,12 +1616,12 @@ var writeTools = [
         categoryId = cats[norm(String(args.category))] ?? null;
         if (categoryId === null) {
           throw new HeroError(
-            `Terminkategorie '${args.category}' unbekannt. Verf\xFCgbar: ${Object.keys(cats).join(", ")}`
+            `Terminkategorie '${args.category}' unbekannt. Verf\xFCgbar: ${(ctx.cfg.calendarCategoryNames ?? Object.keys(cats)).join(", ")}`
           );
         }
       } else {
         // HERO requires one; guessing (it used to take whichever came first, e.g. "Schlechtwetter") files it wrongly.
-        throw new HeroError(`Bitte eine Terminkategorie angeben. Verf\xFCgbar: ${Object.keys(cats).join(", ")}`);
+        throw new HeroError(`Bitte eine Terminkategorie angeben. Verf\xFCgbar: ${(ctx.cfg.calendarCategoryNames ?? Object.keys(cats)).join(", ")}`);
       }
       const event = {
         project_match_id: req(args, "project_match_id"),
@@ -1609,27 +1631,29 @@ var writeTools = [
         all_day: false
       };
       if (categoryId !== null) event.category_id = categoryId;
-      if (ctx.cfg.partnerId) event.partner_ids = [ctx.cfg.partnerId];
+      if (args.employees?.length) event.partner_ids = args.employees.map((n) => employee(ctx.cfg, n).partner_id);
+      else if (ctx.cfg.partnerId) event.partner_ids = [ctx.cfg.partnerId];
       const d = await ctx.hero.gql(
         `mutation ($e: CalendarEventInput) { create_calendar_event(calendar_event: $e) {
-           id title start end all_day category { id name } } }`,
+           id title start end all_day category { id name } partners { full_name } } }`,
         { e: event }
       );
       const ev = d.create_calendar_event;
-      return { id: ev?.id, title: ev?.title, start: local(ev?.start), end: local(ev?.end), kategorie: ev?.category?.name };
+      return { id: ev?.id, title: ev?.title, start: local(ev?.start), end: local(ev?.end), kategorie: ev?.category?.name, teilnehmer: (ev?.partners ?? []).map((x) => x.full_name) };
     }
   },
   {
     name: "add_task",
     title: "Aufgabe anlegen",
-    description: "Aufgabe an ein Projekt h\xE4ngen (ohne zugewiesenen Mitarbeiter).",
+    description: "Aufgabe an ein Projekt h\xE4ngen, auf Wunsch einem Mitarbeiter zugewiesen.",
     inputSchema: {
       type: "object",
       properties: {
         project_match_id: int("Die Projekt-ID."),
         title: str("Titel der Aufgabe."),
         due: str("F\xE4llig am: Datum 'YYYY-MM-DD' (gilt dann bis 17 Uhr) oder Datum mit Uhrzeit."),
-        comment: str("Kommentar / Details. (HERO nennt das Feld comment, nicht description.)")
+        comment: str("Kommentar / Details."),
+        employee: str("Name des zust\xE4ndigen Mitarbeiters (die Namen zeigt status). Leer = niemand zugewiesen.")
       },
       required: ["project_match_id", "title", "due"],
       additionalProperties: false
@@ -1638,23 +1662,25 @@ var writeTools = [
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
         `mutation ($t: TaskInput) { update_task(task: $t) {
-           id title comment due_date target_project_match_id } }`,
+           id title comment due_date target_project_match_id target_user_id } }`,
         {
           t: {
             title: req(args, "title"),
             comment: args.comment ?? "",
             due_date: berlin(req(args, "due"), "17:00:00"),
-            target_project_match_id: req(args, "project_match_id")
+            target_project_match_id: req(args, "project_match_id"),
+            ...(args.employee ? { target_user_id: employee(ctx.cfg, args.employee).user_id } : {})
           }
         }
       );
-      return d.update_task;
+      const { target_user_id, due_date, ...t } = d.update_task ?? {};
+      return { ...t, faellig: local(due_date), zugewiesen_an: (ctx.cfg.employees ?? []).find((e) => e.user_id === target_user_id)?.name ?? "niemand" };
     }
   },
   {
     name: "log_time",
     title: "Arbeitszeit buchen",
-    description: "Arbeitszeit auf ein Projekt buchen, immer auf den Inhaber des HERO-Schl\xFCssels. Entweder end oder hours angeben.",
+    description: "Arbeitszeit auf ein Projekt buchen. Entweder end oder hours angeben. Die Antwort nennt, auf wen gebucht wurde.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1662,6 +1688,7 @@ var writeTools = [
         start: str(`Beginn. ${TIME_HINT}`),
         end: str("Ende (gleiche Form). Alternative zu hours."),
         hours: num("Dauer in Stunden, z. B. 3.5. Alternative zu end."),
+        employee: str(EMPLOYEE_HINT),
         comment: str("Was wurde gemacht.")
       },
       required: ["project_match_id", "start"],
@@ -1677,7 +1704,8 @@ var writeTools = [
         end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + args.hours * 36e5).toISOString(),
         comment: args.comment ?? ""
       };
-      if (ctx.cfg.partnerId) t.partner_id = ctx.cfg.partnerId;
+      if (args.employee) t.partner_id = employee(ctx.cfg, args.employee).partner_id;
+      else if (ctx.cfg.partnerId) t.partner_id = ctx.cfg.partnerId;
       const d = await ctx.hero.gql(
         `mutation ($t: Employees_TrackingTimeInput) { update_tracking_time(tracking_time: $t) {
            id start end duration_in_seconds comment partner { id full_name } tracking_times_category { name } } }`,
@@ -1853,4 +1881,4 @@ async function loadFile(args) {
 
 
 export const domainTools = [...readTools, ...writeTools];
-export { allPages, getConfig, gross, resolveDocumentType };
+export { allPages, buildPositions, employee, getConfig, gross, resolveDocumentType };

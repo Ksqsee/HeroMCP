@@ -10,6 +10,16 @@ export interface Props {
   apiKey?: string;
 }
 
+/** What every model is told when it connects: how to work with these tools without doing damage. */
+const INSTRUCTIONS = `HERO ist die Handwerkersoftware des Betriebs (Kunden, Projekte, Angebote, Rechnungen, Termine, Zeiten).
+- Einstieg: "search" findet Kunden, Projekte und Dokumente; "status" zeigt Betrieb, Rolle, Mitarbeiter, Terminkategorien und Dokumenttypen.
+- Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht.
+- Geld: Preise sind netto, wenn nicht ausdrücklich brutto gesagt wird (dann prices_are_gross: true). Offene Posten und Zahlungen sind brutto. Im Zweifel nachfragen, nie raten.
+- Dokumente (Angebot, Rechnung) werden nur erzeugt, nie an Kunden verschickt. Das der Person so sagen.
+- Rechnungen lassen sich nicht löschen, nur stornieren (cancel_invoice). Löschen, Stornieren, Freigeben und E-Mails nur nach einem ausdrücklichen Ja der Person.
+- Meldet ein Werkzeug, es sei unklar, ob eine Änderung ankam: erst nachlesen, nicht einfach wiederholen.
+- Nach jeder Änderung kurz sagen, was angelegt oder geändert wurde, mit Nummer.`;
+
 /** read: the read tools. write: also create and change. admin: also delete and everything final. */
 export type Role = "read" | "write" | "admin";
 
@@ -334,14 +344,17 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace): McpServer {
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "3.2.0" });
+  const server = new McpServer({ name: "hero", version: "3.3.0" }, { instructions: INSTRUCTIONS });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   server.registerTool(
     "status",
-    { description: "Prüft die Verbindung zu HERO: welcher Betrieb, wer angemeldet ist und was diese Person darf.", annotations: readOnly },
+    {
+      description: "Der Betrieb in HERO: Verbindung, angemeldete Person und ihre Rolle, dazu die Namen der Mitarbeiter, Terminkategorien und Dokumenttypen, die andere Werkzeuge erwarten.",
+      annotations: readOnly,
+    },
     () =>
       run(async () => {
         await hero.query("query { __typename }");
@@ -350,7 +363,21 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           () => undefined,
         );
         const can = { read: "read only", write: "read, create and change", admin: "read, create, change and delete" }[role];
-        return { connected: true, company, user: props.user, role, can };
+        // The company's own settings, which several tools want by name.
+        const cfg = await domainContext().then(
+          (c: any) => c.cfg,
+          () => undefined,
+        );
+        return {
+          connected: true,
+          company,
+          user: props.user,
+          role,
+          can,
+          mitarbeiter: cfg?.employees?.map((e: any) => e.name),
+          terminkategorien: cfg?.calendarCategoryNames,
+          dokumenttypen: cfg?.documentTypeNames,
+        };
       }),
   );
 

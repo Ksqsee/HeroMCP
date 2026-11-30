@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allPages, gross, resolveDocumentType } from "../src/domain";
+import { allPages, buildPositions, employee, gross, resolveDocumentType } from "../src/domain";
 import { fit, numbersFromText } from "../src/tools";
 
 // The document types of the HERO test account, where name matching used to pick the wrong ones.
@@ -18,6 +18,24 @@ const cfg = {
 };
 
 describe("domain fixes", () => {
+  it("gross prices become the net price HERO wants, so that the total is the amount asked for", () => {
+    const [a, b] = buildPositions([
+      { name: "Anfahrt", unit: "pauschal", quantity: 1, unit_price: 119 },
+      { name: "Buch", unit: "Stk", quantity: 2, unit_price: 10.7, vat_percent: 7 },
+    ], true);
+    expect(a.add_product_position.net_price).toBeCloseTo(100, 10);
+    expect(b.add_product_position.net_price).toBeCloseTo(10, 10);
+    expect(buildPositions([{ name: "x", unit: "Stk", quantity: 1, unit_price: 119 }], false)[0].add_product_position.net_price).toBe(119);
+  });
+
+  it("an employee is found by name, and a wrong or ambiguous name lists who there is", () => {
+    const staff = { employees: [{ name: "Max Meier", partner_id: 1, user_id: 11 }, { name: "Max Schulz", partner_id: 2, user_id: 12 }] };
+    expect(employee(staff, "schulz").partner_id).toBe(2);
+    expect(employee(staff, "max meier").user_id).toBe(11);
+    expect(() => employee(staff, "Max")).toThrow("nicht eindeutig");
+    expect(() => employee(staff, "Anna")).toThrow("Max Meier, Max Schulz");
+  });
+
   it("document types resolve by HERO's base type, not by a name that merely contains the word", () => {
     expect(resolveDocumentType(cfg, "rechnung")).toBe(3);
     expect(resolveDocumentType(cfg, "rechnung13b")).toBe(2);

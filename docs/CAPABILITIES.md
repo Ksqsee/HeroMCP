@@ -5,12 +5,12 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (43 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (44 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
 | ✅ | `add_logbook_note` | object with 4 fields |
-| ✅ | `add_task` | object with 5 fields |
+| ✅ | `add_task` | (employee by name) object with 6 fields |
 | ✅ | `cancel_invoice` | object with 9 fields |
 | ✅ | `create_article` | object with 6 fields |
 | ✅ | `create_checklist` | object with 5 fields |
@@ -19,6 +19,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_invoice_from_offer` | object with 8 fields |
 | ✅ | `create_job` | object with 9 fields |
 | ✅ | `create_offer` | (numbers as text) object with 8 fields |
+| ✅ | `create_offer` | (gross prices) object with 8 fields |
 | ✅ | `create_project` | object with 5 fields |
 | ✅ | `create_receipt` | object with 12 fields |
 | ✅ | `create_timesheet` | object with 10 fields |
@@ -34,7 +35,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 3 |
+| ✅ | `list_calendar` | termine → list of 4 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 2 fields |
 | ✅ | `list_documents (all projects)` | object with 2 fields |
@@ -45,11 +46,11 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_services` | object with 5 fields |
 | ✅ | `list_tasks` | object with 4 fields |
 | ✅ | `list_time` | object with 3 fields |
-| ✅ | `log_time` | (local time, hours) object with 10 fields |
+| ✅ | `log_time` | (local time, hours, employee) object with 10 fields |
 | ✅ | `record_payment` | (no amount: pays the rest) object with 7 fields |
-| ✅ | `schedule_appointment` | object with 5 fields |
+| ✅ | `schedule_appointment` | (employee by name) object with 6 fields |
 | ✅ | `search` | object with 4 fields |
-| ✅ | `status` | object with 5 fields |
+| ✅ | `status` | object with 8 fields |
 | ✅ | `upload_file` | object with 3 fields |
 | ✅ | `upload_file (as document)` | object with 7 fields |
 
@@ -202,7 +203,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `project_leads` | project_leads → list of 0 |
 | ✅ | `project_match` | project_match → object with 24 fields |
 | ✅ | `project_match_checklists` | project_match_checklists → list of 0 |
-| ✅ | `project_matches` | project_matches → list of 3 |
+| ✅ | `project_matches` | project_matches → list of 2 |
 | ✅ | `project_types` | project_types → list of 3 |
 | ✅ | `ProjectSource_ProjectSources` | ProjectSource_ProjectSources → totalCount → number |
 | ✅ | `ProjectType_ProjectTypes` | ProjectType_ProjectTypes → totalCount → number |
