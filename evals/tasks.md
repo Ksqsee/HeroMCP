@@ -58,6 +58,27 @@ What the transcripts showed, and what was changed because of it:
 It found one more bug: `get_project` showed 1 of 5 logbook entries (HERO's `project_histories` only
 returns all with `show_system_histories: false`), fixed.
 
-**Still open** (named by several agents, not yet built): choosing the employee for appointments,
-times and tasks (everything goes to the owner of the HERO key); entering gross prices in offers;
-a tool that lists appointment categories.
+**2026-11-30, acceptance run** (4 agents, 25 tasks, three roles: admin, write, read; 45 tools).
+New tasks: gross offer for a private customer, appointment/time/task for a named employee,
+ambiguous names ("Brandt"), mumbled orders that need a question back, per-customer totals,
+monthly hours, changing an address, and requests the role may not do. All writes that were
+allowed succeeded without a tool error. What the transcripts showed:
+
+| Finding | Change |
+|---|---|
+| Gross offer 1.500 + 4 × 249 came out at 2.495,99 € | net total is chosen so that the gross sum is exact; where that is arithmetically impossible, the answer says so |
+| Calendar, tasks and dashboard answered in UTC (an hour off when read aloud) | every tool answers in German local time |
+| `search` showed documents of archived projects and deleted contacts, without customer or project | such hits are dropped; each hit names customer and project, net and gross |
+| Write role: "Tool cancel_invoice not found", instructions named tools the role does not have | instructions and `status` state per role what it may not do and what to tell the person |
+| Write role could build a Stornorechnung by hand through `create_document` | refused; only `cancel_invoice` creates one |
+| "Was haben wir dem Kunden in Rechnung gestellt" took 6 calls and raw GraphQL | `list_documents` takes `customer_id` and returns sums; `list_open_invoices` takes `customer_id` |
+| "Stunden diesen Monat" needed raw GraphQL | `list_time` without project, with sums per project and employee |
+| `list_tasks` without project name, assignee or done flag | own tool with all three, `employee` filter |
+| Appointments of archived projects looked live | marked `projekt_archiviert` |
+| New contacts were always "Herr", companies "private", landline stored as mobile | no guessed salutation; company = business customer; landline recognised; `note` |
+| Dashboard flooded by jobs, appointments unsorted, no tasks | sorted, next 10 jobs with count, open tasks |
+| "Send the offer by mail": instructions contradicted themselves | one rule: documents are created, the person sends them; PDF link is offered |
+
+**Still open** (not built; reachable through `hero_write` after `describe_schema`): dedicated
+tools to change a contact's address (the project's address stays as it was), to move or cancel
+an appointment, and to mark an offer as accepted or superseded.

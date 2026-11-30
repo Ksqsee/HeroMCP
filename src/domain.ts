@@ -242,7 +242,7 @@ async function resolveProject(ctx, nrOrId) {
     { r: raw }
   );
   const hit = d.project_matches?.[0];
-  if (!hit) throw new HeroError(`Kein Projekt '${raw}' gefunden.`);
+  if (!hit) throw new HeroError(`Kein Projekt '${raw}' gefunden. Archivierte Projekte findet nur ihre project_match_id, nicht die Nummer.`);
   return hit.id;
 }
 async function resolveJobStatus(ctx, wanted) {
@@ -260,11 +260,61 @@ async function resolveJobStatus(ctx, wanted) {
     `Status '${wanted}' unbekannt. Verifiziert: offen, zugewiesen, erledigt. Bei diesem Mandanten kommen au\xDFerdem vor: ${[...seen.keys()].join(", ") || "(keine Auftr\xE4ge)"}. Ein status_code als Zahl geht auch.`
   );
 }
+var projectLabel = (pm) => (pm ? `${pm.project_nr ?? ""} ${pm.name ?? ""}`.trim() : null);
+var eventOut = (t) => ({
+  id: t.id,
+  titel: t.title,
+  ...(t.description ? { beschreibung: t.description } : {}),
+  start: t.start,
+  ende: t.end,
+  ...(t.all_day ? { ganztags: true } : {}),
+  kategorie: t.category?.name ?? null,
+  projekt: projectLabel(t.project_match),
+  project_match_id: t.project_match?.id ?? null,
+  ...(t.project_match?.is_deleted ? { projekt_archiviert: true } : {}),
+  mitarbeiter: (t.partners ?? []).map((x) => x.full_name)
+});
+var EVENT_FIELDS = `id title description start end all_day category { name } project_match { id project_nr name is_deleted } partners { full_name }`;
+async function openTasks(ctx, vars) {
+  const d = await ctx.hero.gql(
+    `query ($p: Int, $d: Boolean, $u: [Int], $n: Int) {
+       tasks(project_match_id: $p, is_done: $d, target_user_ids: $u, show_deleted: false, last: $n) {
+         id title comment due_date done_date target_user_id
+         target_project_match { id project_nr name is_deleted } } }`,
+    vars
+  );
+  const names = new Map((ctx.cfg.employees ?? []).map((e) => [e.user_id, e.name]));
+  return (d.tasks ?? []).map((t) => ({
+    id: t.id,
+    titel: t.title,
+    ...(t.comment ? { kommentar: t.comment } : {}),
+    faellig: t.due_date,
+    erledigt: Boolean(t.done_date),
+    projekt: projectLabel(t.target_project_match),
+    project_match_id: t.target_project_match?.id ?? null,
+    ...(t.target_project_match?.is_deleted ? { projekt_archiviert: true } : {}),
+    zugewiesen_an: names.get(t.target_user_id) ?? null
+  }));
+}
+var docOut = (x) => ({
+  document_id: x.id,
+  nr: x.nr,
+  type: x.type,
+  ...(x.document_type?.name ? { dokumenttyp: x.document_type.name } : {}),
+  netto: x.value,
+  mwst: x.vat,
+  brutto: gross(x),
+  date: x.date,
+  status: x.status_name,
+  ...(x.project_match ? { projekt: projectLabel(x.project_match), project_match_id: x.project_match.id } : x.project_match_id ? { project_match_id: x.project_match_id } : {}),
+  ...(x.contact ? { kunde: x.contact.company_name || x.contact.full_name || null } : {}),
+  ...(x.file_upload?.uuid ? { pdf: true } : {})
+});
 var readTools = [
   {
     name: "dashboard",
     title: "Gesch\xE4fts\xFCberblick",
-    description: "Gesch\xE4fts\xFCberblick in EINEM Aufruf: offene Posten (Summe + Liste), Termine der n\xE4chsten 7 Tage, offene und zugewiesene Auftr\xE4ge. Ideal als Einstieg ('was ist heute los?'). stichtag optional 'YYYY-MM-DD' (Default: heute).",
+    description: "Gesch\xE4fts\xFCberblick in EINEM Aufruf: offene Posten (brutto, Summe + Liste), Termine der n\xE4chsten 7 Tage, offene Aufgaben, offene und zugewiesene Auftr\xE4ge (die n\xE4chsten 10). Ideal als Einstieg ('was ist heute los?'). stichtag optional 'YYYY-MM-DD' (Default: heute).",
     inputSchema: {
       type: "object",
       properties: { stichtag: str("Bezugstag 'YYYY-MM-DD'. Default: heute.") },
@@ -278,9 +328,7 @@ var readTools = [
       const end = new Date(today.getTime() + 7 * 864e5).toISOString().slice(0, 10);
       const d = await ctx.hero.gql(
         `query ($s: DateTime, $e: DateTime) {
-           termine: calendar_events(start: $s, end: $e, first: 50) {
-             id title start end all_day category { name }
-             project_match { id project_nr name } }
+           termine: calendar_events(start: $s, end: $e, first: 50, orderBy: "start") { ${EVENT_FIELDS} }
            auftraege: field_service_jobs(status: [0, 100], first: 50) {
              id display_nr title status_code status_name start end
              customer { full_name company_name } } }`,
@@ -293,7 +341,7 @@ var readTools = [
         const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
         const faellig = b?.due_date ?? null;
-        const tageUeberfaellig = faellig && rest > 0 ? Math.floor((today.getTime() - new Date(faellig).getTime()) / 864e5) : null;
+        const tage = faellig && rest > 0 ? Math.floor((today.getTime() - new Date(faellig).getTime()) / 864e5) : null;
         return {
           document_id: r.id,
           nr: r.nr,
@@ -303,10 +351,13 @@ var readTools = [
           bezahlt,
           restbetrag: rest,
           faellig_am: faellig,
-          tage_ueberfaellig: tageUeberfaellig,
+          ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {}),
           ist_offen: b?.is_open ?? rest > 0
         };
-      }).filter((r) => r.ist_offen && r.restbetrag > 5e-3);
+      }).filter((r) => r.ist_offen && r.restbetrag > 5e-3)
+        .sort((a, b) => (b.tage_ueberfaellig ?? -1e9) - (a.tage_ueberfaellig ?? -1e9) || (a.faellig_in_tagen ?? 0) - (b.faellig_in_tagen ?? 0));
+      const termine = (d.termine ?? []).map(eventOut).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      const aufgaben = await openTasks(ctx, { p: null, d: false, u: null, n: 50 }).catch(() => []);
       return {
         stichtag: start,
         offene_posten: {
@@ -315,16 +366,10 @@ var readTools = [
           davon_ueberfaellig: offen.filter((r) => (r.tage_ueberfaellig ?? -1) > 0).length,
           posten: offen.slice(0, 25)
         },
-        termine_7_tage: (d.termine ?? []).map((t) => ({
-          id: t.id,
-          titel: t.title,
-          start: t.start,
-          ende: t.end,
-          ganztags: t.all_day,
-          kategorie: t.category?.name ?? null,
-          projekt: t.project_match ? `${t.project_match.project_nr} ${t.project_match.name ?? ""}`.trim() : null
-        })),
-        auftraege_offen: (d.auftraege ?? []).map((j) => ({
+        termine_7_tage: termine,
+        aufgaben_offen: aufgaben.sort((a, b) => String(a.faellig ?? "9").localeCompare(String(b.faellig ?? "9"))).slice(0, 25),
+        auftraege_offen_anzahl: (d.auftraege ?? []).length,
+        auftraege_offen: (d.auftraege ?? []).sort((a, b) => String(a.start ?? "9").localeCompare(String(b.start ?? "9"))).slice(0, 10).map((j) => ({
           id: j.id,
           nr: j.display_nr,
           titel: j.title,
@@ -338,7 +383,7 @@ var readTools = [
   {
     name: "search",
     title: "Universalsuche",
-    description: "Universalsuche \xFCber Kontakte, Projekte, Dokumente und Auftr\xE4ge in EINEM Request. Erster Griff, wenn nur ein Name, eine Nummer oder ein Stichwort bekannt ist.",
+    description: "Universalsuche \xFCber Kontakte, Projekte, Dokumente und Auftr\xE4ge in EINEM Request. Erster Griff, wenn nur ein Name, eine Nummer oder ein Stichwort bekannt ist. Jeder Treffer nennt, zu welchem Kunden und Projekt er geh\xF6rt. Gel\xF6schte Kontakte und archivierte Projekte (samt ihren Dokumenten) fehlen. Betr\xE4ge: netto und brutto.",
     inputSchema: {
       type: "object",
       properties: { term: str("Suchbegriff \u2014 Name, Firma, Projektnummer, Dokumentnummer \u2026") },
@@ -351,25 +396,30 @@ var readTools = [
       const d = await ctx.hero.gql(
         `query ($t: String) {
            kontakte: global_search(category: contacts, term: $t, first: 8)
-             { ... on Customer { id full_name company_name email phone_mobile type } }
+             { ... on Customer { id nr full_name company_name email phone_mobile phone_home is_deleted address { street zipcode city } } }
            projekte: global_search(category: project_matches, term: $t, first: 8)
-             { ... on ProjectMatch { id project_nr name
-                 current_project_match_status { step_id name } } }
-           dokumente: global_search(category: documents, term: $t, first: 8)
-             { ... on CustomerDocument { id nr type value date status_name } }
+             { ... on ProjectMatch { id project_nr name is_deleted
+                 customer { id full_name company_name }
+                 current_project_match_status { name } } }
+           dokumente: global_search(category: documents, term: $t, first: 12)
+             { ... on CustomerDocument { id nr type value vat date status_code status_name
+                 project_match { id project_nr name is_deleted }
+                 contact { full_name company_name } } }
            auftraege: global_search(category: jobs, term: $t, first: 8)
              { ... on FieldService_Job { id display_nr title status_name start } } }`,
         { t: term }
       );
       return {
-        kontakte: d.kontakte ?? [],
-        projekte: (d.projekte ?? []).map((p) => ({
-          id: p.id,
+        kontakte: (d.kontakte ?? []).filter((c) => !c.is_deleted).map(({ is_deleted, address, ...c }) => ({ ...c, adresse: address ? `${address.street ?? ""}, ${address.zipcode ?? ""} ${address.city ?? ""}`.trim() : null })),
+        projekte: (d.projekte ?? []).filter((p) => !p.is_deleted).map((p) => ({
+          project_match_id: p.id,
           project_nr: p.project_nr,
           name: p.name,
+          kunde: p.customer?.company_name || p.customer?.full_name || null,
+          customer_id: p.customer?.id ?? null,
           stufe: p.current_project_match_status?.name ?? null
         })),
-        dokumente: d.dokumente ?? [],
+        dokumente: (d.dokumente ?? []).filter((x) => x.status_code !== DELETED_STATUS && !x.project_match?.is_deleted).map(docOut),
         auftraege: d.auftraege ?? []
       };
     }
@@ -380,7 +430,7 @@ var readTools = [
     description: "Projektakte: Stufe, Kunde, Adresse, Dokumente, Dateien und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id (das ist die 'id' aus list_projects und search).",
     inputSchema: {
       type: "object",
-      properties: { nr_or_id: str("Projektnummer wie 'PRJ-153' oder die project_match_id.") },
+      properties: { nr_or_id: { type: ["string", "integer"], description: "Projektnummer wie 'PRJ-153' oder die project_match_id." } },
       required: ["nr_or_id"],
       additionalProperties: false
     },
@@ -406,7 +456,7 @@ var readTools = [
         ...rest,
         stufe: current_project_match_status?.name ?? null,
         ...(is_deleted ? { archiviert: true } : {}),
-        dokumente: (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ document_id: x.id, nr: x.nr, type: x.type, netto: x.value, mwst: x.vat, date: x.date, status: x.status_name })),
+        dokumente: (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map(docOut),
         logbuch: (d.project_histories ?? []).map((h) => ({ am: h.created, von: h.author_name, titel: h.custom_title, text: h.custom_text }))
       };
     }
@@ -471,11 +521,12 @@ var readTools = [
   {
     name: "list_documents",
     title: "Dokumente",
-    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status und Wert, neueste zuerst: eines Projekts, oder ohne project_match_id die neuesten aller Projekte. only_active=true blendet gel\xF6schte aus.",
+    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit summe_netto/summe_brutto je Dokumentart, z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
     inputSchema: {
       type: "object",
       properties: {
-        project_match_id: int("Die Projekt-ID (nicht die Projektnummer). Leer = alle Projekte."),
+        project_match_id: int("Die Projekt-ID (nicht die Projektnummer)."),
+        customer_id: int("Alle Dokumente dieses Kunden (id aus search oder list_customers)."),
         only_active: bool("Nur nicht-gel\xF6schte Dokumente. Default true."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 100).")
       },
@@ -483,20 +534,37 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
+      let projects = args.project_match_id ? [args.project_match_id] : null;
+      if (!projects && args.customer_id) {
+        const pm = await ctx.hero.gql(`query ($c: Int) { project_matches(customer_id: $c, first: 200) { id } }`, { c: args.customer_id });
+        projects = (pm.project_matches ?? []).map((x) => x.id);
+        if (!projects.length) return { dokumente: [], anzahl: 0, hinweis: "Dieser Kunde hat keine (nicht archivierten) Projekte." };
+      }
       const d = await ctx.hero.gql(
         `query ($p: [Int], $n: Int) {
            customer_documents(project_match_ids: $p, last: $n, orderBy: "date") {
-             id nr type value vat date status_code status_name project_match_id
-             document_type { id name base_type }
-             file_upload { uuid filename } } }`,
+             id nr type value vat date status_code status_name
+             project_match { id project_nr name }
+             contact { full_name company_name }
+             document_type { name }
+             file_upload { uuid } } }`,
         // Deleted documents count into "last"; ask for the most HERO allows and cut after filtering.
-        { p: args.project_match_id ? [args.project_match_id] : null, n: MAX_LIMIT }
+        { p: projects, n: MAX_LIMIT }
       );
       const only = args.only_active !== false;
+      const storniert = await cancelledInvoices(ctx);
       const docs = (d.customer_documents ?? []).filter(
         (x) => !only || x.status_code !== DELETED_STATUS
-      ).slice(0, clamp(args.limit, 100));
-      return { dokumente: docs, anzahl: docs.length };
+      ).slice(0, clamp(args.limit, 100)).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { storniert_durch: storniert.get(x.id) } : {}) }));
+      const summen = {};
+      for (const x of docs) {
+        if (x.storniert_durch || x.type === "reversal_invoice") continue;
+        const t = (summen[x.type] ??= { anzahl: 0, summe_netto: 0, summe_brutto: 0 });
+        t.anzahl++;
+        t.summe_netto = Math.round((t.summe_netto + (x.netto ?? 0)) * 100) / 100;
+        t.summe_brutto = Math.round((t.summe_brutto + (x.brutto ?? 0)) * 100) / 100;
+      }
+      return { dokumente: docs, anzahl: docs.length, summen_ohne_stornierte: summen };
     }
   },
   {
@@ -606,13 +674,14 @@ var readTools = [
   {
     name: "list_calendar",
     title: "Termine",
-    description: "Termine im Zeitraum. start/end als ISO MIT Offset ('2026-07-20T00:00:00+02:00'); ohne Offset antwortet HERO mit einem Serverfehler.",
+    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert.",
     inputSchema: {
       type: "object",
       properties: {
-        start: str("Beginn des Zeitraums, ISO mit Offset."),
-        end: str("Ende des Zeitraums, ISO mit Offset."),
+        start: str("Beginn des Zeitraums: 'YYYY-MM-DD' oder 'YYYY-MM-DDTHH:MM'."),
+        end: str("Ende des Zeitraums: 'YYYY-MM-DD' (einschlie\xDFlich) oder 'YYYY-MM-DDTHH:MM'."),
         project_match_id: int("Nur Termine zu diesem Projekt."),
+        employee: str("Nur Termine dieses Mitarbeiters (Name aus status)."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 100).")
       },
       required: ["start", "end"],
@@ -621,59 +690,101 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
-        `query ($s: DateTime, $e: DateTime, $p: Int, $n: Int) {
-           calendar_events(start: $s, end: $e, project_match_id: $p, first: $n, orderBy: "start") {
-             id title description start end all_day is_done color
-             category { id name }
-             project_match { id project_nr name }
-             partners { id full_name } } }`,
+        `query ($s: DateTime, $e: DateTime, $p: Int, $u: [Int], $n: Int) {
+           calendar_events(start: $s, end: $e, project_match_id: $p, partner_ids: $u, first: $n, orderBy: "start") { ${EVENT_FIELDS} is_done } }`,
         {
           s: berlin(req(args, "start"), "00:00:00"),
           e: berlin(req(args, "end"), "23:59:59"),
           p: args.project_match_id ?? null,
+          u: args.employee ? [employee(ctx.cfg, args.employee).partner_id] : null,
           n: clamp(args.limit, 100)
         }
       );
-      return { termine: d.calendar_events ?? [] };
+      return { termine: (d.calendar_events ?? []).map(eventOut) };
     }
   },
   {
     name: "list_time",
     title: "Erfasste Zeiten",
-    description: "Erfasste Arbeitszeiten eines Projekts (Datum, Dauer, Kommentar, Mitarbeiter). start/end als 'YYYY-MM-DD'. Dauer steht in duration_in_seconds.",
+    description: "Erfasste Arbeitszeiten: eines Projekts, eines Mitarbeiters oder aller, mit Summen je Projekt und je Mitarbeiter ('wie viele Stunden diesen Monat, auf welche Projekte?'). start/end als 'YYYY-MM-DD' (beide einschlie\xDFlich). Ohne project_match_id unbedingt einen Zeitraum angeben.",
     inputSchema: {
       type: "object",
       properties: {
-        project_match_id: int("Die Projekt-ID."),
+        project_match_id: int("Nur dieses Projekt. Leer = alle Projekte."),
+        employee: str("Nur dieser Mitarbeiter (Name aus status). Leer = alle."),
         start: str("Von-Datum 'YYYY-MM-DD'."),
         end: str("Bis-Datum 'YYYY-MM-DD'.")
       },
-      required: ["project_match_id"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const zeiten = await allPages(async (n, o) => (await ctx.hero.gql(
-        `query ($p: Int, $s: Date, $e: Date, $n: Int, $o: Int) {
-           tracking_times(project_match_id: $p, start: $s, end: $e, first: $n, offset: $o,
-                          show_all_partners: true, orderBy: "start") {
+      if (!args.project_match_id && !args.start) throw new HeroError("Ohne project_match_id bitte einen Zeitraum angeben (start, end als 'YYYY-MM-DD').");
+      const who = args.employee ? [employee(ctx.cfg, args.employee).partner_id] : null;
+      const raw = await allPages(async (n, o) => (await ctx.hero.gql(
+        `query ($p: Int, $s: Date, $e: Date, $u: [Int], $all: Boolean, $n: Int, $o: Int) {
+           tracking_times(project_match_id: $p, start: $s, end: $e, partner_ids: $u, first: $n, offset: $o,
+                          show_all_partners: $all, orderBy: "start") {
              id start end duration_in_seconds comment status_code
-             partner { id full_name }
-             tracking_times_category { id name } } }`,
-        {
-          p: req(args, "project_match_id"),
-          s: args.start || null,
-          e: args.end || null,
-          n,
-          o
-        }
+             partner { full_name }
+             project_match { id project_nr name is_deleted }
+             tracking_times_category { name } } }`,
+        { p: args.project_match_id ?? null, s: args.start || null, e: args.end || null, u: who, all: !who, n, o }
       )).tracking_times ?? []);
-      const sekunden = zeiten.reduce((s, t) => s + (t.duration_in_seconds ?? 0), 0);
-      return {
-        zeiten,
-        summe_sekunden: sekunden,
-        summe_stunden: Math.round(sekunden / 3600 * 100) / 100
+      // status 500 = deleted time entry
+      const live = raw.filter((t) => t.status_code !== 500);
+      const hours = (sec) => Math.round(sec / 36) / 100;
+      const group = (key) => {
+        const m = new Map();
+        for (const t of live) m.set(key(t), (m.get(key(t)) ?? 0) + (t.duration_in_seconds ?? 0));
+        return [...m].sort((a, b) => b[1] - a[1]).map(([name, sec]) => ({ name, stunden: hours(sec) }));
       };
+      const sekunden = live.reduce((s, t) => s + (t.duration_in_seconds ?? 0), 0);
+      const zeiten = live.map((t) => ({
+        id: t.id,
+        start: t.start,
+        ende: t.end,
+        stunden: hours(t.duration_in_seconds ?? 0),
+        mitarbeiter: t.partner?.full_name ?? null,
+        projekt: projectLabel(t.project_match),
+        project_match_id: t.project_match?.id ?? null,
+        kategorie: t.tracking_times_category?.name ?? null,
+        ...(t.comment ? { kommentar: t.comment } : {})
+      }));
+      return {
+        anzahl: zeiten.length,
+        summe_stunden: hours(sekunden),
+        je_projekt: group((t) => projectLabel(t.project_match) ?? "(ohne Projekt)"),
+        je_mitarbeiter: group((t) => t.partner?.full_name ?? "(unbekannt)"),
+        // The sums cover everything; the single entries are cut to keep the answer readable.
+        zeiten: zeiten.slice(-100),
+        ...(zeiten.length > 100 ? { hinweis: `Nur die letzten 100 von ${zeiten.length} Eintr\xE4gen einzeln; die Summen z\xE4hlen alle.` } : {})
+      };
+    }
+  },
+  {
+    name: "list_tasks",
+    title: "Aufgaben",
+    description: "Aufgaben mit F\xE4lligkeit, Projekt, zust\xE4ndigem Mitarbeiter und ob erledigt. Ohne Angaben: alle offenen. project_match_id f\xFCr ein Projekt, employee f\xFCr einen Mitarbeiter, include_done: true auch erledigte.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_match_id: int("Nur Aufgaben dieses Projekts."),
+        employee: str("Nur Aufgaben dieses Mitarbeiters (Name aus status)."),
+        include_done: bool("Auch erledigte Aufgaben. Default false."),
+        limit: int("Maximale Trefferzahl (1\u2013200, Default 50).")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const aufgaben = await openTasks(ctx, {
+        p: args.project_match_id ?? null,
+        d: args.include_done ? null : false,
+        u: args.employee ? [employee(ctx.cfg, args.employee).user_id] : null,
+        n: clamp(args.limit, 50)
+      });
+      return { aufgaben, anzahl: aufgaben.length };
     }
   },
   {
@@ -682,7 +793,7 @@ var readTools = [
     description: "Offene Posten der Kunden (Forderungen; was wir Lieferanten schulden, zeigt list_receipts): wer schuldet was, am l\xE4ngsten \xFCberf\xE4llige zuerst. Alle Betr\xE4ge brutto. Stornierte, gel\xF6schte und bezahlte Rechnungen sind nicht dabei. Die Liste ist vollst\xE4ndig (alle Rechnungen werden gepr\xFCft).",
     inputSchema: {
       type: "object",
-      properties: { overdue_only: bool("Nur \xFCberf\xE4llige Rechnungen. Default false.") },
+      properties: { overdue_only: bool("Nur \xFCberf\xE4llige Rechnungen. Default false."), customer_id: int("Nur die offenen Posten dieses Kunden.") },
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
@@ -701,6 +812,7 @@ var readTools = [
           document_id: r.id,
           nr: r.nr,
           project_match_id: r.project_match_id,
+          customer_id: r.contact?.id ?? null,
           kunde: r.contact?.company_name || r.contact?.full_name || null,
           email: r.contact?.email ?? null,
           datum: r.date,
@@ -712,6 +824,7 @@ var readTools = [
           ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {})
         };
       }).filter((r) => r.restbetrag > 5e-3).filter((r) => !args.overdue_only || r.tage_ueberfaellig > 0)
+        .filter((r) => !args.customer_id || r.customer_id === Number(args.customer_id))
         .sort((a, b) => (b.tage_ueberfaellig ?? -1e9) - (a.tage_ueberfaellig ?? -1e9) || (a.faellig_in_tagen ?? 0) - (b.faellig_in_tagen ?? 0));
       const sum = (list) => Math.round(list.reduce((s, r) => s + r.restbetrag, 0) * 100) / 100;
       const ueber = posten.filter((r) => r.tage_ueberfaellig > 0);
@@ -814,13 +927,13 @@ var readTools = [
       properties: {
         document_id: int("Die Dokument-ID (aus list_documents, search oder nach dem Anlegen)."),
         file_upload_uuid: str("Alternativ: die uuid einer Datei (aus get_project oder upload_file)."),
-        minutes: int("G\xFCltigkeit des Links in Minuten (Default 5, h\xF6chstens 1440).")
+        minutes: int("G\xFCltigkeit des Links in Minuten (Default 60, h\xF6chstens 1440).")
       },
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const seconds = Math.max(60, Math.min(60 * 60 * 24, (Number(args.minutes) || 5) * 60));
+      const seconds = Math.max(60, Math.min(60 * 60 * 24, (Number(args.minutes) || 60) * 60));
       if (Boolean(args.document_id) === Boolean(args.file_upload_uuid)) throw new HeroError("Genau eins angeben: document_id ODER file_upload_uuid.");
       if (args.file_upload_uuid) {
         const d = await ctx.hero.gql(
@@ -914,7 +1027,7 @@ var JOB_TYPES = ["maintenance", "repair", "emergency", "other"];
 var CHECKLIST_TYPES = ["checkbox", "text", "image", "signature", "select"];
 var POSITION_SCHEMA = {
   type: "array",
-  description: "Positionen als Objekte. Betr\xE4ge sind Netto-Einzelpreise. F\xFCr Abschlags-/Schlussrechnungen d\xFCrfen Betr\xE4ge negativ sein.",
+  description: "Positionen als Objekte. Betr\xE4ge sind Netto-Einzelpreise (brutto nur mit prices_are_gross: true). Negative Betr\xE4ge sind erlaubt (Rabattzeile, Abschlag).",
   items: {
     type: "object",
     properties: {
@@ -933,10 +1046,8 @@ function buildPositions(positions, pricesAreGross) {
   if (!Array.isArray(positions) || positions.length === 0) {
     throw new HeroError("positions darf nicht leer sein.");
   }
-  // HERO only takes net prices. A gross price is divided by its VAT, unrounded, so that HERO's own
-  // total comes out at exactly the gross amount that was asked for.
-  if (pricesAreGross) positions = positions.map((p) => (typeof p?.unit_price === "number" ? { ...p, unit_price: p.unit_price / (1 + (p.vat_percent ?? 19) / 100) } : p));
-  return positions.map((p, i) => {
+  const expectedGross = pricesAreGross ? grossToNet(positions) : null;
+  const actions = positions.map((p, i) => {
     if (!p || typeof p !== "object") throw new HeroError(`Position ${i + 1} ist kein Objekt.`);
     if (!p.name) throw new HeroError(`Position ${i + 1}: 'name' fehlt.`);
     if (typeof p.quantity !== "number") throw new HeroError(`Position ${i + 1}: 'quantity' muss eine Zahl sein.`);
@@ -947,12 +1058,41 @@ function buildPositions(positions, pricesAreGross) {
         description: p.description ?? "",
         unit_type: unit(p.unit),
         quantity: p.quantity,
-        net_price: p.unit_price,
+        net_price: p.net ?? p.unit_price,
         vat_percent: p.vat_percent ?? 19
       }
     };
   });
+  actions.expectedGross = expectedGross;
+  return actions;
 }
+// HERO only takes net prices, rounds each line (quantity x net price) to cents and adds VAT on the
+// net total. Dividing each gross price by 1.19 therefore often ends a cent beside the amount that
+// was asked for. So: per VAT rate, find the net total whose gross is exactly the wanted sum, and
+// put the cent that is missing or too much on the largest line. Sets p.net; returns the wanted gross.
+var cents = (x) => Math.round(x * 100 + 1e-7 * Math.sign(x));
+function grossToNet(positions) {
+  const ok = positions.filter((p) => p && typeof p.unit_price === "number" && typeof p.quantity === "number" && p.quantity !== 0);
+  let total = 0;
+  for (const vat of new Set(ok.map((p) => p.vat_percent ?? 19))) {
+    const group = ok.filter((p) => (p.vat_percent ?? 19) === vat);
+    const wanted = group.reduce((sum, p) => sum + cents(p.quantity * p.unit_price), 0);
+    total += wanted;
+    const lines = group.map((p) => cents((p.quantity * p.unit_price) / (1 + vat / 100)));
+    const guess = cents(wanted / (1 + vat / 100) / 100);
+    const net = [0, 1, -1].map((d) => guess + d).find((n) => n + cents((n * vat) / 100 / 100) === wanted);
+    if (net !== undefined) {
+      const biggest = lines.reduce((best, n, i) => (Math.abs(n) > Math.abs(lines[best]) ? i : best), 0);
+      lines[biggest] += net - lines.reduce((a, b) => a + b, 0);
+    }
+    group.forEach((p, i) => (p.net = lines[i] / 100 / p.quantity));
+  }
+  return total / 100;
+}
+var grossNote = (actions, doc) =>
+  actions.expectedGross != null && doc.brutto != null && doc.brutto !== actions.expectedGross
+    ? { ...doc, hinweis: `ACHTUNG: gew\xFCnscht waren ${actions.expectedGross} \u20AC brutto, HERO rechnet aus Nettopreisen ${doc.brutto} \u20AC (Rundung). Der Person sagen. ` + doc.hinweis }
+    : doc;
 async function recipientFor(ctx, projectMatchId) {
   const d = await ctx.hero.gql(
     `query ($i: Int) { project_match(project_match_id: $i) {
@@ -1153,9 +1293,10 @@ var writeTools = [
         street: str("Stra\xDFe und Hausnummer."),
         zip_code: str("PLZ. Achtung: 4-stellige PLZ deutet HERO IMMER als Schweiz."),
         city: str("Ort."),
-        salutation: str("Anrede, z. B. 'Herr' oder 'Frau'."),
-        company: str("Firmenname."),
-        phone: str("Mobilnummer.")
+        salutation: str("Anrede: 'Herr' oder 'Frau'. Weglassen, wenn unbekannt (nicht raten)."),
+        company: str("Firmenname. Mit Firmenname wird der Kontakt als Gesch\xE4ftskunde angelegt."),
+        phone: str("Telefonnummer, Mobil oder Festnetz."),
+        note: str("Notiz zum Kontakt, z. B. 'nur vormittags erreichbar'.")
       },
       required: ["email", "first_name", "last_name", "street", "zip_code", "city"],
       additionalProperties: false
@@ -1166,7 +1307,8 @@ var writeTools = [
         email: req(args, "email"),
         first_name: req(args, "first_name"),
         last_name: req(args, "last_name"),
-        title: args.salutation ?? "Herr",
+        title: args.salutation ?? "",
+        type: args.company ? "commercial" : "private",
         category: "customer",
         address: {
           street: req(args, "street"),
@@ -1175,7 +1317,9 @@ var writeTools = [
         }
       };
       if (args.company) contact.company_name = args.company;
-      if (args.phone) contact.phone_mobile = args.phone;
+      // German mobile numbers start with 015x, 016x, 017x; everything else is a landline.
+      if (args.phone) contact[/^(\+49|0049|0)\s*1[567]/.test(String(args.phone).trim()) ? "phone_mobile" : "phone_home"] = args.phone;
+      if (args.note) contact.partner_notes = args.note;
       const d = await ctx.hero.gql(
         `mutation ($c: CustomerInput) { create_contact(findExisting: true, contact: $c) {
            id nr email full_name company_name address_id } }`,
@@ -1235,7 +1379,7 @@ var writeTools = [
   {
     name: "create_offer",
     title: "Angebot anlegen",
-    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true; nennt der Chef nur einen Betrag ohne 'netto/brutto', gilt bei Gesch\xE4ftskunden netto, bei Privatkunden nachfragen. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
+    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true (dann stimmt die Endsumme auf den Cent; wo das rechnerisch nicht geht, steht es im hinweis). Ein Angebot l\xE4sst sich nachtr\xE4glich nicht \xE4ndern: bei \xC4nderungen ein neues anlegen. Rabatt auf alles: discount_percent; Rabatt auf eine Position: den Einzelpreis senken oder eine Position mit negativem Preis. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1255,7 +1399,9 @@ var writeTools = [
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
       if (args.intro) actions.push({ add_text: { text: args.intro } });
-      actions.push(...buildPositions(args.positions, args.prices_are_gross));
+      const pos = buildPositions(args.positions, args.prices_are_gross);
+      if (args.discount_percent) pos.expectedGross = null;
+      actions.push(...pos);
       if (args.discount_percent) {
         actions.push({
           set_document_discount: {
@@ -1265,7 +1411,7 @@ var writeTools = [
           }
         });
       }
-      return createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true);
+      return grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true));
     }
   },
   {
@@ -1348,14 +1494,17 @@ var writeTools = [
     async handler(args, ctx) {
       const pm = req(args, "project_match_id");
       const typeId = resolveDocumentType(ctx.cfg, req(args, "doc_type"));
+      // A Stornorechnung must refer to its invoice, or the invoice stays open and the books are wrong.
+      if ((ctx.cfg.reversalTypeIds ?? []).includes(typeId)) throw new HeroError("Eine Stornorechnung entsteht nur \xFCber cancel_invoice (Admin-Zugang), damit sie sich auf ihre Rechnung bezieht.");
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
       if (args.intro) actions.push({ add_text: { text: args.intro } });
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
       const positions = reverseCharge ? args.positions.map((p) => ({ vat_percent: 0, ...p })) : args.positions;
-      actions.push(...buildPositions(positions, args.prices_are_gross));
-      return createDocument(ctx, typeId, pm, actions, true);
+      const pos = buildPositions(positions, args.prices_are_gross);
+      actions.push(...pos);
+      return grossNote(pos, await createDocument(ctx, typeId, pm, actions, true));
     }
   },
   {
@@ -1422,7 +1571,7 @@ var writeTools = [
   {
     name: "create_job",
     title: "Auftrag anlegen",
-    description: "Field-Service-Auftrag (Wartung, Reparatur, Notdienst) anlegen. job_type ist eine geschlossene Liste \u2014 HERO speichert jeden anderen Wert still als 'unknown', deshalb wird hier vorher gepr\xFCft. start/end als ISO MIT Offset. Auftr\xE4ge sind nicht l\xF6schbar.",
+    description: "Field-Service-Auftrag (Wartung, Reparatur, Notdienst) anlegen. job_type ist eine geschlossene Liste \u2014 HERO speichert jeden anderen Wert still als 'unknown', deshalb wird hier vorher gepr\xFCft. start/end als deutsche Ortszeit ('2026-07-20T08:00'). Auftr\xE4ge sind nicht l\xF6schbar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1718,7 +1867,7 @@ var writeTools = [
   {
     name: "add_logbook_note",
     title: "Logbucheintrag",
-    description: "Logbucheintrag / Kommentar am Projekt. Erscheint als 'Kommentar von <Nutzer>'.",
+    description: "Logbucheintrag / Kommentar am Projekt. Erscheint in HERO als Kommentar des Inhabers des HERO-Schl\xFCssels, nicht der angemeldeten Person; bei Bedarf den Namen in den Text schreiben.",
     inputSchema: {
       type: "object",
       properties: {

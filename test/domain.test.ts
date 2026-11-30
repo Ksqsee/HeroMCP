@@ -25,6 +25,14 @@ describe("domain fixes", () => {
     ], true);
     expect(a.add_product_position.net_price).toBeCloseTo(100, 10);
     expect(b.add_product_position.net_price).toBeCloseTo(10, 10);
+    // 1.500 + 4 x 249 gross: dividing each price by 1.19 gives 2.495,99. The net total must be 2.097,48.
+    const lines = buildPositions([
+      { name: "Montage", unit: "pauschal", quantity: 1, unit_price: 1500 },
+      { name: "Rollo", unit: "Stk", quantity: 4, unit_price: 249 },
+    ], true);
+    const net = lines.reduce((sum: number, l: any) => sum + Math.round(l.add_product_position.quantity * l.add_product_position.net_price * 100), 0);
+    expect(net).toBe(209748);
+    expect((lines as any).expectedGross).toBe(2496);
     expect(buildPositions([{ name: "x", unit: "Stk", quantity: 1, unit_price: 119 }], false)[0].add_product_position.net_price).toBe(119);
   });
 

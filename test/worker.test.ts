@@ -194,7 +194,7 @@ describe("tools", () => {
   it("status uses the API key and reports the person", async () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "status", {});
-    expect(data).toEqual({ connected: true, company: "Muster Bau GmbH", user: "Anna Muster", role: "read", can: "read only" });
+    expect(data).toEqual({ connected: true, company: "Muster Bau GmbH", user: "Anna Muster", role: "read", can: "nur lesen; anlegen, ändern und löschen geht mit dieser Anmeldung nicht" });
     expect(hero.calls.every((c) => c.auth === "Bearer hero-key")).toBe(true);
   });
 

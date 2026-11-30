@@ -44,21 +44,27 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 
 | Read (all roles) | Write (`write` and `admin`) |
 | --- | --- |
-| `dashboard` – open invoices, next 7 days' appointments, open jobs | `create_customer`, `create_project` |
+| `dashboard` – open invoices, next 7 days' appointments, open tasks and jobs | `create_customer`, `create_project` |
 | `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `create_job`, `create_checklist` |
-| `list_documents` (one project or all), `download_document` (PDF or any file) | `create_article` (with sales price) |
+| `list_documents` (one project, one customer or all, with sums), `download_document` (PDF or any file) | `create_article` (with sales price) |
 | `list_open_invoices` (most overdue first, cancelled ones left out), `get_payment_status`, `list_receipts` | `record_payment` (without an amount: the whole rest), `create_receipt` (supplier invoice; finds or creates the supplier) |
 | `list_articles` (with stock) | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
-| `list_jobs`, `get_checklists`, `list_calendar`, `list_time`, `list_tasks` | `upload_file` (loose file or as a document) |
+| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` (sums per project and employee), `list_tasks` | `upload_file` (loose file or as a document) |
 | | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
+
+Offers and documents take `prices_are_gross` (the gross total is then exact to the cent, or the
+answer says why it cannot be). Appointments, jobs, times and tasks take an employee by name.
+All times in answers are German local time. The server tells every model the house rules for
+its role (`INSTRUCTIONS` in `src/tools.ts`); the guide for colleagues is
+[`docs/ANLEITUNG.md`](docs/ANLEITUNG.md).
 
 **Everything else:**
 
 | Tool | What it does |
 | --- | --- |
-| `status` | The HERO connection, company, who is signed in and their role |
+| `status` | The HERO connection, company, who is signed in and what they may do, plus the names of employees, appointment categories and document types |
 | `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`), newest first |
 | `list_services` | Services (Leistungen) with description and price |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |

@@ -11,12 +11,21 @@ export interface Props {
 }
 
 /** What every model is told when it connects: how to work with these tools without doing damage. */
-const INSTRUCTIONS = `HERO ist die Handwerkersoftware des Betriebs (Kunden, Projekte, Angebote, Rechnungen, Termine, Zeiten).
+const INSTRUCTIONS = (role: Role) => `HERO ist die Handwerkersoftware des Betriebs (Kunden, Projekte, Angebote, Rechnungen, Termine, Zeiten).
 - Einstieg: "search" findet Kunden, Projekte und Dokumente; "status" zeigt Betrieb, Rolle, Mitarbeiter, Terminkategorien und Dokumenttypen.
-- Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht.
-- Geld: Preise sind netto, wenn nicht ausdrücklich brutto gesagt wird (dann prices_are_gross: true). Offene Posten und Zahlungen sind brutto. Im Zweifel nachfragen, nie raten.
-- Dokumente (Angebot, Rechnung) werden nur erzeugt, nie an Kunden verschickt. Das der Person so sagen.
-- Rechnungen lassen sich nicht löschen, nur stornieren (cancel_invoice). Löschen, Stornieren, Freigeben und E-Mails nur nach einem ausdrücklichen Ja der Person.
+- ${
+  role === "read"
+    ? "Diese Anmeldung darf NUR LESEN. Anlegen, Ändern, Buchen, Löschen geht hier nicht; die Werkzeuge dafür gibt es für diese Person nicht. Das der Person so sagen und auf einen Kollegen mit Schreibrecht verweisen."
+    : role === "write"
+      ? "Diese Anmeldung darf lesen, anlegen und ändern, aber NICHT löschen, stornieren, freigeben oder E-Mails senden (cancel_invoice und hero_delete gibt es nur für Admins). Wird so etwas verlangt: sagen, dass dafür ein Admin-Zugang nötig ist, und nicht auf anderem Weg nachbauen (keine Stornorechnung von Hand, keine Scheinzahlung)."
+      : "Diese Anmeldung ist Admin: auch löschen und stornieren. Löschen, Stornieren, Freigeben und E-Mails nur nach einem ausdrücklichen Ja der Person zu genau diesem Vorgang."
+}
+- Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht. Bei mehreren Treffern (zwei Kunden "Brandt") nachfragen, welcher gemeint ist.
+- Geld: Preise sind netto, wenn nicht ausdrücklich brutto oder "Endpreis" gesagt wird (dann prices_are_gross: true). Nennt jemand für einen Privatkunden nur einen Betrag, nachfragen. Offene Posten und Zahlungen sind brutto. Nie raten.
+- Dokumente (Angebot, Rechnung) werden erzeugt, aber nicht an den Kunden verschickt. Soll etwas verschickt werden: den PDF-Link geben (download_document), die Person verschickt selbst.
+- Dokumente lassen sich nachträglich nicht ändern: neu anlegen und sagen, dass das alte noch besteht. Rechnungen lassen sich nicht löschen, nur stornieren.
+- Uhrzeiten in Antworten sind deutsche Ortszeit; Eingaben ohne Offset ebenso. (Nur graphql_query und hero_write liefern HEROs rohe UTC-Zeiten.)
+- Einträge legt HERO im Namen des Inhabers des HERO-Schlüssels an (so steht es z. B. im Logbuch).
 - Meldet ein Werkzeug, es sei unklar, ob eine Änderung ankam: erst nachlesen, nicht einfach wiederholen.
 - Nach jeder Änderung kurz sagen, was angelegt oder geändert wurde, mit Nummer.`;
 
@@ -165,11 +174,25 @@ async function run(fn: () => Promise<unknown>, raw = false) {
   }
 }
 
+// HERO answers in UTC ("…T08:00:00+00:00" for 9 o'clock in winter), which read aloud is an hour off.
+// The tools' answers carry German local time instead ("2026-12-01 09:00").
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export const localTimes = (v: unknown): unknown =>
+  typeof v === "string"
+    ? ISO_TIME.test(v)
+      ? new Date(v).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16)
+      : v
+    : Array.isArray(v)
+      ? v.map(localTimes)
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localTimes(x)]))
+        : v;
+
 // The domain tools' messages are written for the person (missing argument, unknown document type …),
 // so every error goes back as text, with HERO's own detail when there is one.
 async function runDomain(fn: () => Promise<unknown>) {
   try {
-    return { content: [{ type: "text" as const, text: fit(await fn()) }] };
+    return { content: [{ type: "text" as const, text: fit(localTimes(await fn())) }] };
   } catch (e) {
     const { message, detail } = e as { message: string; detail?: unknown };
     const text = detail ? `${message}\n${JSON.stringify(detail).slice(0, 600)}` : message;
@@ -206,13 +229,6 @@ const LISTS: ListTool[] = [
       "Projekte auflisten oder suchen, mit Kunde, Adresse und Stufe. search für Projektnummer, Name oder Straße; customer_id für alle Projekte eines Kunden. Die 'id' je Treffer ist die project_match_id, die alle anderen Werkzeuge brauchen. Archivierte (gelöschte) Projekte fehlen.",
     spec: { customer: {}, address: {}, current_project_match_status: {} },
     filters: { customer_id: { args: ["customer_id"], describe: "Nur Projekte dieses Kunden (id aus list_customers oder search)" } },
-  },
-  {
-    tool: "list_tasks",
-    field: "tasks",
-    description: "Aufgaben mit Fälligkeit und Status. project_match_id für die Aufgaben eines Projekts; arguments: { is_done: false } für nur offene.",
-    spec: {},
-    filters: { project_match_id: { args: ["project_match_id"], describe: "Nur Aufgaben dieses Projekts" } },
   },
   {
     tool: "list_services",
@@ -268,9 +284,9 @@ async function list(hero: Hero, l: ListTool, input: Record<string, any>) {
   const from = skip ? 0 : offset;
   const items = all.slice(from, from + limit);
   const has_more = all.length > from + limit;
-  const page: Page = { items, returned: items.length, offset, has_more };
+  const page: Page = { items: localTimes(items) as unknown[], returned: items.length, offset, has_more };
   if (has_more) page.next_offset = offset + items.length;
-  if (!items.length) page.note = offset ? "No more entries." : "Nothing found. Try a shorter search term or fewer filters.";
+  if (!items.length) page.note = offset ? "Keine weiteren Einträge." : "Nichts gefunden. Kürzeren Suchbegriff oder weniger Filter versuchen.";
   return page;
 }
 
@@ -344,7 +360,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace): McpServer {
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "3.3.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "hero", version: "3.3.0" }, { instructions: INSTRUCTIONS(role) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -362,7 +378,11 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           (d) => d.company?.name as string | undefined,
           () => undefined,
         );
-        const can = { read: "read only", write: "read, create and change", admin: "read, create, change and delete" }[role];
+        const can = {
+          read: "nur lesen; anlegen, ändern und löschen geht mit dieser Anmeldung nicht",
+          write: "lesen, anlegen, ändern; löschen, stornieren, freigeben und E-Mails nur mit Admin-Zugang",
+          admin: "lesen, anlegen, ändern, löschen, stornieren",
+        }[role];
         // The company's own settings, which several tools want by name.
         const cfg = await domainContext().then(
           (c: any) => c.cfg,

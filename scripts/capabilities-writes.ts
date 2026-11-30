@@ -350,9 +350,10 @@ export async function toolCases(readsOnly: boolean) {
   await check("list_jobs", { project_match_id: fx.projectId }, (d) => found(d?.auftraege, (j) => j.id === fx.jobId));
   if (fx.projectId) {
     await check("get_project", { nr_or_id: String(fx.projectId) }, (d) => d?.project_match_id === fx.projectId && Array.isArray(d.logbuch), "(id as text)");
-    await check("list_documents", { project_match_id: fx.projectId }, (d) => found(d?.dokumente, (x) => x.id === fx.invoiceId));
+    await check("list_documents", { project_match_id: fx.projectId }, (d) => found(d?.dokumente, (x) => x.document_id === fx.invoiceId && x.brutto != null));
     await check("list_time", { project_match_id: fx.projectId }, (d) => found(d?.zeiten, (t) => t.id === fx.timeId));
-    await check("list_tasks", { project_match_id: fx.projectId }, (d) => found(d?.items, (t) => t.id === fx.taskId));
+    await check("list_tasks", { project_match_id: fx.projectId }, (d) => found(d?.aufgaben, (t) => t.id === fx.taskId && t.projekt));
+    await check("list_time", { start: day(-1), end: day(0) }, (d) => d?.je_projekt?.length > 0 || readsOnly, "(all projects, sums)");
   }
   if (fx.contactId) await check("get_customer", { customer_id: fx.contactId }, (d) => d?.id === fx.contactId);
   if (fx.jobId) await check("get_checklists", { job_id: fx.jobId }, (d) => found(d?.checklisten, (c) => c.id === fx.checklistId));
@@ -366,7 +367,7 @@ export async function toolCases(readsOnly: boolean) {
   }
 
   if (!readsOnly) {
-    const c = await check("create_customer", { email: "mcp-check-tool@example.com", first_name: "Tina", last_name: "Toolcheck", street: "Teststraße 3", zip_code: "20095", city: "Hamburg", company: "MCP-Check Tool GmbH" }, (d) => d?.id);
+    const c = await check("create_customer", { email: "mcp-check-tool@example.com", first_name: "Tina", last_name: "Toolcheck", street: "Teststraße 3", zip_code: "20095", city: "Hamburg", company: "MCP-Check Tool GmbH", phone: "040 555 01 23", note: "MCP-Check" }, (d) => d?.id);
     const customerId = c.data?.id;
     const p = customerId ? await check("create_project", { customer_id: customerId, name: "MCP-Check Tool-Projekt" }, (d) => d?.project_match_id) : undefined;
     const pm = p?.data?.project_match_id ?? fx.projectId;

@@ -87,7 +87,7 @@ function operations(source: string) {
 export function assertReadOnly(source: string): void {
   for (const def of operations(source))
     if (!(def.kind === Kind.OPERATION_DEFINITION && def.operation === "query"))
-      throw new InputError("Only read queries are allowed here. Changes go through hero_write or hero_delete.");
+      throw new InputError("Only read queries are allowed here. Changes go through hero_write or hero_delete, if this login has them (see status).");
 }
 
 /** Throw unless the document is exactly one mutation calling exactly one HERO operation. */
