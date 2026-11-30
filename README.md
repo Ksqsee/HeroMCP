@@ -52,7 +52,7 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `dashboard` – open invoices, next 7 days' appointments, open tasks and jobs | `create_customer`, `create_project` |
 | `search` – contacts, projects, documents and jobs at once | `create_lead` (customer, project, request text and photos in one step) |
 | `get_document` (positions of an offer or invoice), `list_offers` (open offers to follow up, by age) | `create_offer` (positions from the catalogue by number, or free), `copy_offer` (new version of an offer), `set_offer_status`, `create_document` |
-| | `create_partial_invoice` (Abschlag), `create_invoice_from_offer` (full, or final invoice with the partials deducted), `create_reminder` (Mahnung from the company's template) |
+| | `create_order_confirmation` (from an offer, marks it accepted), `create_partial_invoice` (Abschlag), `create_invoice_from_offer` (full, or final invoice with the partials deducted), `create_reminder` (Mahnung from the company's template) |
 | | `set_project_stage` (pipeline), `create_service` (catalogue, number checked for duplicates) |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `update_customer` (data, note, address; a project's own address only on request) |

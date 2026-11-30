@@ -5,7 +5,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (62 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (63 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_offer` | (numbers as text) object with 8 fields |
 | ✅ | `create_offer` | (gross prices) object with 8 fields |
 | ✅ | `create_offer` | (from the catalogue) object with 9 fields |
+| ✅ | `create_order_confirmation` | object with 10 fields |
 | ✅ | `create_partial_invoice` | object with 12 fields |
 | ✅ | `create_project` | object with 5 fields |
 | ✅ | `create_receipt` | object with 12 fields |

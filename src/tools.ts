@@ -23,7 +23,7 @@ const INSTRUCTIONS = (role: Role) => `HERO ist die Handwerkersoftware des Betrie
 - Vor dem Anlegen prüfen, ob es den Eintrag schon gibt (Kunde, Projekt, Angebot), damit nichts doppelt entsteht. Bei mehreren Treffern (zwei Kunden "Brandt") nachfragen, welcher gemeint ist.
 - Geld: Preise sind netto, wenn nicht ausdrücklich brutto oder "Endpreis" gesagt wird (dann prices_are_gross: true). Nennt jemand für einen Privatkunden nur einen Betrag, nachfragen. Offene Posten und Zahlungen sind brutto. Nie raten.
 - Angebote möglichst aus dem Stamm bauen: erst list_services / list_articles, dann Positionen als { nr, quantity }. Nur was es im Stamm nicht gibt, als freie Position. So stimmen Preise, Texte und die Kalkulation in HERO.
-- Den Stand in HERO mitführen: nach dem Angebot set_project_stage; sagt der Kunde zu oder ab, set_offer_status; ändert er etwas, copy_offer (nicht neu tippen). Offene Angebote zum Nachfassen zeigt list_offers.
+- Den Stand in HERO mitführen: nach dem Angebot set_project_stage; sagt der Kunde zu, create_order_confirmation (markiert das Angebot als angenommen), sagt er ab, set_offer_status; ändert er etwas, copy_offer (nicht neu tippen). Offene Angebote zum Nachfassen zeigt list_offers.
 - Dokumente (Angebot, Rechnung, Mahnung) werden erzeugt, aber nicht an den Kunden verschickt. Soll etwas verschickt werden: den PDF-Link geben (download_document), die Person verschickt selbst.
 - Vor einer Rechnung (create_invoice_from_offer, create_partial_invoice, create_document rechnung) Kunde, Projekt, Positionen (get_document) und Summe nennen und das Ja abwarten: Sie bekommt sofort eine Rechnungsnummer.
 - Lehnt ein Werkzeug etwas als schon vorhanden ab, das der Person sagen; confirm_duplicate nur nach ihrem ausdrücklichen Ja.
@@ -465,7 +465,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       "list_changes",
       {
         description:
-          "Protokoll: wer über Claude wann was in HERO angelegt, geändert oder gelöscht hat (Werkzeug und Nummern, kein Inhalt), neueste zuerst, 90 Tage zurück. In HERO selbst erscheinen all diese Änderungen unter dem Inhaber des HERO-Schlüssels; hier steht die Person. user filtert auf einen Namen.",
+          "Protokoll: wer über Claude wann was in HERO angelegt, geändert oder gelöscht hat (Werkzeug und Nummern, kein Inhalt), neueste zuerst, 90 Tage zurück (ein neuer Eintrag erscheint nach bis zu einer Minute). In HERO selbst erscheinen all diese Änderungen unter dem Inhaber des HERO-Schlüssels; hier steht die Person. user filtert auf einen Namen.",
         inputSchema: {
           user: z.string().max(100).optional().describe("Nur Änderungen dieser Person (Teil des Namens genügt)"),
           limit: z.coerce.number().int().min(1).max(500).default(50).describe("Wie viele Einträge (Default 50)"),

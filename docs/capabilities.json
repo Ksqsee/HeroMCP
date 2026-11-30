@@ -181,6 +181,7 @@
  "tool:copy_offer": "works",
  "tool:set_offer_status": "works",
  "tool:list_offers": "works",
+ "tool:create_order_confirmation": "works",
  "tool:create_partial_invoice": "works",
  "tool:create_invoice_from_offer": "works",
  "tool:create_reminder": "works",

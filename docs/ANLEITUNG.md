@@ -22,6 +22,7 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
 | „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext und Fotos in einem Schritt |
 | „Schreib ein Angebot für Projekt Fenster Seeblick: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot mit PDF; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
 | „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
+| „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung aus dem Angebot, Angebot als angenommen markiert |
 | „Angebot ist raus.“ / „Kunde hat zugesagt.“ / „Kunde hat abgesagt, zu teuer.“ | Status am Angebot, Stufe am Projekt |
 | „Welche Angebote sind seit zwei Wochen offen?“ | Liste zum Nachfassen, älteste zuerst |
 | „Stell 30 % Abschlag in Rechnung.“ … später: „Jetzt die Schlussrechnung.“ | Abschlagsrechnung; die Schlussrechnung zieht sie ab |

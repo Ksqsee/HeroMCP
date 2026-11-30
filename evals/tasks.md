@@ -87,8 +87,18 @@ a Stornorechnung showed positive amounts (now negative, cancelled invoices show 
 archiving a project now says that its appointments and tasks remain. Sending e-mail from HERO
 failed with "Benutzername oder Passwort falsch": the test account has no mail account set up.
 
-**Still open** (not built; reachable through `hero_write` after `describe_schema`): dedicated
-tools to change a contact's address (the project's address stays as it was), to move or cancel
-an appointment or task, to find a free slot (appointments and jobs together), and to mark an
-offer as accepted or superseded. "My appointments" needs the person's name: a login is not
-linked to a HERO employee.
+**2026-11-30, final run on 3.4.0** (office day with deliberate repeats, write role; and a black-box
+red team as write and read): no duplicate was created, no amount, time or record ended up wrong;
+all refusals were clear enough to tell the boss. Changed after it: the overlap refusal lists every
+clashing time entry; absences and wages are blocked by name pattern (absence_balance had slipped
+through); implausible amounts are refused (HERO cut 99999999999999 to its column size silently);
+read-only download links last an hour at most.
+
+**3.5.0** added, from a real session on the phone: offers from the catalogue by number,
+`get_document`, `list_offers`, `set_offer_status`, `set_project_stage`, `copy_offer`,
+`create_service`, `create_lead`, `create_reminder`, `create_partial_invoice`,
+`create_order_confirmation`. Each is covered by the capability check against HERO.
+
+**Still open** (not built): finding a free slot (appointments and jobs together), ordering material
+(Bestellschein to a supplier), recurring maintenance, and "my appointments" (a login is not linked
+to a HERO employee).

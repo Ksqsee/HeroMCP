@@ -2316,6 +2316,49 @@ var writeTools = [
     }
   },
   {
+    name: "create_order_confirmation",
+    title: "Auftragsbest\xE4tigung aus Angebot",
+    description: "Auftragsbest\xE4tigung mit den Positionen und dem Rabatt eines Angebots, mit Bezug auf das Angebot; das Angebot wird dabei als angenommen markiert. Der \xFCbliche Schritt, wenn der Kunde zusagt. Verschickt nichts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        offer_document_id: int("Dokument-ID des Angebots."),
+        confirm_duplicate: DUP
+      },
+      required: ["offer_document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const offerId = req(args, "offer_document_id");
+      const offer = (await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type value status_code project_match_id published_customer_document_draft { data } } }`,
+        { i: [offerId] }
+      )).customer_documents?.[0];
+      if (!offer) throw new HeroError(`Angebot ${offerId} nicht gefunden.`);
+      if (offer.type !== "offer") throw new HeroError(`${offer.nr} ist kein Angebot (${offer.type}).`);
+      const data = draftData(offer);
+      const positions = docPositions(data);
+      if (!positions.length) throw new HeroError(`${offer.nr} hat keine ver\xF6ffentlichten Positionen.`);
+      const pm = offer.project_match_id;
+      const typeId = resolveDocumentType(ctx.cfg, "auftragsbestaetigung");
+      const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
+      if (twin) duplicate(args, `die Auftragsbest\xE4tigung ${twin.nr} vom ${twin.date} zu ${offer.nr}`);
+      const actions = [
+        { set_recipient: await recipientFor(ctx, pm) },
+        { add_positions_from_document: { documentId: offerId, selectedPositions: positions.map((x) => x.uid), flowType: "copy", fixedItemNumbers: true } },
+        { set_reference_documents: { referenceDocumentIds: [offerId], referenceDocuments: offer.nr } },
+        ...carriedDiscount(data, offer)
+      ];
+      const res = sameAmount(await createDocument(ctx, typeId, pm, actions, true), offer, "Angebot");
+      const status = await ctx.hero.gql(
+        `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
+        { d: offerId, t: "WON" }
+      ).then((d) => d.transition_customer_document_status?.status_name ?? "Angenommen", () => "konnte nicht als angenommen markiert werden");
+      return { ...res, zu_angebot: offer.nr, angebot_status: status };
+    }
+  },
+  {
     name: "create_partial_invoice",
     title: "Abschlagsrechnung",
     description: "Abschlagsrechnung zu einem Angebot: ein Teilbetrag vorab, als Prozentsatz des Angebots (percent) oder fester Netto-Betrag (amount). Bezieht sich auf das Angebot. Die Schlussrechnung macht danach create_invoice_from_offer: sie enth\xE4lt alle Positionen und zieht die Abschlagsrechnungen ab. Eine Rechnung bekommt sofort eine Rechnungsnummer: vorher Kunde und Betrag nennen und best\xE4tigen lassen.",

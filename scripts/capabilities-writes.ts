@@ -388,6 +388,7 @@ export async function toolCases(readsOnly: boolean) {
         if (v2.data?.document_id) {
           await check("set_offer_status", { offer_document_id: v2.data.document_id, status: "versendet" }, (d) => d?.status === "Versendet");
           await check("list_offers", { status: "versendet" }, (d) => d?.angebote?.some((x: any) => x.document_id === v2.data.document_id));
+          await check("create_order_confirmation", { offer_document_id: v2.data.document_id }, (d) => d?.netto === 112.5 && d?.angebot_status === "Angenommen");
           const part = await check("create_partial_invoice", { offer_document_id: v2.data.document_id, percent: 40 }, (d) => d?.netto === 45);
           await sleep(2000);
           const fin = await check("create_invoice_from_offer", { offer_document_id: v2.data.document_id, project_match_id: pm }, (d) => d?.netto === 67.5 && d?.schlussrechnung === true, "(final invoice, partial deducted)");
@@ -437,4 +438,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "create_service", "copy_offer", "set_offer_status", "set_project_stage", "create_partial_invoice", "create_reminder", "create_lead", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "create_service", "copy_offer", "set_offer_status", "set_project_stage", "create_partial_invoice", "create_order_confirmation", "create_reminder", "create_lead", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
