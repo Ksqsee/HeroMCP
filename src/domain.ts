@@ -367,7 +367,9 @@ var isPartial = (doc) => docPositions(draftData(doc)).some((x) => x.nr === PARTI
 function openPartials(docs) {
   const invoices = docs.filter((x) => x.type === "invoice");
   const deducted = invoices.flatMap((x) => docPositions(draftData(x)).filter((q) => q.nr === DEDUCT_NR).map((q) => q.name ?? ""));
-  return invoices.filter((x) => isPartial(x) && !deducted.some((name) => name.includes(x.nr)));
+  // The whole number, as the deduction line writes it ("... Abschlagsrechnung RE-11 vom ..."): "11" must not
+  // match "RE-112" or the date "20.11.2026".
+  return invoices.filter((x) => isPartial(x) && !deducted.some((name) => name.includes(`Abschlagsrechnung ${x.nr} vom `)));
 }
 /** Refuses work on an offer that was rejected, replaced or deleted. */
 function liveOffer(offer) {
@@ -3673,7 +3675,8 @@ var writeTools = [
       const there = (await ctx.hero.gql(
         `query ($s: Date, $e: Date, $u: [Int], $all: Boolean) { tracking_times(start: $s, end: $e, partner_ids: $u, show_all_partners: $all, first: 200) {
            id start end status_code project_match { project_nr name is_deleted } } }`,
-        { s: day, e: day, u: t.partner_id ? [t.partner_id] : null, all: false }
+        // from the day before: an entry that runs past midnight still overlaps
+        { s: new Date(new Date(`${day}T12:00:00Z`).getTime() - 864e5).toISOString().slice(0, 10), e: local(t.end).slice(0, 10), u: t.partner_id ? [t.partner_id] : null, all: false }
       )).tracking_times ?? [];
       const clashes = there.filter((x) => x.status_code !== 500 && new Date(x.start) < new Date(t.end) && new Date(x.end) > new Date(t.start));
       if (clashes.length && args.confirm_duplicate !== true)
