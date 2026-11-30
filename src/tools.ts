@@ -164,6 +164,8 @@ const isEmpty = (v: unknown) =>
 export function compact(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(compact).filter((x) => !isEmpty(x));
   if (typeof v === "string") return TAG.test(v) ? plain(v) : v;
+  // 269.12666666666667 is HERO's arithmetic, not information
+  if (typeof v === "number" && !Number.isInteger(v)) return Math.round(v * 10000) / 10000;
   if (!v || typeof v !== "object") return v;
   const out: Record<string, unknown> = {};
   for (const [k, val] of Object.entries({ id: undefined, ...v })) {
