@@ -10,9 +10,10 @@
     "HERO_URL": "https://login.hero-software.de/api/external/v7/graphql",
     // Where this Worker is reachable (workers.dev or your own domain), without /mcp.
     "PUBLIC_URL": "https://hero-mcp.ksqsebastian.workers.dev",
-    // Hosts from which files (photos of a request) may be fetched without the admin role, comma separated.
-    // Only hosts an outsider cannot read the access logs of. Admins may fetch from anywhere.
-    "UPLOAD_HOSTS": "onepage.io"
+    // Exact hosts (no wildcards) from which files, e.g. the photos of a web-form request, may be fetched
+    // without the admin role, comma separated: "media.example.com,files.example.com". Only hosts on which
+    // an outsider can neither open a site nor read access logs. Empty: admins only.
+    "UPLOAD_HOSTS": ""
   },
   // The HERO API key is a secret: npx wrangler secret put HERO_API_KEY
   // The deployed Worker's namespace (ids are not secrets). For another Cloudflare account:

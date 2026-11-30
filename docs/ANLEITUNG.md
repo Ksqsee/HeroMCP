@@ -38,6 +38,8 @@ versteht Claude „ich“ und „meine Termine“.
 | „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext im Logbuch, Fotos, in einem Schritt |
 | „Wie ist der Stand beim Projekt Wintergarten?“ | Stufe, Dokumente, offene Rechnungen, Aufgaben, Termine, Stunden, Logbuch |
 | „Setz das Projekt auf ‚In Umsetzung‘.“ | Stufe in eurer Pipeline |
+| „Leg das Projekt Fassadengerüst an, Baustelle Elbchaussee 100, 22763 Hamburg.“ | Projekt mit eigener Baustellen-Adresse; Aufträge dazu fahren dorthin |
+| „Die Baustelle ist die Elbchaussee 100, nicht die Büroadresse.“ | Baustellen-Adresse nur dieses Projekts geändert |
 | „Benenn das Projekt um / Zuständig ist Max / Notiz: Schlüssel beim Nachbarn.“ | Projekt geändert |
 | „Notier im Projekt: Kunde wünscht Dreifachverglasung.“ | Logbucheintrag mit deinem Namen |
 | „Das Projekt kann weg.“ (Admin) | archiviert, lässt sich zurückholen; nicht bei offenen Rechnungen |
@@ -51,7 +53,7 @@ versteht Claude „ich“ und „meine Termine“.
 | „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
 | „Angebot ist raus.“ / „Kunde hat abgesagt.“ | Status am Angebot |
 | „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung, Angebot angenommen |
-| „Lieferschein aus dem Angebot.“ | Lieferschein mit denselben Positionen |
+| „Lieferschein aus dem Angebot, nur die Fenster.“ | Lieferschein mit allen oder ausgewählten Positionen |
 | „Stell 30 % Abschlag in Rechnung.“ … „Jetzt die Schlussrechnung.“ | Abschlagsrechnung; die Schlussrechnung zieht sie ab |
 | „Mach die Rechnung aus dem Angebot.“ | Rechnung mit Positionen und Rabatt des Angebots |
 | „Rechnung §13b an den Generalunternehmer.“ | Rechnung ohne Mehrwertsteuer, mit eurem §13b-Dokumenttyp |
@@ -105,7 +107,7 @@ Warum jemand abwesend ist (Urlaub, krank), sieht nur ein Admin.
 |---|---|
 | „Wer schuldet uns noch Geld?“ | offene Posten, älteste zuerst, mit Mahnstand |
 | „Die Kita hat alles überwiesen.“ / „1.000 € sind eingegangen.“ | Zahlung; Überzahlung und Doppelbuchung werden abgelehnt |
-| „Sie haben 2 % Skonto abgezogen.“ | Zahlung mit Skonto, Rechnung gilt als bezahlt |
+| „Sie haben 2 % Skonto abgezogen.“ | Zahlung mit Skonto (höchstens 10 % je Rechnung), Rechnung gilt als bezahlt |
 | „Mahne die Rechnung RE-123 an.“ | Mahnung mit eurer Vorlage, Frist, PDF |
 | „Was ist diese Woche reingekommen?“ | Zahlungseingänge mit Summe |
 | „Umsatz dieses Jahr je Monat?“ / „Mit wem machen wir den meisten Umsatz?“ | Auswertung der Rechnungen |

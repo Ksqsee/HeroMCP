@@ -75,7 +75,7 @@ async function reminders(ctx) {
   const docs = await allPages(async (n, o) => (await ctx.hero.gql(
     `query ($t: [Int], $n: Int, $o: Int) { customer_documents(document_type_ids: $t, last: $n, offset: $o, orderBy: "date") { nr date status_code published_customer_document_draft { data } } }`,
     { t: types, n, o }
-  )).customer_documents ?? []).catch(() => []);
+  )).customer_documents ?? []);
   for (const m of docs) {
     if (m.status_code === DELETED_STATUS) continue;
     const ref = draftData(m)?.reference_document?.document_id;
@@ -128,7 +128,10 @@ function myself(c) {
   return list.find((e) => norm(e.name) === n) ?? null;
 }
 /** Whose calendar or time sheet a new entry goes to when nobody is named: the signed-in employee, else the owner of the HERO key. */
-var defaultPartner = (ctx) => myself(ctx)?.partner_id ?? ctx.cfg.partnerId ?? null;
+var defaultPartner = (ctx) => {
+  if (ctx.me && !myself(ctx)) throw new HeroError(`Diese Anmeldung ist dem Mitarbeiter '${ctx.me}' zugeordnet, den es in HERO nicht gibt. Den Mitarbeiter ausdr\xFCcklich nennen (Namen zeigt status) und der Verwaltung Bescheid geben.`);
+  return myself(ctx)?.partner_id ?? ctx.cfg.partnerId ?? null;
+};
 var EMPLOYEE_HINT = "Name des Mitarbeiters (die Namen zeigt status), oder 'ich' f\xFCr die angemeldete Person. Leer = die angemeldete Person, sonst der Inhaber des HERO-Schl\xFCssels.";
 
 // HERO returns at most what one page asks for. Read on until a page comes back short, so that
@@ -349,7 +352,22 @@ function docPositions(data) {
   return out;
 }
 var PARTIAL_NR = "ABSCHLAG";
+var DEDUCT_NR = "ABSCHLAG-ABZUG";
 var isPartial = (doc) => docPositions(draftData(doc)).some((x) => x.nr === PARTIAL_NR);
+/**
+ * The project's Abschlagsrechnungen that no Schlussrechnung has deducted yet, whatever offer version they
+ * were written for: after copy_offer the final invoice of the new version must still take them off.
+ */
+function openPartials(docs) {
+  const invoices = docs.filter((x) => x.type === "invoice");
+  const deducted = invoices.flatMap((x) => docPositions(draftData(x)).filter((q) => q.nr === DEDUCT_NR).map((q) => q.name ?? ""));
+  return invoices.filter((x) => isPartial(x) && !deducted.some((name) => name.includes(x.nr)));
+}
+/** Refuses work on an offer that was rejected, replaced or deleted. */
+function liveOffer(offer) {
+  if (offer.status_code === DELETED_STATUS) throw new HeroError(`${offer.nr} ist gel\xF6scht.`);
+  if (offer.status_code === 400) throw new HeroError(`${offer.nr} ist abgelehnt (oder durch eine neue Version ersetzt). Nichts wurde angelegt. Das aktuelle Angebot zeigt list_documents; gilt doch dieses, erst set_offer_status auf 'angenommen' setzen.`);
+}
 var OFFER_STATUS = { erstellt: "PUBLISHED", versendet: "SENT", angenommen: "WON", abgelehnt: "REJECTED" };
 var OFFER_CODES = { offen: [100, 200], erstellt: [100], versendet: [200], angenommen: [300], abgelehnt: [400] };
 /** May this session fetch that address? Admins any; others only hosts the operator listed (UPLOAD_HOSTS). */
@@ -358,9 +376,35 @@ function urlAllowed(ctx, url) {
   if (ctx.role === "admin") return;
   let host = "";
   try { host = new URL(String(url)).hostname.toLowerCase(); } catch { throw new HeroError(`'${url}' ist keine g\xFCltige Adresse.`); }
-  const ok = (ctx.uploadHosts ?? []).some((h) => host === h || host.endsWith(`.${h}`));
+  // Exactly the listed hosts: on a platform where anyone can open a site, "any subdomain" would be anyone.
+  const ok = (ctx.uploadHosts ?? []).includes(host);
   if (!ok) throw new HeroError(`Dateien von '${host}' zu laden geht nur mit Admin-Zugang${(ctx.uploadHosts ?? []).length ? ` (ohne Admin erlaubt: ${ctx.uploadHosts.join(", ")})` : ""}. Den Inhalt als content_base64 \xFCbergeben, oder die Datei direkt in HERO hochladen.`);
 }
+/**
+ * A project's own address (the site), which may differ from the customer's: each one is its own address
+ * record at the contact, so that changing one project never changes another. Returns the address_id.
+ */
+async function siteAddress(ctx, customerId, a) {
+  const street = String(a.street ?? "").trim();
+  const zipcode = String(a.zip_code ?? a.zipcode ?? "").trim();
+  const city = String(a.city ?? "").trim();
+  if (!street || !zipcode || !city) throw new HeroError("F\xFCr die Baustellen-Adresse street, zip_code und city zusammen angeben.");
+  const list = async () => (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { customer_addresses { id is_deleted address_id address { street zipcode city } } } }`, { i: [customerId] })).contacts?.[0]?.customer_addresses ?? [];
+  const same = (x) => !x.is_deleted && norm(x.address?.street ?? "") === norm(street) && String(x.address?.zipcode ?? "") === zipcode && norm(x.address?.city ?? "") === norm(city);
+  const before = await list();
+  const used = new Set((await ctx.hero.gql(`query ($c: Int) { project_matches(customer_id: $c, first: 200) { address_id } }`, { c: customerId })).project_matches?.map((x) => x.address_id) ?? []);
+  // An entry no project uses yet can be taken; one in use is left to the project that has it.
+  const free = before.find((x) => same(x) && !used.has(x.address_id));
+  if (free) return free.address_id;
+  const made = await ctx.hero.gql(
+    `mutation ($a: CustomerAddressInput) { create_customer_address(customer_address: $a, findExisting: false) { id } }`,
+    { a: { customer_id: customerId, title: "Baustelle", address: { street, zipcode, city } } }
+  );
+  const now = (await list()).find((x) => x.id === made.create_customer_address?.id);
+  if (!now?.address_id) throw new HeroError("HERO hat die Baustellen-Adresse nicht angelegt.");
+  return now.address_id;
+}
+var addressLine = (a) => (a ? `${a.street ?? ""}, ${a.zipcode ?? ""} ${a.city ?? ""}`.trim() : null);
 var projectLabel = (pm) => (pm ? `${pm.project_nr ?? ""} ${pm.name ?? ""}`.trim() : null);
 var eventOut = (t) => ({
   id: t.id,
@@ -414,7 +458,8 @@ async function occupancy(ctx, from, to, who) {
     items.push({ art: "Abwesenheit", von: `${a.start} 00:00`, bis: `${a.end} 23:59`, ganztags: true, titel: ctx.role === "admin" ? `abwesend (${a.type})` : "abwesend", ...(a.status === "submitted" ? { status: "beantragt, noch nicht genehmigt" } : {}), mitarbeiter: [a.partner?.full_name], partner_ids: [a.partner?.id] });
   }
   const holidays = new Map((d.holidays ?? []).map((h) => [h.date, h.name]));
-  return { items: items.sort((a, b) => a.von.localeCompare(b.von)), holidays };
+  const cut = (d.calendar_events ?? []).length >= 200 || (d.field_service_jobs ?? []).length >= 200 || (d.absences ?? []).length >= 200;
+  return { items: items.sort((a, b) => a.von.localeCompare(b.von)), holidays, cut };
 }
 async function openTasks(ctx, vars) {
   const d = await ctx.hero.gql(
@@ -613,7 +658,7 @@ var readTools = [
            customer { id full_name company_name email phone_mobile phone_home }
            address { street zipcode city }
            project_match_assignments { user_id }
-           customer_documents(first: 30) { id nr type value vat date status_code status_name }
+           customer_documents(last: 100, orderBy: "date") { id nr type value vat date status_code status_name }
            file_uploads(first: 30) { uuid filename type created } }
            project_histories(project_match_id: $i, last: 10, show_system_histories: false) { created author_name custom_title custom_text } }`,
         { i: id }
@@ -628,8 +673,8 @@ var readTools = [
       const [aufgaben, termine, zeiten, offen] = await Promise.all([
         openTasks(ctx, { p: id, d: false, u: null, n: 50 }).catch(() => null),
         ctx.hero.gql(`query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 20, orderBy: "start") { ${EVENT_FIELDS} } }`, { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: id }).then((x) => (x.calendar_events ?? []).map(eventOut), () => null),
-        ctx.hero.gql(`query ($p: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: 200) { duration_in_seconds status_code } }`, { p: id }).then((x) => Math.round((x.tracking_times ?? []).filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100, () => null),
-        docs.some((x) => x.type === "invoice" && !x.storniert_durch) ? readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null) : []
+        allPages(async (n, o) => (await ctx.hero.gql(`query ($p: Int, $n: Int, $o: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: $n, offset: $o) { duration_in_seconds status_code } }`, { p: id, n, o })).tracking_times ?? []).then((all) => Math.round(all.filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100, () => null),
+        readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null)
       ]);
       return {
         project_match_id: p.id,
@@ -690,7 +735,7 @@ var readTools = [
         `query ($i: [Int]) {
            contacts(ids: $i, first: 1) {
              id nr full_name title first_name last_name company_name email
-             phone_mobile phone_home category type partner_notes address_id
+             phone_mobile phone_home category type partner_notes address_id is_deleted
              address { id street zipcode city }
              customer_addresses { id title address_id address { street zipcode city } }
              project_matches { id project_nr name volume created is_deleted
@@ -700,6 +745,8 @@ var readTools = [
       );
       const c = d.contacts?.[0];
       if (!c) throw new HeroError(`Kontakt ${args.customer_id} nicht gefunden.`);
+      if (c.is_deleted) c.geloescht = "Dieser Kontakt ist GEL\xD6SCHT; die Daten stehen nur noch zur Nachvollziehbarkeit hier.";
+      delete c.is_deleted;
       // HERO keeps a pseudo project per contact ("KONT-..."); it is not a project, but it holds the contact's own files.
       const own = (c.project_matches ?? []).find((x) => String(x.project_nr).startsWith("KONT-"));
       c.dateien = own?.file_uploads ?? [];
@@ -952,7 +999,7 @@ var readTools = [
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HeroError("start und end als 'YYYY-MM-DD', end nicht vor start.");
       if (addDays(from, 31) < to) throw new HeroError("H\xF6chstens 31 Tage auf einmal.");
       const who = args.employee ? employee(ctx, args.employee) : null;
-      const { items, holidays } = await occupancy(ctx, from, to, who ? [who.partner_id] : null);
+      const { items, holidays, cut } = await occupancy(ctx, from, to, who ? [who.partner_id] : null);
       const tasks = await openTasks(ctx, { p: null, d: false, u: who?.user_id ? [who.user_id] : null, n: 200 }).catch(() => []);
       const tage = [];
       for (let day = from; day <= to; day = addDays(day, 1)) {
@@ -961,13 +1008,13 @@ var readTools = [
         if (!here.length && !due.length && !holidays.has(day)) continue;
         tage.push({ tag: day, wochentag: dayName(day), ...(holidays.has(day) ? { feiertag: holidays.get(day) } : {}), eintraege: [...here, ...due] });
       }
-      const overdue = tasks.filter((t) => t.faellig && String(t.faellig).slice(0, 10) < from);
+      const overdue = tasks.filter((t) => t.faellig && String(t.faellig).slice(0, 10) < today() && String(t.faellig).slice(0, 10) < from);
       return {
         zeitraum: `${from} bis ${to}`,
         ...(who ? { mitarbeiter: who.name } : {}),
         tage,
         ...(overdue.length ? { aufgaben_ueberfaellig: overdue.map((t) => ({ id: t.id, titel: t.titel, faellig: t.faellig, projekt: t.projekt, zugewiesen_an: t.zugewiesen_an })) } : {}),
-        ...(tage.length ? {} : { hinweis: "In diesem Zeitraum ist nichts geplant." })
+        ...(cut ? { hinweis: "ACHTUNG: Der Zeitraum enth\xE4lt mehr Eintr\xE4ge, als auf einmal gelesen werden (200 je Art); sp\xE4tere Tage k\xF6nnen unvollst\xE4ndig sein. Den Zeitraum verk\xFCrzen oder auf einen Mitarbeiter eingrenzen." } : tage.length ? {} : { hinweis: "In diesem Zeitraum ist nichts geplant." })
       };
     }
   },
@@ -995,15 +1042,18 @@ var readTools = [
       if (!people.length) throw new HeroError("Mindestens einen Mitarbeiter angeben.");
       const need = Math.round(req(args, "duration_hours") * 60);
       if (!(need > 0) || need > 24 * 60) throw new HeroError("duration_hours muss zwischen 0 und 24 liegen.");
-      const from = String(args.start || today()).slice(0, 10);
+      const asked = String(args.start || today()).slice(0, 10);
+      const from = asked < today() ? today() : asked;
       const to = String(args.end || addDays(from, 13)).slice(0, 10);
-      if (to < from || addDays(from, 62) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
+      if (to < from) return { mitarbeiter: people.map((p) => p.name), freie_tage: [], hinweis: "Der Zeitraum liegt in der Vergangenheit." };
+      if (addDays(from, 62) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
       const minutes = (hm, fallback) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm ?? fallback)); if (!m) throw new HeroError("day_start/day_end als 'HH:MM'."); return Number(m[1]) * 60 + Number(m[2]); };
       const open = minutes(args.day_start, "07:00");
       const close = minutes(args.day_end, "16:00");
       if (close - open < need) throw new HeroError("Die Dauer passt nicht in die Arbeitszeit eines Tages.");
       const ids = people.map((p) => p.partner_id);
-      const { items, holidays } = await occupancy(ctx, from, to, ids);
+      const { items, holidays, cut } = await occupancy(ctx, from, to, ids);
+      if (cut) throw new HeroError("In diesem Zeitraum gibt es mehr Eintr\xE4ge, als auf einmal gelesen werden; freie Zeiten w\xE4ren so nicht verl\xE4sslich. Den Zeitraum verk\xFCrzen.");
       const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
       const now = local(new Date().toISOString());
       const frei = [];
@@ -1013,7 +1063,7 @@ var readTools = [
         if (wd === 0 || (wd === 6 && args.include_saturday !== true) || holidays.has(day)) continue;
         // busy minutes of this day, of anyone who is needed
         const busy = items
-          .filter((x) => x.partner_ids.some((i) => ids.includes(i)) && x.von.slice(0, 10) <= day && x.bis.slice(0, 10) >= day)
+          .filter((x) => !(x.art === "Auftrag" && /erledigt/i.test(x.status ?? "")) && x.partner_ids.some((i) => ids.includes(i)) && x.von.slice(0, 10) <= day && x.bis.slice(0, 10) >= day)
           .map((x) => [x.ganztags || x.von.slice(0, 10) < day ? 0 : minutes(x.von.slice(11), "00:00"), x.ganztags || x.bis.slice(0, 10) > day ? 24 * 60 : minutes(x.bis.slice(11), "23:59"), x])
           .sort((a, b) => a[0] - b[0]);
         let cursor = Math.max(open, day === now.slice(0, 10) ? Math.ceil((minutes(now.slice(11), "00:00") + 1) / 15) * 15 : open);
@@ -1129,13 +1179,24 @@ var readTools = [
       const paid = Math.round(settled(b?.payments) * 100) / 100;
       const storno = doc.type === "invoice" ? (await cancelledInvoices(ctx)).get(doc.id) : void 0;
       const positions = docPositions(data);
+      // The texts around the positions: introduction, closing text with payment terms, added notes.
+      const texts = [];
+      (function walk(o) {
+        if (Array.isArray(o)) return o.forEach(walk);
+        if (!o || typeof o !== "object") return;
+        if (o.type === "text" && o.text) texts.push(String(o.text).replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\n{2,}/g, "\n").trim().slice(0, 700));
+        else Object.values(o).forEach(walk);
+      })(data?.items);
       const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
       return {
         ...docOut(doc),
         ...(storno ? { status: "Storniert", storniert_durch: storno } : {}),
         ...(data?.reference_document?.document_nr ? { bezug_auf: data.reference_document.document_nr, bezug_document_id: data.reference_document.document_id } : {}),
+        ...(data?.receiver ? { empfaenger: [data.receiver.company_name, [data.receiver.title, data.receiver.first_name, data.receiver.last_name].filter(Boolean).join(" "), data.receiver.street, [data.receiver.zipcode, data.receiver.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") } : {}),
+        ...(data?.project_address_text ? { baustelle: String(data.project_address_text).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() } : {}),
         positionen: positions.map(({ uid, ...x }) => x),
-        ...(rabatt > 0.004 ? { rabatt_netto: rabatt } : {}),
+        ...(texts.length ? { texte: texts } : {}),
+        ...(rabatt > 0.004 ? { rabatt_netto: rabatt, rabatt_prozent: Math.round((rabatt / data.totals.net) * 10000) / 100 } : {}),
         ...(doc.type === "invoice" && b ? { bezahlt: paid, restbetrag: Math.round((gross(doc) - paid) * 100) / 100, faellig_am: b.due_date } : {}),
         ...(data ? {} : { hinweis: "Entwurf oder hochgeladenes Dokument: Positionen sind nicht lesbar." })
       };
@@ -1233,7 +1294,7 @@ var readTools = [
     async handler(args, ctx) {
       const d = { customer_documents: await invoiceDocs(ctx) };
       const storniert = await cancelledInvoices(ctx);
-      const gemahnt = await reminders(ctx);
+      const gemahnt = await reminders(ctx).catch(() => null);
       const now = Date.now();
       // HERO's own is_open wins, as in dashboard: an invoice set to "Bezahlt" without a recorded payment is not open.
       // HERO keeps a cancelled invoice "open"; the Stornorechnung referring to it is what settles it.
@@ -1256,7 +1317,7 @@ var readTools = [
           restbetrag: rest,
           faellig_am: b?.due_date ?? null,
           ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {}),
-          ...(gemahnt.has(r.id) ? { mahnungen: gemahnt.get(r.id).length, letzte_mahnung: gemahnt.get(r.id)[0] } : {})
+          ...(gemahnt?.has(r.id) ? { mahnungen: gemahnt.get(r.id).length, letzte_mahnung: gemahnt.get(r.id)[0] } : {})
         };
       }).filter((r) => r.restbetrag > 5e-3).filter((r) => !args.overdue_only || r.tage_ueberfaellig > 0)
         .filter((r) => !args.customer_id || r.customer_id === Number(args.customer_id))
@@ -1399,7 +1460,8 @@ var readTools = [
       type: "object",
       properties: {
         status: { type: "string", enum: ["alle", "zu_pruefen", "zu_zahlen", "ueberfaellig", "bezahlt"], description: "Default 'alle'." },
-        search: str("Freitext: Belegnummer, Lieferant, Projekt."),
+        search: str("Freitext: Belegnummer oder Lieferant."),
+        project_match_id: int("Nur Belege, die diesem Projekt zugeordnet sind (Materialkosten des Projekts)."),
         limit: int("Maximale Trefferzahl (1–200, Default 50).")
       },
       additionalProperties: false
@@ -1418,10 +1480,15 @@ var readTools = [
         `query ($n: Int, $f: Receipt_ReceiptFiltersInput) {
            Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
              edges { node { id number internalNumber listStatus receiptDate dueDate paidDate
-               netValue value paidSum openAmount customerCompanyName receiptPositions { description bookAccount { name } } } } } }`,
-        { n: clamp(args.limit, 50), f: Object.keys(f).length ? f : null }
+               netValue value paidSum openAmount customerCompanyName receiptPositions { description projectMatchId bookAccount { name } } } } } }`,
+        { n: args.project_match_id ? MAX_LIMIT : clamp(args.limit, 50), f: Object.keys(f).length ? f : null }
       );
       const c = d.Receipt_Receipts;
+      // HERO has no filter by project id: read the newest and keep those with a position on the project.
+      if (args.project_match_id && c) {
+        c.edges = (c.edges ?? []).filter(({ node }) => (node.receiptPositions ?? []).some((x) => x.projectMatchId === Number(args.project_match_id)));
+        c.totalCount = c.edges.length;
+      }
       const names = { TO_REVIEW: "Entwurf (zu pr\xFCfen)", AWAITING_APPROVAL: "wartet auf Freigabe", OPEN: "freigegeben, offen", OVERDUE: "\xFCberf\xE4llig", PARTLY_PAID: "teilweise bezahlt", PAID: "bezahlt", SKONTO: "offen, Skonto noch m\xF6glich", IN_TRANSIT: "Zahlung unterwegs", CAPTURING: "wird erfasst", CAPTURE_FAILED: "Erfassung fehlgeschlagen", FAILED: "fehlgeschlagen" };
       const belege = (c?.edges ?? []).map(({ node: r }) => ({
         receipt_id: Number(r.id),
@@ -1437,6 +1504,7 @@ var readTools = [
         status: names[r.listStatus] ?? r.listStatus,
         ...(r.paidDate ? { bezahlt_am: r.paidDate } : {}),
         ...((r.receiptPositions ?? [])[0]?.description ? { wofuer: r.receiptPositions[0].description } : {}),
+        ...((r.receiptPositions ?? []).some((x) => x.projectMatchId) ? { project_match_ids: [...new Set(r.receiptPositions.map((x) => x.projectMatchId).filter(Boolean))] } : {}),
         ...((r.receiptPositions ?? [])[0]?.bookAccount?.name ? { buchungskonto: r.receiptPositions[0].bookAccount.name } : {})
       }));
       return {
@@ -1575,16 +1643,18 @@ var POSITION_SCHEMA = {
 };
 /** A service or article of the company's catalogue by its number. */
 async function catalogItem(ctx, nr) {
-  const want = norm(String(nr));
+  // Numbers are compared as written (only case and outer blanks ignored): "1.10" is not "11.0".
+  const exactNr = (x) => String(x ?? "").trim().toLowerCase();
+  const want = exactNr(nr);
   const d = await ctx.hero.gql(
     `query ($s: String) {
-       supply_services(search: $s, last: 50) { id nr name unit_type net_price_per_unit vat_percent }
-       supply_product_versions(search: $s, first: 50) { product_id nr list_price vat_percent is_deleted base_data { name unit_type } } }`,
+       supply_services(search: $s, last: 200) { id nr name unit_type net_price_per_unit vat_percent }
+       supply_product_versions(search: $s, first: 200) { product_id nr list_price vat_percent is_deleted base_data { name unit_type } } }`,
     { s: String(nr) }
   );
   // HERO does not keep numbers unique: of several services with one number the newest counts.
-  const services = (d.supply_services ?? []).filter((x) => norm(x.nr ?? "") === want);
-  const articles = (d.supply_product_versions ?? []).filter((x) => !x.is_deleted && norm(x.nr ?? "") === want);
+  const services = (d.supply_services ?? []).filter((x) => exactNr(x.nr) === want);
+  const articles = (d.supply_product_versions ?? []).filter((x) => !x.is_deleted && exactNr(x.nr) === want);
   if (services.length && articles.length) throw new HeroError(`Die Nummer '${nr}' gibt es als Leistung ('${services[0].name}') und als Artikel ('${articles[0].base_data?.name}'). Als freie Position mit name, unit, quantity, unit_price angeben.`);
   if (services.length) {
     const x = services[0];
@@ -1624,7 +1694,7 @@ async function positionActions(ctx, positions, pricesAreGross) {
     const item = await catalogItem(ctx, p.nr);
     actions.push(item.action(p.quantity));
     net += Math.round(p.quantity * item.price * 100);
-    stamm.push({ nr: p.nr, art: item.art, name: item.name, einheit: item.unit, menge: p.quantity, einzelpreis_netto: item.price, ...(item.price ? {} : { hinweis: "Preis im Stamm ist 0" }), ...(item.mehrfach ? { hinweis: "Diese Nummer gibt es mehrfach im Stamm; genommen wurde die neueste." } : {}) });
+    stamm.push({ nr: p.nr, art: item.art, name: item.name, einheit: item.unit, menge: p.quantity, einzelpreis_netto: item.price, mwst_prozent: item.vat, ...(item.price ? {} : { hinweis: "Preis im Stamm ist 0" }), ...(item.mehrfach ? { hinweis: "Diese Nummer gibt es mehrfach im Stamm; genommen wurde die neueste." } : {}) });
   }
   actions.net = net / 100;
   actions.expectedGross = built.expectedGross ?? null;
@@ -1632,7 +1702,12 @@ async function positionActions(ctx, positions, pricesAreGross) {
   actions.stamm = stamm;
   return actions;
 }
-var withStamm = (pos, doc) => (pos.stamm?.length ? { ...doc, aus_dem_stamm: pos.stamm } : doc);
+// The catalogue prices were read before the document was built; say so if HERO put other amounts in.
+var withStamm = (pos, doc, discounted) => {
+  if (!pos.stamm?.length) return doc;
+  const off = !discounted && doc.netto != null && Math.abs(doc.netto - pos.net) > 0.011;
+  return { ...doc, aus_dem_stamm: pos.stamm, ...(off ? { hinweis: `ACHTUNG: Nach den Stammpreisen w\xE4ren es ${pos.net} \u20AC netto, das Dokument hat ${doc.netto} \u20AC (HERO rechnet eine Leistung evtl. aus ihrer Kalkulation). Mit get_document pr\xFCfen und der Person sagen. ` + doc.hinweis } : {}) };
+};
 function buildPositions(positions, pricesAreGross) {
   if (!Array.isArray(positions) || positions.length === 0) {
     throw new HeroError("positions darf nicht leer sein.");
@@ -1760,6 +1835,8 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     doc = d.customer_documents?.[0] ?? doc;
     if (!publish || doc?.file_upload?.uuid) break;
   }
+  // HERO moves the project's stage on its own for some documents (an invoice sets "Kundenrechnung"): say where it stands.
+  const stage = await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { name } } }`, { i: projectMatchId }).then((x) => x.project_match?.current_project_match_status?.name ?? null, () => null);
   return {
     document_id: id,
     nr: doc?.nr ?? null,
@@ -1768,6 +1845,7 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     brutto: doc ? gross(doc) : null,
     status: doc?.status_name ?? null,
     pdf_bereit: Boolean(doc?.file_upload?.uuid),
+    ...(stage ? { projektstufe: stage } : {}),
     hinweis: (doc ? "" : `Das Dokument ${id} ist ANGELEGT, lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal anlegen; mit list_documents nachsehen. `) + (publish ? "Das Dokument ist fertig (ver\xF6ffentlicht), aber NICHT an den Kunden verschickt. " : "Entwurf. ") + (doc?.file_upload?.uuid ? "PDF-Link \xFCber download_document." : "Das PDF wird noch erzeugt; in ein paar Sekunden download_document aufrufen.")
   };
 }
@@ -1858,6 +1936,7 @@ var writeTools = [
         faellig_am: r.dueDate,
         netto: r.netValue,
         brutto: r.value,
+        ...(args.project_match_id ? { project_match_id: args.project_match_id } : {}),
         status: "Entwurf (zu pr\xFCfen), noch nicht freigegeben",
         hinweis: args.book_account_id ? "Freigabe: hero_delete mit Receipt_ApproveReceipt { input: { receiptId } }." : "F\xFCr die Freigabe fehlt noch ein Buchungskonto je Position."
       };
@@ -1901,7 +1980,7 @@ var writeTools = [
         const tasks = await openTasks(ctx, { p: pm, d: false, u: null, n: 200 });
         const ev = (await ctx.hero.gql(
           `query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 200) { id title start } }`,
-          { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: pm }
+          { s: new Date().toISOString(), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: pm }
         )).calendar_events ?? [];
         if (remove) {
           for (const t of tasks) await ctx.hero.gql(`mutation ($t: TaskInput) { update_task(task: $t) { id } }`, { t: { id: t.id, is_deleted: true } });
@@ -1945,11 +2024,23 @@ var writeTools = [
         const name = c.company_name || c.full_name;
         if (open.length) throw new HeroError(`${name} hat offene Rechnungen (${open.join(", ")}). Nichts wurde gel\xF6scht. Erst die Rechnungen kl\xE4ren (Zahlung oder Storno).`);
         if (projects.length && args.with_projects !== true) throw new HeroError(`${name} hat ${projects.length} aktive(s) Projekt(e): ${projects.map((x) => `${x.project_nr} ${x.name ?? ""}`.trim()).join(", ")}. Nichts wurde gel\xF6scht. Der Person sagen; sollen die Projekte mit archiviert werden, mit with_projects: true wiederholen.`);
-        for (const pm of projects) await archiveProject(pm.id);
+        const left = { termine: [], aufgaben: [] };
+        for (const pm of projects) {
+          await archiveProject(pm.id);
+          const rest = await planning(pm.id, true);
+          left.termine.push(...rest.termine);
+          left.aufgaben.push(...rest.aufgaben);
+        }
+        const jobs = ((await ctx.hero.gql(`query ($c: Int) { field_service_jobs(contact_id: $c, status: [0, 100], first: 100) { display_nr title start } }`, { c: id }).catch(() => ({}))).field_service_jobs ?? []).map((x) => `${x.display_nr} '${x.title}'${x.start ? ` am ${local(x.start)}` : ""}`);
         await ctx.hero.gql(`mutation ($c: CustomerInput) { update_contact(contact: $c) { id } }`, { c: { id, is_deleted: true } });
         const still = (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { is_deleted } }`, { i: [id] })).contacts?.[0];
         if (still && still.is_deleted === false) throw new HeroError(`HERO hat ${name} nicht gel\xF6scht.`);
-        return { geloescht: name, ...(projects.length ? { projekte_archiviert: projects.map((x) => x.project_nr) } : {}) };
+        return {
+          geloescht: name,
+          ...(projects.length ? { projekte_archiviert: projects.map((x) => x.project_nr) } : {}),
+          ...(left.termine.length || left.aufgaben.length ? { mit_geloescht: left } : {}),
+          bleibt_in_hero: ["Rechnungen und Stornorechnungen (m\xFCssen aufbewahrt werden)", ...(jobs.length ? [`offene Auftr\xE4ge, die sich nicht l\xF6schen lassen: ${jobs.join("; ")}. Mit update_job als erledigt markieren und umbenennen, damit sie niemanden mehr einplanen.`] : [])]
+        };
       }
       if (kind === "document") {
         const doc = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type status_code } }`, { i: [id] })).customer_documents?.[0];
@@ -1983,6 +2074,9 @@ var writeTools = [
         return { geloescht: `Zeitbuchung ${id}` };
       }
       if (kind === "receipt") {
+        const r = (await ctx.hero.gql(`query ($i: Int!) { Receipt_Receipt(id: $i) { internalNumber listStatus } }`, { i: id })).Receipt_Receipt;
+        if (!r) throw new HeroError(`Beleg ${id} nicht gefunden.`);
+        if (!["TO_REVIEW", "AWAITING_APPROVAL", "CAPTURE_FAILED", "FAILED"].includes(r.listStatus)) throw new HeroError(`Beleg ${r.internalNumber} ist freigegeben (${r.listStatus}) und geh\xF6rt damit zur Buchhaltung. Nichts wurde gel\xF6scht; das bitte in HERO kl\xE4ren.`);
         const d = await ctx.hero.gql(`mutation ($i: Int!) { Receipt_DeleteReceipt(id: $i) { id number } }`, { i: id });
         return { geloescht: `Beleg ${d.Receipt_DeleteReceipt?.number ?? id}` };
       }
@@ -2085,6 +2179,7 @@ var writeTools = [
       ];
       const res = sameAmount(await createDocument(ctx, storno.id, inv.project_match_id, actions, true), inv, "Rechnung");
       const gezahlt = Math.round(settled(inv.customer_document_booking?.payments) * 100) / 100;
+      for (const k of ["netto", "mwst", "brutto"]) if (typeof res[k] === "number") res[k] = -Math.abs(res[k]);
       return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}; ${inv.nr} ist damit kein offener Posten mehr. ${gezahlt > 0 ? `ACHTUNG: Auf ${inv.nr} sind schon ${gezahlt} \u20AC gezahlt; das Geld muss erstattet oder verrechnet werden. Der Person sagen. ` : ""}${res.hinweis}` };
     }
   },
@@ -2222,13 +2317,7 @@ var writeTools = [
       else if (addr) contact.address = addr;
       const fix = (args.project_match_ids ?? []).map(Number);
       if (Object.keys(contact).length === 1 && !fix.length) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
-      const targets = fix.map((pid) => {
-        const pm = (before.project_matches ?? []).find((x) => x.id === pid && !x.is_deleted);
-        if (!pm) throw new HeroError(`Projekt ${pid} geh\xF6rt nicht zu diesem Kunden.`);
-        const entry = (before.customer_addresses ?? []).find((x) => x.address?.id === pm.address?.id);
-        if (!entry) throw new HeroError(`Die Adresse von Projekt ${pm.project_nr} l\xE4sst sich \xFCber die Schnittstelle nicht \xE4ndern; bitte in HERO \xE4ndern.`);
-        return entry;
-      });
+      for (const pid of fix) if (!(before.project_matches ?? []).some((x) => x.id === pid && !x.is_deleted)) throw new HeroError(`Projekt ${pid} geh\xF6rt nicht zu diesem Kunden.`);
       if (Object.keys(contact).length > 1) await ctx.hero.gql(`mutation ($c: CustomerInput) { update_contact(contact: $c) { id } }`, { c: contact });
       if (addr) {
         // HERO adds a further address entry on every address change; remove the ones that were not there before.
@@ -2238,8 +2327,10 @@ var writeTools = [
         }
       }
       const main = addr ?? (old ? { street: old.street, zipcode: old.zipcode, city: old.city } : null);
-      for (const x of targets) {
-        await ctx.hero.gql(`mutation ($a: CustomerAddressInput) { update_customer_address(customer_address: $a) { id } }`, { a: { id: x.id, address: { id: x.address.id, ...main } } });
+      // Each named project gets its own address record with the customer's address; no other project is touched.
+      for (const pid of fix) {
+        const address_id = await siteAddress(ctx, id, { street: main?.street, zip_code: main?.zipcode, city: main?.city });
+        await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p: { id: pid, address_id } });
       }
       const after = await read();
       const line = (a) => (a ? `${a.street ?? ""}, ${a.zipcode ?? ""} ${a.city ?? ""}`.trim() : null);
@@ -2265,7 +2356,8 @@ var writeTools = [
         start: str("Neuer Beginn. " + TIME_HINT),
         end: str("Neues Ende. " + TIME_HINT),
         category: str("Neue Terminkategorie (Namen zeigt status)."),
-        employees: { type: "array", items: { type: "string" }, description: "Neue Teilnehmer (ersetzt die bisherigen)." },
+        description: str("Neue Beschreibung."),
+        employees: { type: "array", items: { type: "string" }, description: "Neue Teilnehmer (ersetzt die bisherigen; Namen aus status, oder 'ich')." },
         cancel: bool("true: den Termin absagen (l\xF6schen).")
       },
       required: ["appointment_id"],
@@ -2281,6 +2373,7 @@ var writeTools = [
       else {
         if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
         if (args.title) e.title = args.title;
+        if (args.description !== void 0) e.description = args.description;
         if (args.start) { e.start = berlin(args.start); e.end = berlin(args.end); if (!(new Date(e.end) > new Date(e.start))) throw new HeroError("end muss nach start liegen."); }
         if (args.category) {
           const c = ctx.cfg.calendarCategories[norm(String(args.category))];
@@ -2350,6 +2443,9 @@ var writeTools = [
         customer_id: int("Kontakt-ID aus create_customer, get_customer oder search."),
         name: str("Projektname, z. B. 'Fenstertausch Musterstra\xDFe'."),
         project_type: str("Nur wenn der Betrieb mehrere Projekttypen hat: der Name des Typs. Leer = der Standardtyp."),
+        street: str("Baustellen-Adresse, wenn sie von der Adresse des Kunden abweicht: Stra\xDFe und Hausnummer. Dann auch zip_code und city."),
+        zip_code: str("PLZ der Baustelle."),
+        city: str("Ort der Baustelle."),
         confirm_duplicate: DUP
       },
       required: ["customer_id"],
@@ -2374,9 +2470,10 @@ var writeTools = [
         const same = (ex.project_matches ?? []).find((x) => !x.is_deleted && norm(x.name ?? "") === norm(args.name));
         if (same) duplicate(args, `Projekt ${same.project_nr} '${same.name}' (project_match_id ${same.id}) bei diesem Kunden`);
       }
+      const site = args.street || args.zip_code || args.city ? await siteAddress(ctx, customerId, args) : null;
       const pm = {
         customer_id: customerId,
-        address_id: kunde.address_id,
+        address_id: site ?? kunde.address_id,
         name: args.name ?? ""
       };
       if (args.project_type) {
@@ -2389,12 +2486,12 @@ var writeTools = [
       if (ctx.cfg.measureId) pm.measure_id = ctx.cfg.measureId;
       const d = await ctx.hero.gql(
         `mutation ($pm: ProjectMatchInput) { create_project_match(project_match: $pm) {
-           id project_nr name
+           id project_nr name address { street zipcode city }
            current_project_match_status { name } } }`,
         { pm }
       );
       const p = d.create_project_match;
-      return { project_match_id: p?.id, project_nr: p?.project_nr, name: p?.name, stufe: p?.current_project_match_status?.name ?? null, kunde: kunde.full_name };
+      return { project_match_id: p?.id, project_nr: p?.project_nr, name: p?.name, stufe: p?.current_project_match_status?.name ?? null, kunde: kunde.full_name, baustelle: addressLine(p?.address) };
     }
   },
   {
@@ -2438,7 +2535,7 @@ var writeTools = [
       }
       exactGross(args, pos);
       await sameDocToday(ctx, args, resolveDocumentType(ctx.cfg, "angebot"), pm, pos);
-      return withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)));
+      return withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)), Boolean(args.discount_percent));
     }
   },
   {
@@ -2461,7 +2558,7 @@ var writeTools = [
       const pm = req(args, "project_match_id");
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
-           id nr type value project_match_id published_customer_document_draft { data } } }`,
+           id nr type value vat status_code project_match_id published_customer_document_draft { data } } }`,
         { i: [offerId] }
       );
       const doc = d.customer_documents?.[0];
@@ -2482,13 +2579,16 @@ var writeTools = [
       })(data);
       if (!uids.length) throw new HeroError(`Angebot ${doc.nr ?? offerId} enth\xE4lt keine Positionen.`);
       if (doc.type && doc.type !== "offer") throw new HeroError(`${doc.nr} ist kein Angebot (${doc.type}).`);
+      liveOffer(doc);
       if (doc.project_match_id && doc.project_match_id !== pm) throw new HeroError(`Angebot ${doc.nr} geh\xF6rt zu einem anderen Projekt (project_match_id ${doc.project_match_id}), nicht zu ${pm}.`);
-      const billed = (await projectDocs(ctx, pm)).filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
+      const projectDocuments = await projectDocs(ctx, pm);
+      const billed = projectDocuments.filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
       const already = billed.find((x) => !isPartial(x));
       if (already) duplicate(args, `Rechnung ${already.nr} vom ${already.date} zu Angebot ${doc.nr} (${gross(already)} \u20AC brutto)`);
       // Abschlagsrechnungen to this offer are deducted: this becomes the Schlussrechnung.
-      const partials = billed.filter(isPartial);
+      const partials = openPartials(projectDocuments);
       const deducted = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
+      if (deducted > doc.value + 0.005) throw new HeroError(`Im Projekt sind schon ${deducted} \u20AC netto als Abschlag berechnet (${partials.map((x) => x.nr).join(", ")}), mehr als ${doc.nr} mit ${doc.value} \u20AC. Nichts wurde angelegt. Das bitte in HERO kl\xE4ren (Gutschrift oder Storno eines Abschlags).`);
       const actions = [
         { set_recipient: await recipientFor(ctx, pm) },
         {
@@ -2506,10 +2606,20 @@ var writeTools = [
           }
         },
         ...carriedDiscount(data, doc),
-        ...partials.map((x) => ({ add_product_position: { nr: "ABSCHLAG-ABZUG", name: `abz\xFCglich Abschlagsrechnung ${x.nr} vom ${String(x.date).split("-").reverse().join(".")}`, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: -(x.value ?? 0), vat_percent: x.value ? Math.round(((x.vat ?? 0) / x.value) * 100) : 19 } }))
+        ...partials.map((x) => ({ add_product_position: { nr: DEDUCT_NR, name: `abz\xFCglich Abschlagsrechnung ${x.nr} vom ${String(x.date).split("-").reverse().join(".")}`, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: -(x.value ?? 0), vat_percent: x.value ? Math.round(((x.vat ?? 0) / x.value) * 100) : 19 } }))
       ];
       const res = sameAmount(await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true), { nr: doc.nr, value: Math.round((doc.value - deducted) * 100) / 100 }, partials.length ? "Angebot abz\xFCglich Abschl\xE4ge" : "Angebot");
-      return partials.length ? { ...res, schlussrechnung: true, abgezogene_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`), hinweis: `Schlussrechnung: ${partials.length} Abschlagsrechnung(en) \xFCber zusammen ${deducted} \u20AC netto sind abgezogen. ${res.hinweis}` } : res;
+      if (!partials.length) return res;
+      const billedGross = Math.round((partials.reduce((sum, x) => sum + gross(x), 0) + (res.brutto ?? 0)) * 100) / 100;
+      const drift = Math.round((billedGross - gross(doc)) * 100) / 100;
+      return {
+        ...res,
+        schlussrechnung: true,
+        abgezogene_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`),
+        summe_aller_rechnungen_brutto: billedGross,
+        angebot_brutto: gross(doc),
+        hinweis: `Schlussrechnung: ${partials.length} Abschlagsrechnung(en) \xFCber zusammen ${deducted} \u20AC netto sind abgezogen. ${Math.abs(drift) > 0.004 ? `Alle Rechnungen zusammen ergeben ${billedGross} \u20AC brutto, das Angebot ${gross(doc)} \u20AC: ${Math.abs(drift).toFixed(2)} \u20AC Unterschied, weil die Mehrwertsteuer je Rechnung gerundet wird. Der Person sagen. ` : ""}${res.hinweis}`
+      };
     }
   },
   {
@@ -2543,8 +2653,14 @@ var writeTools = [
 
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
-      const positions = reverseCharge ? args.positions.map((p) => ({ vat_percent: 0, ...p })) : args.positions;
+      // §13b: the customer owes the VAT, so nothing on this invoice may carry any.
+      if (reverseCharge && (args.positions ?? []).some((p) => p?.vat_percent)) throw new HeroError("Eine \xA713b-Rechnung weist keine Mehrwertsteuer aus: vat_percent weglassen (es gilt 0 %).");
+      const positions = reverseCharge ? (args.positions ?? []).map((p) => ({ ...p, vat_percent: 0 })) : args.positions;
       const pos = await positionActions(ctx, positions, args.prices_are_gross);
+      // An invoice over nothing or less is a cancellation in disguise: that is cancel_invoice, for admins.
+      const base = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.base_type;
+      if (base === "invoice" && ctx.role !== "admin" && !(pos.net > 0)) throw new HeroError(`Eine Rechnung \xFCber ${pos.net} \u20AC (null oder negativ) ist eine Gutschrift oder ein Storno. Das geht nur mit Admin-Zugang (cancel_invoice). Nichts wurde angelegt.`);
+      if (reverseCharge && pos.stamm.some((x) => x.mwst_prozent)) throw new HeroError(`Stammleistungen tragen ihren Mehrwertsteuersatz aus HERO (${pos.stamm.filter((x) => x.mwst_prozent).map((x) => x.nr).join(", ")}). F\xFCr eine \xA713b-Rechnung diese Positionen als freie Positionen (name, unit, quantity, unit_price) angeben.`);
       actions.push(...pos);
       if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       exactGross(args, pos);
@@ -2588,13 +2704,16 @@ var writeTools = [
   {
     name: "update_project",
     title: "Projekt \xE4ndern",
-    description: "Ein Projekt umbenennen, eine Notiz hinterlegen oder die zust\xE4ndigen Mitarbeiter setzen. Nur die angegebenen Felder \xE4ndern sich. Die Stufe setzt set_project_stage, die Baustellen-Adresse update_customer (project_match_ids), archivieren delete_record.",
+    description: "Ein Projekt umbenennen, eine Notiz hinterlegen oder die zust\xE4ndigen Mitarbeiter setzen. Nur die angegebenen Felder \xE4ndern sich. Ein Projekt umbenennen, die Baustellen-Adresse setzen (street, zip_code, city: nur dieses Projekt), eine Notiz hinterlegen oder die Zust\xE4ndigen setzen. Die Stufe setzt set_project_stage, archivieren delete_record.",
     inputSchema: {
       type: "object",
       properties: {
         project_match_id: int("Die Projekt-ID."),
         name: str("Neuer Projektname."),
         note: str("Notiz zum Projekt (ersetzt die bisherige)."),
+        street: str("Neue Baustellen-Adresse: Stra\xDFe und Hausnummer (dann auch zip_code und city). Andere Projekte des Kunden und der Kunde selbst bleiben unver\xE4ndert."),
+        zip_code: str("PLZ der Baustelle."),
+        city: str("Ort der Baustelle."),
         employees: { type: "array", items: { type: "string" }, description: "Die zust\xE4ndigen Mitarbeiter (ersetzt die bisherigen; Namen aus status, oder 'ich')." }
       },
       required: ["project_match_id"],
@@ -2603,9 +2722,10 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     async handler(args, ctx) {
       const pm = req(args, "project_match_id");
-      const cur = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name is_deleted } }`, { i: pm })).project_match;
+      const cur = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name is_deleted customer_id address { street zipcode city } } }`, { i: pm })).project_match;
       if (!cur) throw new HeroError(`Projekt ${pm} nicht gefunden.`);
       const p = { id: pm };
+      if (args.street || args.zip_code || args.city) p.address_id = await siteAddress(ctx, cur.customer_id, args);
       if (args.name) p.name = args.name;
       if (args.note !== void 0) p.partner_notes = args.note;
       const users = args.employees ? args.employees.map((n) => {
@@ -2617,9 +2737,9 @@ var writeTools = [
       if (Object.keys(p).length === 1 && !users) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       if (Object.keys(p).length > 1) await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p });
       if (users) await ctx.hero.gql(`mutation ($p: Int, $u: [Int]) { update_project_match_assignments(project_match_id: $p, assigned_user_ids: $u) { id } }`, { p: pm, u: users });
-      const d = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name partner_notes project_match_assignments { user_id } current_project_match_status { name } } }`, { i: pm })).project_match;
+      const d = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { id project_nr name partner_notes address { street zipcode city } project_match_assignments { user_id } current_project_match_status { name } } }`, { i: pm })).project_match;
       const names = new Map((ctx.cfg.employees ?? []).map((e) => [e.user_id, e.name]));
-      return { project_match_id: pm, project_nr: d.project_nr, name: d.name, notiz: d.partner_notes ?? "", zustaendig: [...new Set((d.project_match_assignments ?? []).map((a) => names.get(a.user_id) ?? `Nutzer ${a.user_id}`))], stufe: d.current_project_match_status?.name ?? null, ...(cur.name !== d.name ? { vorher_name: cur.name } : {}) };
+      return { project_match_id: pm, project_nr: d.project_nr, name: d.name, notiz: d.partner_notes ?? "", zustaendig: [...new Set((d.project_match_assignments ?? []).map((a) => names.get(a.user_id) ?? `Nutzer ${a.user_id}`))], stufe: d.current_project_match_status?.name ?? null, baustelle: addressLine(d.address), ...(cur.name !== d.name ? { vorher_name: cur.name } : {}), ...(p.address_id ? { vorher_baustelle: addressLine(cur.address), hinweis: "Bereits erzeugte Dokumente und Auftr\xE4ge behalten ihre alte Adresse." } : {}) };
     }
   },
   {
@@ -2672,6 +2792,7 @@ var writeTools = [
         remove_positions: { type: "array", items: { type: "integer" }, description: "Positionsnummern (pos aus get_document), die wegfallen." },
         add_positions: POSITION_SCHEMA,
         discount_percent: num("Rabatt in % auf die neue Version. Leer = Rabatt des alten Angebots \xFCbernehmen; 0 = kein Rabatt."),
+        note: str("Zus\xE4tzlicher Text am Ende der neuen Version (ein solcher Text des alten Angebots wird NICHT \xFCbernommen; bei Bedarf wieder angeben)."),
         old_offer: { type: "string", enum: ["ablehnen", "behalten"], description: "Was mit dem alten Angebot geschieht. Default 'ablehnen' (Status Abgelehnt)." },
         confirm_duplicate: DUP
       },
@@ -2710,10 +2831,14 @@ var writeTools = [
         const pct = typeof net === "number" && net > 0 && old.value != null ? Math.round(((net - old.value) / net) * 10000) / 100 : 0;
         if (pct > 0.004) actions.push({ set_document_discount: { valueType: "PERCENT", value: pct, label: "Nachlass" } });
       }
-      if (unchanged && args.discount_percent == null) duplicate(args, `${old.nr} unver\xE4ndert (es wurde keine \xC4nderung angegeben)`);
+      if (unchanged && args.discount_percent == null && !args.note) duplicate(args, `${old.nr} unver\xE4ndert (es wurde keine \xC4nderung angegeben)`);
+      if (args.note) actions.push({ add_text: { text: String(args.note) } });
       const res = await createDocument(ctx, old.document_type_id, pm, actions, true);
       let alt = "bleibt bestehen";
-      if ((args.old_offer ?? "ablehnen") === "ablehnen" && old.status_code !== DELETED_STATUS) {
+      const followUps = (await projectDocs(ctx, pm)).filter((x) => x.id !== res.document_id && draftData(x)?.reference_document?.document_id === id);
+      const keepOld = old.status_code === 300 || followUps.length > 0;
+      if (keepOld) alt = `bleibt bestehen: ${old.nr} ist ${old.status_code === 300 ? "angenommen" : "schon weiterverwendet"}${followUps.length ? ` (${followUps.map((x) => x.nr).join(", ")} beziehen sich darauf)` : ""}. ACHTUNG: Diese Dokumente gelten weiter f\xFCr das alte Angebot; der Person sagen. Abschlagsrechnungen zieht die Schlussrechnung der neuen Version trotzdem ab.`;
+      else if ((args.old_offer ?? "ablehnen") === "ablehnen" && old.status_code !== DELETED_STATUS) {
         alt = await ctx.hero.gql(
           `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
           { d: id, t: "REJECTED" }
@@ -2786,7 +2911,9 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
       const urls = (args.photo_urls ?? []).slice(0, 10);
-      for (const u of urls) urlAllowed(ctx, u); // before anything is created
+      // A photo that may not be fetched is reported, but does not stop customer and project from being created.
+      const refused = new Map();
+      for (const u of urls) { try { urlAllowed(ctx, u); } catch (e) { refused.set(u, e.message); } }
       const tool = (name) => writeTools.find((t) => t.name === name);
       const { project_name, request_text, photo_urls, ...person } = args;
       const kunde = await tool("create_customer").handler(person, ctx);
@@ -2803,6 +2930,7 @@ var writeTools = [
       await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: pm, custom_text: `Anfrage: ${request_text}` } }).catch((e) => fehler.push(`Logbucheintrag: ${e.message}`));
       let fotos = 0;
       for (const [i, u] of urls.entries()) {
+        if (refused.has(u)) { fehler.push(`Foto ${i + 1}: ${refused.get(u)}`); continue; }
         try {
           const raw = decodeURIComponent(new URL(u).pathname.split("/").pop() || "");
           const filename = /\.[a-z0-9]{2,5}$/i.test(raw) ? raw.slice(-80) : `anfrage-foto-${i + 1}.jpg`;
@@ -2907,6 +3035,7 @@ var writeTools = [
       properties: {
         offer_document_id: int("Dokument-ID des Angebots."),
         doc_type: str("Default 'auftragsbestaetigung'. Oder 'lieferschein' bzw. der Name eines Dokumenttyps aus status."),
+        positions: { type: "array", items: { type: "integer" }, description: "Nur diese Positionsnummern des Angebots \xFCbernehmen (pos aus get_document), z. B. f\xFCr einen Lieferschein \xFCber einen Teil. Leer = alle." },
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -2921,23 +3050,29 @@ var writeTools = [
       )).customer_documents?.[0];
       if (!offer) throw new HeroError(`Angebot ${offerId} nicht gefunden.`);
       if (offer.type !== "offer") throw new HeroError(`${offer.nr} ist kein Angebot (${offer.type}).`);
+      liveOffer(offer);
       const data = draftData(offer);
       const positions = docPositions(data);
       if (!positions.length) throw new HeroError(`${offer.nr} hat keine ver\xF6ffentlichten Positionen.`);
+      const pick = (args.positions ?? []).map(Number);
+      const missing = pick.filter((n) => !positions.some((x) => x.pos === n));
+      if (missing.length) throw new HeroError(`${offer.nr} hat keine Position ${missing.join(", ")}. Vorhanden: ${positions.map((x) => `${x.pos} '${x.name}'`).join(", ")}.`);
+      const chosen = pick.length ? positions.filter((x) => pick.includes(x.pos)) : positions;
       const pm = offer.project_match_id;
       const typeId = resolveDocumentType(ctx.cfg, args.doc_type || "auftragsbestaetigung");
       const base = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.base_type;
       if (["invoice", "reversal_invoice"].includes(base)) throw new HeroError("Eine Rechnung aus dem Angebot erzeugt create_invoice_from_offer (oder create_partial_invoice), eine Stornorechnung cancel_invoice.");
       const isConfirmation = base === "confirmation";
-      const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
+      const twin = pick.length ? null : (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
       if (twin) duplicate(args, `${twin.nr} vom ${twin.date} zu ${offer.nr}`);
       const actions = [
         { set_recipient: await recipientFor(ctx, pm) },
-        { add_positions_from_document: { documentId: offerId, selectedPositions: positions.map((x) => x.uid), flowType: "copy", fixedItemNumbers: true } },
+        { add_positions_from_document: { documentId: offerId, selectedPositions: chosen.map((x) => x.uid), flowType: "copy", fixedItemNumbers: true } },
         { set_reference_documents: { referenceDocumentIds: [offerId], referenceDocuments: offer.nr } },
-        ...carriedDiscount(data, offer)
+        ...(pick.length ? [] : carriedDiscount(data, offer))
       ];
-      const res = sameAmount(await createDocument(ctx, typeId, pm, actions, true), offer, "Angebot");
+      const made = await createDocument(ctx, typeId, pm, actions, true);
+      const res = pick.length ? { ...made, positionen_uebernommen: chosen.map((x) => x.name) } : sameAmount(made, offer, "Angebot");
       if (!isConfirmation) return { ...res, zu_angebot: offer.nr };
       const status = await ctx.hero.gql(
         `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
@@ -2971,9 +3106,11 @@ var writeTools = [
       )).customer_documents?.[0];
       if (!offer) throw new HeroError(`Angebot ${offerId} nicht gefunden.`);
       if (offer.type !== "offer") throw new HeroError(`${offer.nr} ist kein Angebot (${offer.type}).`);
+      liveOffer(offer);
       const data = draftData(offer);
       if (!data || !(offer.value > 0)) throw new HeroError(`${offer.nr} ist nicht ver\xF6ffentlicht oder hat keine Summe.`);
       const rates = (data.totals?.byVat ?? []).filter((x) => Math.abs(x.net ?? 0) > 0.004);
+      if (!rates.length) throw new HeroError(`Der Mehrwertsteuersatz von ${offer.nr} l\xE4sst sich nicht lesen. Bitte die Abschlagsrechnung in HERO anlegen.`);
       if (rates.length !== 1) throw new HeroError(`${offer.nr} enth\xE4lt mehrere MwSt.-S\xE4tze; daf\xFCr l\xE4sst sich ein Abschlag hier nicht sauber ausweisen. Bitte in HERO anlegen.`);
       const net = args.amount != null ? Math.round(args.amount * 100) / 100 : Math.round(offer.value * args.percent) / 100;
       if (!(net > 0)) throw new HeroError("Der Abschlag muss gr\xF6\xDFer als 0 sein.");
@@ -2982,9 +3119,9 @@ var writeTools = [
       const invoices = docs.filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
       const final = invoices.find((x) => !isPartial(x));
       if (final) throw new HeroError(`Zu ${offer.nr} gibt es schon die Rechnung ${final.nr} \xFCber alles; ein Abschlag danach ergibt keinen Sinn.`);
-      const partials = invoices.filter(isPartial);
+      const partials = openPartials(docs);
       const sofar = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
-      if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot. Nichts wurde angelegt.`);
+      if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot; h\xF6chstens noch ${Math.round((offer.value - sofar) * 100) / 100} \u20AC netto. Nichts wurde angelegt.`);
       const twin = partials.find((x) => x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
       if (twin) duplicate(args, `die Abschlagsrechnung ${twin.nr} von heute \xFCber ${twin.value} € netto zu ${offer.nr}`);
       const label = `${partials.length + 1}. Abschlagsrechnung zum Angebot ${offer.nr}${args.percent != null ? ` (${args.percent} %)` : ""}`;
@@ -3093,8 +3230,14 @@ var writeTools = [
         start: berlin(req(args, "start")),
         end: berlin(req(args, "end"))
       };
-      if (args.project_match_id) job.project_match_id = args.project_match_id;
-      if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx, n).partner_id);
+      if (args.project_match_id) {
+        job.project_match_id = args.project_match_id;
+        // The crew drives to the site, not to the customer's office.
+        const site = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { address_id customer_id } }`, { i: args.project_match_id })).project_match;
+        if (site && site.customer_id !== job.customer_id) throw new HeroError(`Projekt ${args.project_match_id} geh\xF6rt nicht zu Kunde ${job.customer_id}.`);
+        if (site?.address_id) job.address_id = site.address_id;
+      }
+      if (args.employees?.length) { job.partners = args.employees.map((n) => employee(ctx, n).partner_id); job.status_code = 100; }
       else if (defaultPartner(ctx)) job.partners = [defaultPartner(ctx)];
       if (!(new Date(job.end) > new Date(job.start))) throw new HeroError("end muss nach start liegen.");
       // Jobs cannot be deleted through HERO's API: a repeated request must not leave a second one behind.
@@ -3549,6 +3692,7 @@ var writeTools = [
       properties: {
         document_id: int("Dokument-ID der Rechnung."),
         amount: num("Eingegangener Betrag brutto. Leer = der gesamte offene Restbetrag."),
+        skonto_percent: num("Alternativ zu skonto: der vereinbarte Skontosatz in %, z. B. 2. Der Betrag wird aus dem Rechnungsbetrag berechnet."),
         skonto: num("Skonto in Euro, den der Kunde abgezogen hat und der gew\xE4hrt wird (z. B. 2 % von 1.190 \u20AC = 23,80). Die Rechnung gilt dann mit amount + skonto als bezahlt."),
         confirm_duplicate: DUP,
         date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute.")
@@ -3571,16 +3715,23 @@ var writeTools = [
       if (storno) throw new HeroError(`${doc0.nr} ist storniert (${storno}); darauf wird nichts mehr gezahlt.`);
       const paid = doc0.customer_document_booking?.payments ?? [];
       const rest = Math.round((gross(doc0) - settled(paid)) * 100) / 100;
-      const date = args.date || today();
+      const date = String(args.date || today()).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) throw new HeroError("date muss 'YYYY-MM-DD' sein.");
+      if (date > today()) throw new HeroError(`Das Zahlungsdatum ${date} liegt in der Zukunft. Nichts wurde gebucht.`);
       let amount = args.amount;
       if (amount === void 0 || amount === null) {
-        amount = rest;
+        // "paid in full with 2 % Skonto": the money that came in is the rest less the Skonto
+        amount = Math.round((rest - (args.skonto_percent != null ? Math.round(gross(doc0) * args.skonto_percent) / 100 : args.skonto ?? 0)) * 100) / 100;
         if (amount <= 0) throw new HeroError(`${doc0.nr} ist bereits vollst\xE4ndig bezahlt.`);
       }
       if (!(amount > 0)) throw new HeroError("amount muss gr\xF6\xDFer als 0 sein.");
-      const skonto = args.skonto ?? 0;
+      if (args.skonto != null && args.skonto_percent != null) throw new HeroError("Nur eins angeben: skonto ODER skonto_percent.");
+      if (args.skonto_percent != null && !(args.skonto_percent > 0 && args.skonto_percent <= 10)) throw new HeroError("skonto_percent muss zwischen 0 und 10 liegen.");
+      const skonto = args.skonto_percent != null ? Math.round(gross(doc0) * args.skonto_percent) / 100 : args.skonto ?? 0;
       if (typeof skonto !== "number" || skonto < 0) throw new HeroError("skonto muss eine Zahl ab 0 sein.");
-      if (skonto > gross(doc0) * 0.1 + 5e-3) throw new HeroError(`Ein Skonto von ${skonto} \u20AC w\xE4re mehr als 10 % der Rechnung (${gross(doc0)} \u20AC). Nichts wurde gebucht. Bitte pr\xFCfen: skonto ist der Betrag in Euro, nicht der Prozentsatz.`);
+      // All Skonto on this invoice together: a payment cannot be undone, and Skonto is money given away.
+      const given = Math.round(paid.reduce((sum, x) => sum + (x.invoice_discount_value ?? 0), 0) * 100) / 100;
+      if (skonto + given > gross(doc0) * 0.1 + 5e-3) throw new HeroError(`Mit ${skonto} \u20AC Skonto${given ? ` (zus\xE4tzlich zu schon gew\xE4hrten ${given} \u20AC)` : ""} w\xE4ren es mehr als 10 % der Rechnung (${gross(doc0)} \u20AC). Nichts wurde gebucht. Bitte pr\xFCfen: skonto ist der Betrag in Euro, nicht der Prozentsatz. Ein gr\xF6\xDFerer Nachlass ist eine Gutschrift und geh\xF6rt in HERO.`);
       if (amount + skonto > rest + 5e-3) throw new HeroError(`${doc0.nr}: offen sind nur noch ${rest} \u20AC brutto, ${amount} \u20AC${skonto ? ` plus ${skonto} \u20AC Skonto` : ""} w\xE4re eine \xDCberzahlung. Nichts wurde gebucht. Betrag pr\xFCfen (brutto?) oder nachfragen.`);
       const same = paid.find((p) => Math.abs((p.value ?? 0) - amount) < 5e-3 && String(p.paid_date ?? "").slice(0, 10) === date);
       if (same) duplicate(args, `eine Zahlung \xFCber ${amount} \u20AC vom ${date} auf ${doc0.nr}`);
@@ -3605,7 +3756,7 @@ var writeTools = [
         document_id: id,
         nr: doc?.nr ?? null,
         erfasst: amount,
-        ...(skonto ? { skonto_gewaehrt: skonto } : {}),
+        ...(skonto ? { skonto_gewaehrt: skonto, bei_skonto_erwartet: Math.round((gross(doc) - skonto) * 100) / 100 } : {}),
         bezahlt_gesamt: bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
         ist_offen: b?.is_open ?? null,

@@ -10,6 +10,18 @@ export interface Props {
   apiKey?: string;
 }
 
+/** One spelling for a company's short name: "Müller & Söhne" -> "MUELLER_SOEHNE". */
+export const slug = (company: string) =>
+  company
+    .trim()
+    .toUpperCase()
+    .replace(/Ä/g, "AE")
+    .replace(/Ö/g, "OE")
+    .replace(/Ü/g, "UE")
+    .replace(/ß|ẞ/g, "SS")
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
 /** What a deployment knows beyond the HERO key: for which company the login is, and who the person is in HERO. */
 export interface Options {
   uploadHosts?: string[];
@@ -469,17 +481,26 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
   // tool and the numbers of the records (document, project), never their content. Newest first: the key
   // counts down.
   // One log per company: an admin of one company never sees what happened in another.
-  const logPrefix = `log:${(companyKey ?? "default").toLowerCase()}:`;
-  const audit = (tool: string, result?: unknown) => {
-    const r = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
-    const what = ["nr", "project_nr", "beleg_nr", "document_id", "project_match_id", "id", "storniert"].flatMap((k) => (r[k] == null || typeof r[k] === "object" ? [] : [`${k} ${String(r[k]).slice(0, 40)}`])).slice(0, 4).join(", ");
-    console.log(`write by ${props.user}: ${tool}`);
+  // The same spelling rule as for the company's key name, so that "Werner Bau" and "Werner-Bau" are one log.
+  const logPrefix = `log:${companyKey ? slug(companyKey) : "default"}:`;
+  // failed: the tool ended with an error. Something may still have been written before it (a multi-step
+  // tool, or an answer from HERO that never arrived), so the attempt is on record too.
+  const audit = (tool: string, result?: unknown, args?: unknown, failed = false) => {
+    const ids = (v: unknown, keys: string[]) => {
+      const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      return keys.flatMap((k) => (r[k] == null || typeof r[k] === "object" ? [] : [`${k} ${String(r[k]).replace(/[^\w .:äöüÄÖÜß-]/g, "").slice(0, 40)}`]));
+    };
+    const what = [
+      ...ids(result, ["nr", "project_nr", "beleg_nr", "document_id", "project_match_id", "id", "storniert", "geloescht", "archiviert"]),
+      ...ids(args, ["kind", "id", "document_id", "offer_document_id", "invoice_document_id", "project_match_id", "customer_id", "job_id", "task_id", "appointment_id", "receipt_id", "product_id", "write"]),
+    ].slice(0, 6).join(", ");
+    console.log(`write by ${props.user}: ${tool}${failed ? " (failed)" : ""}`);
     return kv
       ?.put(`${logPrefix}${String(9e15 - Date.now()).padStart(16, "0")}:${crypto.randomUUID().slice(0, 8)}`, "", {
         expirationTtl: 90 * 86400,
-        metadata: { at: new Date().toISOString(), user: props.user.slice(0, 80), role, tool, ...(what ? { what } : {}) },
+        metadata: { at: new Date().toISOString(), user: props.user.slice(0, 80), role, tool, ...(what ? { what } : {}), ...(failed ? { ergebnis: "mit Fehler beendet; evtl. teilweise ausgeführt" } : {}) },
       })
-      .catch(() => {});
+      .catch((e) => console.error("audit log not written", (e as Error)?.message));
   };
   if (role === "admin")
     server.registerTool(
@@ -530,8 +551,15 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       },
       (args) =>
         runDomain(async () => {
-          const out = await t.handler(args, await domainContext());
-          if (writes) await audit(t.name, out);
+          let out: unknown;
+          try {
+            out = await t.handler(args, await domainContext());
+          } catch (e) {
+            // An input the tool refused before doing anything is not worth an entry; an error from HERO is.
+            if (writes && !/^(Das gibt es schon|Nichts zu|\S+ fehlt|'[\w_]+' fehlt)/.test(String((e as Error)?.message)) && /HERO|unclear|nicht übernommen|angelegt|ANGELEGT|gebucht|GEBUCHT/.test(String((e as Error)?.message))) await audit(t.name, undefined, args, true);
+            throw e;
+          }
+          if (writes) await audit(t.name, out, args);
           return out;
         }),
     );
@@ -657,6 +685,8 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       const type = Number((args as any)?.input?.document_type_id ?? (args as any)?.document?.document_type_id);
       if ((cfg.reversalTypeIds ?? []).includes(type)) throw new InputError("A Stornorechnung cancels an invoice, which needs the admin role (cancel_invoice).");
       if (name === "upload_document" && (cfg.invoiceTypeIds ?? []).includes(type)) throw new InputError("Filing an uploaded file as an invoice takes an invoice number, which needs the admin role. File it as a general document.");
+      const negative = ((args as any)?.actions ?? []).some((a: any) => Number(a?.add_product_position?.net_price) < 0 || Number(a?.add_product_position?.quantity) < 0 || Number(a?.add_existing_service?.quantity) < 0 || Number(a?.add_product_position_by_id?.quantity) < 0);
+      if (name === "create_document" && (cfg.invoiceTypeIds ?? []).includes(type) && negative) throw new InputError("An invoice with negative positions can cancel another one, which needs the admin role. Use create_invoice_from_offer (it deducts partial invoices itself) or cancel_invoice.");
     }
     let { query, variables } = buildQuery(schema, name, args, {}, "mutation");
     let data: Record<string, any>;
@@ -670,7 +700,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       query = query.replace(/\{([^{}]*)\} \}$/, (_, sel: string) => `{ ${sel.split(" ").filter((f) => f && !rejected.includes(f)).join(" ") || "__typename"} } }`);
       data = await hero.mutate(query, variables);
     }
-    await audit(name, data[name]); // who changed what, never the data itself
+    await audit(name, data[name], { write: name }); // who changed what, never the data itself
     const result = data[name];
     // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
     if ((archiving || setsDelete(args)) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)

@@ -102,7 +102,7 @@ export function assertAllowedFields(source: string, admin: boolean): void {
     Field(node) {
       const n = node.name.value;
       // by name pattern too, so that HERO's other and future absence and wage fields are covered
-      if (NEVER.has(n) || (!admin && (ADMIN_ONLY.has(n) || /absen|wage|salary|birthday/i.test(n)))) bad ??= n;
+      if (NEVER.has(n) || (!admin && (ADMIN_ONLY.has(n) || /absen|wage|salary|birth/i.test(n)))) bad ??= n;
     },
   });
   if (bad) throw new InputError(NEVER.has(bad) ? `"${bad}" hands out public links or access tokens and is not available here. For a file use download_document.` : `"${bad}" (absences, wages, permissions) can only be read with the admin role.`);

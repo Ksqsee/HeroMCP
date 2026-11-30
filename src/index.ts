@@ -2,7 +2,7 @@ import OAuthProvider, { type AuthRequest, type OAuthHelpers, OAuthError } from "
 import { createMcpHandler } from "agents/mcp/server";
 import { env as globalEnv } from "cloudflare:workers";
 import { Hero } from "./hero";
-import { buildServer, type Props, type Role } from "./tools";
+import { buildServer, type Props, type Role, slug } from "./tools";
 
 export interface Env {
   OAUTH_KV: KVNamespace;
@@ -48,7 +48,7 @@ async function userFor(env: Env, codeHash: string): Promise<User | null> {
 }
 
 /** Secret name for a company's HERO key: "Werner Bau" -> HERO_API_KEY_WERNER_BAU. */
-export const keyName = (company: string) => `HERO_API_KEY_${company.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`;
+export const keyName = (company: string) => `HERO_API_KEY_${slug(company)}`;
 /** The HERO key a person works with: their company's, or the one key of a single-company server. Never another company's. */
 function keyFor(env: Env, company?: string): string | undefined {
   const all = env as unknown as Record<string, string | undefined>;
@@ -110,7 +110,7 @@ async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
       ownCompanies ??= Promise.all(keys.map((k) => new Hero(env.HERO_URL, k).query("query { company { id } }").then((c) => c.company?.id as number | undefined, () => undefined)));
       const mine = await ownCompanies;
       if (mine.every((x) => x === undefined)) ownCompanies = undefined; // HERO was not reachable: ask again next time
-      if (!mine.includes(d.company?.id)) return undefined;
+      if (d.company?.id == null || !mine.includes(d.company.id)) return undefined;
     }
     return `${d.user?.email ?? "HERO-Nutzer"} (${d.company?.name ?? "eigener Schlüssel"})`;
   } catch {
@@ -210,7 +210,7 @@ const mcp = {
     if (!(await env.MCP_LIMIT.limit({ key: ctx.props.codeHash })).success)
       return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten." }, id: null }, { status: 429 });
     // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
-    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, { uploadHosts: hosts(env), company: `own-${ctx.props.codeHash.slice(0, 12)}` }))(request, env, ctx);
+    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, { uploadHosts: hosts(env) }))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.
     // The role is read on every request too, so a changed role applies at once.
     const user = await userFor(env, ctx.props.codeHash);

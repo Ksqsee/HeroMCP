@@ -343,7 +343,8 @@ describe("writes", () => {
     await asRole("admin");
     const admin = await signIn();
     const log = (await tool(admin.access_token, "list_changes", {})).data.aenderungen;
-    expect(log[0]).toMatchObject({ user: "Anna Muster", role: "write", tool: "create_contact", what: "id 99" });
+    expect(log[0]).toMatchObject({ user: "Anna Muster", role: "write", tool: "create_contact" });
+    expect(log[0].what).toContain("id 99");
     expect(JSON.stringify(log)).not.toContain("Neu"); // numbers, never content
   });
 

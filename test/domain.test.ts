@@ -47,6 +47,15 @@ describe("what needs the admin role", () => {
   });
 });
 
+describe("company names", () => {
+  it("two spellings of one company give one key name and one log; different companies never collide by umlaut", async () => {
+    const { slug } = await import("../src/tools");
+    expect(slug("Werner Bau")).toBe(slug("werner-bau"));
+    expect(slug("Müller GmbH")).toBe("MUELLER_GMBH");
+    expect(slug("Müller GmbH")).not.toBe(slug("Möller GmbH"));
+  });
+});
+
 describe("domain fixes", () => {
   it("times without an offset are German local time, also around the clock change; anything else is refused", () => {
     expect(berlin("2026-12-01T09:00")).toBe("2026-12-01T09:00:00+01:00");

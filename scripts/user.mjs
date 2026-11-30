@@ -35,14 +35,23 @@ function users() {
 
 // Every key of this person, so an old code can never survive an add or a remove.
 // The same name in two companies is two people.
-const keysOf = (name, company) => users().filter((u) => u.name.toLowerCase() === name.toLowerCase() && u.company.toLowerCase() === company.toLowerCase());
-const secretName = (company) => `HERO_API_KEY_${company.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`;
+const keysOf = (name, company) => users().filter((u) => u.name.toLowerCase() === name.toLowerCase() && slug(u.company) === slug(company));
+// The same rule as slug() in src/tools.ts: "Müller & Söhne" -> MUELLER_SOEHNE.
+const slug = (company) => company.trim().toUpperCase().replace(/Ä/g, "AE").replace(/Ö/g, "OE").replace(/Ü/g, "UE").replace(/ß|ẞ/g, "SS").replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+const secretName = (company) => `HERO_API_KEY_${slug(company)}`;
 
 const ROLES = ["read", "write", "admin"];
 const args = process.argv.slice(2);
 const option = (flag, fallback) => {
   const i = args.indexOf(flag);
-  return i >= 0 ? (args.splice(i, 2)[1] ?? "").trim() : fallback;
+  if (i < 0) return fallback;
+  const value = (args.splice(i, 2)[1] ?? "").trim();
+  // "--company" with its value forgotten must not quietly become "no company" (and so the default key)
+  if (!value || value.startsWith("--")) {
+    console.log(`${flag} needs a value.`);
+    process.exit(2);
+  }
+  return value;
 };
 const role = option("--role", "read");
 const company = option("--company", "");
@@ -58,6 +67,16 @@ if (cmd === "list") {
   console.log(users().map((u) => `${u.company ? `${u.company}: ` : ""}${u.name} (${u.role}${u.employee && u.employee !== u.name ? `, in HERO: ${u.employee}` : ""})`).sort().join("\n") || "(no users)");
 } else if (cmd === "add" && name) {
   const old = keysOf(name, company);
+  // Two companies whose names give the same secret name would share one HERO key.
+  const clash = company && users().find((u) => u.company && u.company !== company && slug(u.company) === slug(company));
+  if (clash) {
+    console.log(`"${company}" would use the same secret (${secretName(company)}) as the existing company "${clash.company}". Use exactly that spelling, or another short name.`);
+    process.exit(2);
+  }
+  if (company && !slug(company)) {
+    console.log("The company name needs at least one letter or digit.");
+    process.exit(2);
+  }
   const code = randomBytes(16).toString("base64url");
   const hash = createHash("sha256").update(code).digest("hex");
   const employee = employeeArg ?? name;
