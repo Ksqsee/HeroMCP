@@ -104,6 +104,23 @@ npm run check   # typecheck
 npm test        # Worker tests against an in-memory fake of HERO's GraphQL API
 ```
 
+## When HERO changes its API
+
+HERO publishes no API changelog, but changes the API often (for example the
+receipts query is being replaced by `Receipt_Receipts`, and a new global search
+is announced but not yet live). `schema/hero-schema.txt` holds the schema this
+MCP was last checked against, one line per field.
+
+```bash
+HERO_API_KEY=... npm run schema-check              # lists new queries, additions, removals
+HERO_API_KEY=... npm run schema-check -- --update  # after reviewing: accept and commit
+```
+
+The **HERO schema check** workflow runs this every Monday. Add the repository
+secret `HERO_API_KEY` (Settings → Secrets and variables → Actions). When the
+schema changed, the run fails, GitHub e-mails you, and the run summary lists
+what changed. The check only reads the schema, never business data.
+
 ## Good to know
 
 - Everything Claude reads from HERO is sent to Anthropic. Whoever signs in sees

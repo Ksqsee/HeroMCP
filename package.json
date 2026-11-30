@@ -7,7 +7,8 @@
     "test": "vitest run",
     "check": "tsc -p .",
     "deploy": "wrangler deploy",
-    "user": "node scripts/user.mjs"
+    "user": "node scripts/user.mjs",
+    "schema-check": "node scripts/schema-check.mjs"
   },
   "license": "ISC",
   "dependencies": {

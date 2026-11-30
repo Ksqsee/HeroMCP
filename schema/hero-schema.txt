@@ -1,0 +1,2804 @@
+Absence_Absence.budgetDays: Float!
+Absence_Absence.budgetDaysPerYear: [Absence_AbsenceYearBudget!]!
+Absence_Absence.comment: String!
+Absence_Absence.decidedAt: DateTime
+Absence_Absence.decidedByName: String
+Absence_Absence.durationDays: Float!
+Absence_Absence.endBudget: String!
+Absence_Absence.endedAt: Date
+Absence_Absence.fileUpload: FileUpload_FileUpload
+Absence_Absence.id: ID!
+Absence_Absence.lastEditedAt: DateTime
+Absence_Absence.lastEditedByName: String
+Absence_Absence.partner: Partner_Partner
+Absence_Absence.partnerId: String!
+Absence_Absence.startBudget: String!
+Absence_Absence.startedAt: Date
+Absence_Absence.statusCode: Int!
+Absence_Absence.submittedAt: DateTime
+Absence_Absence.type: String!
+Absence_AbsenceConnection.edges: [Absence_AbsenceConnectionEdge!]
+Absence_AbsenceConnection.pageInfo: Absence_AbsenceConnectionPageInfo!
+Absence_AbsenceConnection.totalCount: Int!
+Absence_AbsenceConnectionEdge.cursor: String!
+Absence_AbsenceConnectionEdge.node: Absence_Absence!
+Absence_AbsenceConnectionPageInfo.endCursor: String
+Absence_AbsenceConnectionPageInfo.hasNextPage: Boolean!
+Absence_AbsenceConnectionPageInfo.startCursor: String
+Absence_AbsenceFiltersInput.endedAt: DateFilterInput  (input)
+Absence_AbsenceFiltersInput.isDraftIncluded: Boolean  (input)
+Absence_AbsenceFiltersInput.partnerId: String  (input)
+Absence_AbsenceFiltersInput.partnerName: StringFilterInput  (input)
+Absence_AbsenceFiltersInput.startedAt: DateFilterInput  (input)
+Absence_AbsenceFiltersInput.statusCode: Int  (input)
+Absence_AbsenceFiltersInput.type: String  (input)
+Absence_AbsenceSortingInput.START_ASC  (enum)
+Absence_AbsenceSortingInput.START_DESC  (enum)
+Absence_AbsenceSortingInput.STATUS_CODE_ASC  (enum)
+Absence_AbsenceSortingInput.STATUS_CODE_DESC  (enum)
+Absence_AbsenceSortingInput.SUBMITTED_AT_ASC  (enum)
+Absence_AbsenceSortingInput.SUBMITTED_AT_DESC  (enum)
+Absence_AbsenceSortingInput.TYPE_ASC  (enum)
+Absence_AbsenceSortingInput.TYPE_DESC  (enum)
+Absence_AbsenceYearBudget.budgetDays: Float!
+Absence_AbsenceYearBudget.id: ID!
+Absence_AbsenceYearBudget.year: Int!
+Absence_ChangeAbsenceStatusInput.absenceId: ID!  (input)
+Absence_ChangeAbsenceStatusInput.status: Int!  (input)
+Absence_CreateAbsenceInput.comment: String  (input)
+Absence_CreateAbsenceInput.end: String!  (input)
+Absence_CreateAbsenceInput.endBudget: String  (input)
+Absence_CreateAbsenceInput.fileUploadUuid: String  (input)
+Absence_CreateAbsenceInput.partnerId: ID!  (input)
+Absence_CreateAbsenceInput.start: String!  (input)
+Absence_CreateAbsenceInput.startBudget: String  (input)
+Absence_CreateAbsenceInput.type: String!  (input)
+Absence_UpdateAbsenceInput.absenceId: ID  (input)
+Absence_UpdateAbsenceInput.comment: String  (input)
+Absence_UpdateAbsenceInput.end: String!  (input)
+Absence_UpdateAbsenceInput.endBudget: String  (input)
+Absence_UpdateAbsenceInput.fileUploadUuid: String  (input)
+Absence_UpdateAbsenceInput.start: String!  (input)
+Absence_UpdateAbsenceInput.startBudget: String  (input)
+Absence_UpdateAbsenceInput.type: String!  (input)
+AbsencesBalances.availableBudget: Float!
+AbsencesBalances.budget: Float!
+AbsencesBalances.notSent: Float!
+AbsencesBalances.plannedBudget: Float!
+AbsencesBalances.requestedBudget: Float!
+AbsencesBalances.totalApprovedBudget: Float!
+AccountingInput.bank_name: String  (input)
+AccountingInput.bic: String  (input)
+AccountingInput.debitor_number: Int  (input)
+AccountingInput.iban: String  (input)
+AccountingInput.ust_id_number: String  (input)
+Accounting_Accounting.bank_name: String
+Accounting_Accounting.bic: String
+Accounting_Accounting.created: DateTime
+Accounting_Accounting.debitor_number: Int
+Accounting_Accounting.iban: String
+Accounting_Accounting.id: Int
+Accounting_Accounting.modified: DateTime
+Accounting_Accounting.ust_id_number: String
+Accounting_BookAccount.created: DateTime
+Accounting_BookAccount.id: Int
+Accounting_BookAccount.modified: DateTime
+Accounting_BookAccount.name: String
+Accounting_BookAccount.skr03_number: Int
+Accounting_BookAccount.skr04_number: Int
+Accounting_BookAccount.type: String
+Accounting_CostCenter.color: String
+Accounting_CostCenter.company: Company
+Accounting_CostCenter.created: DateTime
+Accounting_CostCenter.id: Int
+Accounting_CostCenter.modified: DateTime
+Accounting_CostCenter.name: String
+Accounting_CostCenter.number: String
+Accounting_CostCenter.skr_number: Int
+Accounting_Receipt.company: Company
+Accounting_Receipt.created: DateTime
+Accounting_Receipt.customer: Customer
+Accounting_Receipt.due_date: DateTime
+Accounting_Receipt.export_date: DateTime
+Accounting_Receipt.file_upload: FileUpload
+Accounting_Receipt.id: Int
+Accounting_Receipt.modified: DateTime
+Accounting_Receipt.number: String
+Accounting_Receipt.paid_date: DateTime
+Accounting_Receipt.paid_sum: Float
+Accounting_Receipt.receipt_date: DateTime
+Accounting_Receipt.receipt_positions: [Accounting_ReceiptPosition]
+Accounting_Receipt.status_code: Int
+Accounting_Receipt.tax_id: Int
+Accounting_Receipt.type: String
+Accounting_Receipt.value: Float
+Accounting_ReceiptPosition.book_account: Accounting_BookAccount
+Accounting_ReceiptPosition.cost_center: Accounting_CostCenter
+Accounting_ReceiptPosition.created: DateTime
+Accounting_ReceiptPosition.deleted: Boolean
+Accounting_ReceiptPosition.description: String
+Accounting_ReceiptPosition.id: Int
+Accounting_ReceiptPosition.modified: DateTime
+Accounting_ReceiptPosition.project_match: ProjectMatch
+Accounting_ReceiptPosition.receipt: Accounting_Receipt
+Accounting_ReceiptPosition.value: Float
+Accounting_ReceiptPosition.value_excl_vat: Float
+Accounting_ReceiptPosition.value_incl_vat: Float
+Accounting_ReceiptPosition.vat: Float
+Accounting_ReceiptPosition.vat_incl: Boolean
+Acl.description: String
+Acl.group: String
+Acl.key: String
+Acl.level: String
+Acl.name: String
+Acl.value: String
+Action.data: JSON
+Action.data_action: String
+Action.data_url: String
+Action.href: String
+Action.icon: String
+Action.key: String
+Action.title: String
+Address.basic_address: String
+Address.city: String
+Address.country: Country
+Address.country_id: Int
+Address.created: DateTime
+Address.customer_address: CustomerAddress
+Address.full_address: String
+Address.id: Int
+Address.latitude: Float
+Address.line_1: String
+Address.line_2: String
+Address.longitude: Float
+Address.maps_link: String
+Address.modified: DateTime
+Address.state_id: Int
+Address.street: String
+Address.zipcode: String
+AddressInput.basic_address: String  (input)
+AddressInput.city: String  (input)
+AddressInput.country_id: Int  (input)
+AddressInput.created: DateTime  (input)
+AddressInput.full_address: String  (input)
+AddressInput.id: Int  (input)
+AddressInput.latitude: Float  (input)
+AddressInput.line_1: String  (input)
+AddressInput.line_2: String  (input)
+AddressInput.longitude: Float  (input)
+AddressInput.maps_link: String  (input)
+AddressInput.modified: DateTime  (input)
+AddressInput.state_id: Int  (input)
+AddressInput.street: String  (input)
+AddressInput.zipcode: String  (input)
+Address_Address.city: String!
+Address_Address.country: Country_Country!
+Address_Address.countryId: Int!
+Address_Address.id: Int!
+Address_Address.latitude: Float
+Address_Address.line1: String
+Address_Address.line2: String
+Address_Address.longitude: Float
+Address_Address.street: String!
+Address_Address.zipcode: String!
+Automation_WebhookSyncStatus.created: Int!
+Automation_WebhookSyncStatus.isConfigured: Boolean!
+Automation_WebhookSyncStatus.removed: Int!
+Automation_WebhookSyncStatus.updated: Int!
+CalendarCategoryEnum.absences  (enum)
+CalendarCategoryEnum.all  (enum)
+CalendarCategoryEnum.events  (enum)
+CalendarCategoryEnum.events_jobs  (enum)
+CalendarCategoryEnum.jobs  (enum)
+CalendarEvent.all_day: Boolean
+CalendarEvent.category: CalendarEventCategory
+CalendarEvent.category_id: Int
+CalendarEvent.color: String
+CalendarEvent.created: DateTime
+CalendarEvent.deleted: Boolean
+CalendarEvent.description: String
+CalendarEvent.end: DateTime
+CalendarEvent.full_address: String  @deprecated
+CalendarEvent.id: Int
+CalendarEvent.is_done: Boolean
+CalendarEvent.is_recurring: Boolean
+CalendarEvent.localized_type: String  @deprecated
+CalendarEvent.modified: DateTime
+CalendarEvent.partner_id: Int  @deprecated
+CalendarEvent.partners: [Partner]
+CalendarEvent.project_match: ProjectMatch
+CalendarEvent.project_match_id: Int
+CalendarEvent.provider: String
+CalendarEvent.readonly: Boolean
+CalendarEvent.resources: [CompanyResource]
+CalendarEvent.start: DateTime
+CalendarEvent.title: String
+CalendarEvent.title_lines: [String]  @deprecated
+CalendarEvent.type: String  @deprecated
+CalendarEvent.url: String  @deprecated
+CalendarEventCategories.color: String
+CalendarEventCategories.created: DateTime
+CalendarEventCategories.deleted: Boolean
+CalendarEventCategories.id: Int
+CalendarEventCategories.modified: DateTime
+CalendarEventCategories.name: String
+CalendarEventCategory.color: String
+CalendarEventCategory.created: DateTime
+CalendarEventCategory.deleted: Boolean
+CalendarEventCategory.id: Int
+CalendarEventCategory.modified: DateTime
+CalendarEventCategory.name: String
+CalendarEventInput.all_day: Boolean  (input)
+CalendarEventInput.category_id: Int  (input)
+CalendarEventInput.color: String  (input)
+CalendarEventInput.created: DateTime  (input)
+CalendarEventInput.deleted: Boolean  (input)
+CalendarEventInput.description: String  (input)
+CalendarEventInput.end: DateTime  (input)
+CalendarEventInput.id: Int  (input)
+CalendarEventInput.is_done: Boolean  (input)
+CalendarEventInput.is_recurring: Boolean  (input)
+CalendarEventInput.modified: DateTime  (input)
+CalendarEventInput.partner_ids: [Int]  (input)
+CalendarEventInput.project_match_id: Int  (input)
+CalendarEventInput.provider: String  (input)
+CalendarEventInput.resource_ids: [Int]  (input)
+CalendarEventInput.start: DateTime  (input)
+CalendarEventInput.title: String  (input)
+CalendarEventSelection.all  (enum)
+CalendarEventSelection.own  (enum)
+CalendarImport.created: DateTime
+CalendarImport.id: Int
+CalendarImport.is_hidden: Boolean
+CalendarImport.modified: DateTime
+CalendarImport.resource: String
+CalendarImport.title: String
+CalendarImport.uid: String
+CalendarImport.url: String
+CalendarImportInput.created: DateTime  (input)
+CalendarImportInput.id: Int  (input)
+CalendarImportInput.is_hidden: Boolean  (input)
+CalendarImportInput.modified: DateTime  (input)
+CalendarImportInput.resource: String!  (input)
+CalendarImportInput.title: String!  (input)
+CalendarImportInput.uid: String  (input)
+CalendarImportInput.url: String!  (input)
+CalendarShareLink.calendar_url: String
+CalendarShareLink.created: DateTime
+CalendarShareLink.id: Int
+CalendarShareLink.modified: DateTime
+CalendarShareLink.token: String
+CalendarShareLink.webcal_url: String
+Company.account_holder: String
+Company.address: Address
+Company.address_id: Int
+Company.ai_feature_consent: Boolean
+Company.bank_name: String
+Company.bic: String
+Company.city: String
+Company.company_branches: [CompanyBranch]
+Company.company_logo: Mixed  @deprecated
+Company.cooperation_date: Date
+Company.country: Country  @deprecated
+Company.created: DateTime
+Company.currency: String
+Company.currency_sign: String
+Company.default_fax: String
+Company.default_mobile: String
+Company.default_phone: String
+Company.features: [CompanyFeature]
+Company.founding_date: Date
+Company.general_manager: String
+Company.general_manager_title: String
+Company.hrb_number: String
+Company.iban: String
+Company.id: Int
+Company.is_paid: Boolean
+Company.is_test: Boolean
+Company.layout: String
+Company.legal_form: String
+Company.location_tracking_consent: Boolean
+Company.measures: [Measure]
+Company.modified: DateTime
+Company.name: String
+Company.partners(show_deleted: Boolean): [Partner]
+Company.referral_codes(showInvalid: Boolean): [Referral_ReferralCode]  @deprecated
+Company.signup_wizard: Int
+Company.status_saas: String
+Company.street: String
+Company.support_enabled: Boolean
+Company.tax: String
+Company.ust_id_number: String
+Company.website: String
+Company.zipcode: String
+CompanyBranch.address: Address
+CompanyBranch.created: DateTime
+CompanyBranch.id: Int
+CompanyBranch.marker_color: String
+CompanyBranch.modified: DateTime
+CompanyBranch.name: String
+CompanyBranch.partners(show_deleted: Boolean): [Partner]
+CompanyBranch.radius: Int
+CompanyFeature.created: DateTime
+CompanyFeature.end: Date
+CompanyFeature.id: Int
+CompanyFeature.is_active: Boolean
+CompanyFeature.modified: DateTime
+CompanyFeature.name: String
+CompanyFeature.settings: Mixed
+CompanyFeature.title: String
+CompanyInput.account_holder: String  (input)
+CompanyInput.address: AddressInput  (input)
+CompanyInput.address_id: Int  (input)
+CompanyInput.ai_feature_consent: Boolean  (input)
+CompanyInput.bank_name: String  (input)
+CompanyInput.bic: String  (input)
+CompanyInput.city: String  (input)
+CompanyInput.cooperation_date: Date  (input)
+CompanyInput.created: DateTime  (input)
+CompanyInput.currency: String  (input)
+CompanyInput.currency_sign: String  (input)
+CompanyInput.default_fax: String  (input)
+CompanyInput.default_mobile: String  (input)
+CompanyInput.default_phone: String  (input)
+CompanyInput.founding_date: Date  (input)
+CompanyInput.general_manager: String  (input)
+CompanyInput.general_manager_title: String  (input)
+CompanyInput.hrb_number: String  (input)
+CompanyInput.iban: String  (input)
+CompanyInput.id: Int  (input)
+CompanyInput.is_test: Boolean  (input)
+CompanyInput.layout: String  (input)
+CompanyInput.legal_form: String  (input)
+CompanyInput.location_tracking_consent: Boolean  (input)
+CompanyInput.measures: [Int]  (input)
+CompanyInput.modified: DateTime  (input)
+CompanyInput.name: String  (input)
+CompanyInput.signup_wizard: Int  (input)
+CompanyInput.status_saas: String  (input)
+CompanyInput.street: String  (input)
+CompanyInput.support_enabled: Boolean  (input)
+CompanyInput.tax: String  (input)
+CompanyInput.ust_id_number: String  (input)
+CompanyInput.website: String  (input)
+CompanyInput.zipcode: String  (input)
+CompanyResource.company_branch: CompanyBranch  @deprecated
+CompanyResource.company_id: Int
+CompanyResource.created: DateTime
+CompanyResource.id: Int
+CompanyResource.modified: DateTime
+CompanyResource.name: String
+CompanyResource.resource_type: CompanyResourceType
+CompanyResource.type: String  @deprecated
+CompanyResource.type_id: Int
+CompanyResourceType.company_id: Int
+CompanyResourceType.created: DateTime
+CompanyResourceType.id: Int
+CompanyResourceType.modified: DateTime
+CompanyResourceType.name: String
+Configuration.company_id: Int
+Configuration.company_logo: FileUpload
+Configuration.company_logo_id: Int
+Configuration.country: Country
+Configuration.country_id: Int
+Configuration.created: DateTime
+Configuration.currency: String
+Configuration.design: String
+Configuration.domain: String
+Configuration.favicon: FileUpload
+Configuration.favicon_id: Int
+Configuration.id: Int
+Configuration.instance: Configuration
+Configuration.locale: String
+Configuration.modified: DateTime
+Configuration.name: String
+Configuration.name_html: String
+Configuration.timezone: String
+Country.code: String
+Country.created: DateTime
+Country.currency: String
+Country.id: Int
+Country.modified: DateTime
+Country.name: String
+Country.red_vat: Float
+Country.vat: Float
+CountryState.created: DateTime
+CountryState.id: Int
+CountryState.modified: DateTime
+Country_Country.code: String!
+Country_Country.id: Int!
+Country_Country.name: String!
+Country_Country.vat: Float!
+CreateEmailTemplateInput.body: String!  (input)
+CreateEmailTemplateInput.context: String!  (input)
+CreateEmailTemplateInput.file_upload_id: Int!  (input)
+CreateEmailTemplateInput.name: String!  (input)
+CreateEmailTemplateInput.subject: String!  (input)
+CustomFields_Property.deleted: Boolean!
+CustomFields_Property.hint: String
+CustomFields_Property.label: String!
+CustomFields_Property.options: [String]
+CustomFields_Property.position: Int!
+CustomFields_Property.suffix: String
+CustomFields_Property.type: CustomFields_PropertyTypeEnum!
+CustomFields_Property.unit: String
+CustomFields_Property.uuid: String!
+CustomFields_PropertyInput.hint: String  (input)
+CustomFields_PropertyInput.label: String!  (input)
+CustomFields_PropertyInput.options: [String]  (input)
+CustomFields_PropertyInput.position: Int!  (input)
+CustomFields_PropertyInput.suffix: String  (input)
+CustomFields_PropertyInput.type: CustomFields_PropertyTypeEnum  (input)
+CustomFields_PropertyTypeEnum.checkbox  (enum)
+CustomFields_PropertyTypeEnum.json  (enum)
+CustomFields_PropertyTypeEnum.selection  (enum)
+CustomFields_PropertyTypeEnum.text  (enum)
+CustomFields_PropertyTypeEnum.unit  (enum)  @deprecated
+CustomFields_PropertyTypeEnum.url  (enum)
+CustomFields_PropertyUpdate.hint: String  (input)
+CustomFields_PropertyUpdate.label: String  (input)
+CustomFields_PropertyUpdate.options: [String]  (input)
+CustomFields_PropertyUpdate.position: Int  (input)
+CustomFields_PropertyUpdate.suffix: String  (input)
+CustomFields_PropertyUpdate.uuid: String!  (input)
+CustomFields_PropertyValue.uuid: String!
+CustomFields_PropertyValue.value: String
+CustomFields_PropertyValueInput.propertyUuid: String!  (input)
+CustomFields_PropertyValueInput.value: String  (input)
+CustomFields_Record.companyId: Int!
+CustomFields_Record.createdByUserId: Int!
+CustomFields_Record.lastModifiedByUserId: Int
+CustomFields_Record.properties: [CustomFields_PropertyValue]
+CustomFields_Record.relationId: Int!
+CustomFields_Record.schema: CustomFields_Schema!
+CustomFields_Schema.companyId: Int!
+CustomFields_Schema.createdByUserId: Int!
+CustomFields_Schema.lastModifiedByUserId: Int
+CustomFields_Schema.properties: [CustomFields_Property]
+CustomFields_Schema.relates: CustomFields_SchemaRelationTypeEnum!
+CustomFields_Schema.schemaId: String!
+CustomFields_SchemaRelationTypeEnum.project  (enum)
+Customer.accounting: Accounting_Accounting
+Customer.address: Address
+Customer.address_id: Int
+Customer.birth_date: Date
+Customer.category: String
+Customer.category_name: String
+Customer.company_id: Int
+Customer.company_legal_form: String
+Customer.company_name: String
+Customer.contact_match: ProjectMatch
+Customer.contact_match_id: Int
+Customer.contacts: [Customer]
+Customer.created: DateTime
+Customer.customer_addresses(showDeleted: Boolean, customerAddressIds: [Int], orderBy: String, first: Int, last: Int, offset: Int): [CustomerAddress]
+Customer.email: String
+Customer.first_name: String
+Customer.full_name: String
+Customer.id: Int
+Customer.initial_name: String
+Customer.is_contact_person: Boolean
+Customer.is_deleted: Boolean
+Customer.is_invoice_recipient: Boolean
+Customer.last_name: String
+Customer.leitweg_nr: String
+Customer.modified: DateTime
+Customer.nr: String
+Customer.offer_options: JSON
+Customer.parent_customer: Customer
+Customer.parent_customer_id: Int
+Customer.partner_notes: String
+Customer.phone_fax: String
+Customer.phone_home: String
+Customer.phone_home_formatted: String
+Customer.phone_mobile: String
+Customer.phone_mobile_formatted: String
+Customer.position: String
+Customer.project_matches: [ProjectMatch]
+Customer.reachability: Int
+Customer.reachability_string: String
+Customer.source: String
+Customer.supply_operator: Supply_SupplyOperator
+Customer.title: String
+Customer.title_custom: String
+Customer.type: String
+Customer.url: String
+Customer.user: User
+Customer.user_id: Int
+CustomerAddress.address: Address
+CustomerAddress.address_id: Int
+CustomerAddress.created: DateTime
+CustomerAddress.customer: Customer
+CustomerAddress.customer_id: Int
+CustomerAddress.description: String
+CustomerAddress.id: Int
+CustomerAddress.is_deleted: Boolean
+CustomerAddress.modified: DateTime
+CustomerAddress.title: String
+CustomerAddressInput.address: AddressInput  (input)
+CustomerAddressInput.address_id: Int  (input)
+CustomerAddressInput.created: DateTime  (input)
+CustomerAddressInput.customer_id: Int  (input)
+CustomerAddressInput.description: String  (input)
+CustomerAddressInput.id: Int  (input)
+CustomerAddressInput.is_deleted: Boolean  (input)
+CustomerAddressInput.modified: DateTime  (input)
+CustomerAddressInput.title: String  (input)
+CustomerCategoryEnum.contact  (enum)
+CustomerCategoryEnum.customer  (enum)
+CustomerCategoryEnum.other  (enum)
+CustomerCategoryEnum.partner  (enum)
+CustomerCategoryEnum.supplier  (enum)
+CustomerDocument.actions: [Action]
+CustomerDocument.booking_relevant: Boolean  @deprecated
+CustomerDocument.company: Company
+CustomerDocument.company_id: Int
+CustomerDocument.contact: Customer
+CustomerDocument.contact_id: Int
+CustomerDocument.created: DateTime
+CustomerDocument.currency: String
+CustomerDocument.customer: Customer
+CustomerDocument.customer_document_booking: CustomerDocumentBooking
+CustomerDocument.customer_invoice_id: Int
+CustomerDocument.date: Date
+CustomerDocument.document_links: [DocumentLink]
+CustomerDocument.document_type: Documents_DocumentType
+CustomerDocument.document_type_id: Int
+CustomerDocument.file_upload: FileUpload
+CustomerDocument.file_upload_folder: FileUploadFolder
+CustomerDocument.file_upload_folder_id: Int
+CustomerDocument.file_upload_id: Int
+CustomerDocument.id: Int
+CustomerDocument.is_gaeb: Boolean
+CustomerDocument.link_view: String
+CustomerDocument.localized_type: String  @deprecated
+CustomerDocument.metadata: CustomerDocumentMetadata
+CustomerDocument.modified: DateTime
+CustomerDocument.nr: String
+CustomerDocument.origin_link: Mixed  @deprecated
+CustomerDocument.partner: Partner
+CustomerDocument.partner_id: Int
+CustomerDocument.project_match: ProjectMatch
+CustomerDocument.project_match_id: Int
+CustomerDocument.published_customer_document_draft: Documents_CustomerDocumentDraft
+CustomerDocument.published_customer_document_draft_id: Int
+CustomerDocument.selected_document_id: Int
+CustomerDocument.source: String
+CustomerDocument.source_id: String
+CustomerDocument.status_code: Int
+CustomerDocument.status_name: String
+CustomerDocument.type: String
+CustomerDocument.value: Float
+CustomerDocument.vat: Float
+CustomerDocumentBooking.balance: Float
+CustomerDocumentBooking.created: DateTime
+CustomerDocumentBooking.customer_document: CustomerDocument
+CustomerDocumentBooking.discount_date: Date
+CustomerDocumentBooking.discount_rate: Float
+CustomerDocumentBooking.discount_time: Int
+CustomerDocumentBooking.due_date: Date
+CustomerDocumentBooking.id: Int
+CustomerDocumentBooking.is_open: Boolean
+CustomerDocumentBooking.modified: DateTime
+CustomerDocumentBooking.paid_date: Date
+CustomerDocumentBooking.payments: [Payment]
+CustomerDocumentBooking.show_vat: Boolean
+CustomerDocumentBooking.status: String
+CustomerDocumentBooking.status_name: String
+CustomerDocumentBookingCategoryEnum.none  (enum)
+CustomerDocumentBookingCategoryEnum.photovoltaic  (enum)
+CustomerDocumentBookingCategoryEnum.recipient_tax_debtor  (enum)
+CustomerDocumentInput.booking_relevant: Boolean  (input)
+CustomerDocumentInput.company_id: Int  (input)
+CustomerDocumentInput.contact_id: Int  (input)
+CustomerDocumentInput.created: DateTime  (input)
+CustomerDocumentInput.currency: String  (input)
+CustomerDocumentInput.customer_invoice_id: Int  (input)
+CustomerDocumentInput.date: Date  (input)
+CustomerDocumentInput.document_type_id: Int  (input)
+CustomerDocumentInput.file_upload_folder_id: Int  (input)
+CustomerDocumentInput.file_upload_id: Int  (input)
+CustomerDocumentInput.id: Int  (input)
+CustomerDocumentInput.is_gaeb: Boolean  (input)
+CustomerDocumentInput.link_view: String  (input)
+CustomerDocumentInput.localized_type: String  (input)
+CustomerDocumentInput.metadata: Mixed  (input)
+CustomerDocumentInput.modified: DateTime  (input)
+CustomerDocumentInput.nr: String  (input)
+CustomerDocumentInput.partner_id: Int  (input)
+CustomerDocumentInput.project_match_id: Int  (input)
+CustomerDocumentInput.published_customer_document_draft_id: Int  (input)
+CustomerDocumentInput.selected_document_id: Int  (input)
+CustomerDocumentInput.show_vat: Boolean  (input)
+CustomerDocumentInput.source: String  (input)
+CustomerDocumentInput.source_id: String  (input)
+CustomerDocumentInput.status_code: Int  (input)
+CustomerDocumentInput.status_name: String  (input)
+CustomerDocumentInput.type: String  (input)
+CustomerDocumentInput.use_next_number: Boolean  (input)
+CustomerDocumentInput.value: Float  (input)
+CustomerDocumentInput.vat: Float  (input)
+CustomerDocumentLayoutOption.booking_category: CustomerDocumentBookingCategoryEnum
+CustomerDocumentLayoutOption.disable_unit_price: Boolean
+CustomerDocumentLayoutOption.number_prefix: String
+CustomerDocumentLayoutOption.positions_col_image: Boolean
+CustomerDocumentLayoutOption.positions_order_quantity: Boolean
+CustomerDocumentLayoutOption.project_address_prefix: String
+CustomerDocumentLayoutOption.show_vat: Boolean
+CustomerDocumentLayoutOption.subject_line_mode: CustomerDocumentSubjectLineModeEnum!
+CustomerDocumentLayoutOption.subject_prefix: String
+CustomerDocumentLayoutOption.tax_exempt: Boolean  @deprecated
+CustomerDocumentLayoutOption.text_closing: Documents_SupplyText
+CustomerDocumentLayoutOption.text_preamble: Documents_SupplyText
+CustomerDocumentMetadata.availableStatusTransitions: Documents_AvailableStatusTransition
+CustomerDocumentMetadata.invoice_style: InvoiceStyle
+CustomerDocumentMetadata.is_signed: Boolean
+CustomerDocumentMetadata.payment_relevance_status: CustomerDocumentPaymentRelevanceStatus
+CustomerDocumentMetadata.positions: [CustomerDocumentPosition]
+CustomerDocumentPaymentRelevanceStatus.availableTransitions: [Documents_PaymentRelevanceStatusValue!]!
+CustomerDocumentPaymentRelevanceStatus.created: DateTime
+CustomerDocumentPaymentRelevanceStatus.modified: DateTime
+CustomerDocumentPaymentRelevanceStatus.status: Documents_PaymentRelevanceStatusValue
+CustomerDocumentPosition.cost_center_id: Int
+CustomerDocumentPosition.cost_center_number: String
+CustomerDocumentPosition.name: String
+CustomerDocumentPosition.net_value: Float
+CustomerDocumentPosition.nr: String
+CustomerDocumentPosition.type: String
+CustomerDocumentPosition.vat: Float
+CustomerDocumentSubjectLineModeEnum.projectAddress  (enum)
+CustomerDocumentSubjectLineModeEnum.projectName  (enum)
+CustomerDocumentSubjectLineModeEnum.projectNameAndAddress  (enum)
+CustomerDocumentType.context: [String]
+CustomerDocumentType.has_total_price: Boolean
+CustomerDocumentType.layout_options: CustomerDocumentLayoutOption
+CustomerDocumentType.name: String
+CustomerDocumentType.plural: String
+CustomerDocumentType.prefix: String
+CustomerDocumentType.type: String
+CustomerDocumentType.user_allowed: Boolean
+CustomerDocumentType.user_write_allowed: Boolean
+CustomerInput.address: AddressInput  (input)
+CustomerInput.address_id: Int  (input)
+CustomerInput.birth_date: Date  (input)
+CustomerInput.category: String  (input)
+CustomerInput.category_name: String  (input)
+CustomerInput.company_id: Int  (input)
+CustomerInput.company_legal_form: String  (input)
+CustomerInput.company_name: String  (input)
+CustomerInput.contact_match_id: Int  (input)
+CustomerInput.created: DateTime  (input)
+CustomerInput.email: String  (input)
+CustomerInput.first_name: String  (input)
+CustomerInput.full_name: String  (input)
+CustomerInput.id: Int  (input)
+CustomerInput.initial_name: String  (input)
+CustomerInput.is_contact_person: Boolean  (input)
+CustomerInput.is_deleted: Boolean  (input)
+CustomerInput.is_invoice_recipient: Boolean  (input)
+CustomerInput.last_name: String  (input)
+CustomerInput.leitweg_nr: String  (input)
+CustomerInput.modified: DateTime  (input)
+CustomerInput.nr: String  (input)
+CustomerInput.offer_options: JSON  (input)
+CustomerInput.parent_customer_id: Int  (input)
+CustomerInput.partner_notes: String  (input)
+CustomerInput.phone_fax: String  (input)
+CustomerInput.phone_home: String  (input)
+CustomerInput.phone_home_formatted: String  (input)
+CustomerInput.phone_mobile: String  (input)
+CustomerInput.phone_mobile_formatted: String  (input)
+CustomerInput.position: String  (input)
+CustomerInput.reachability: Int  (input)
+CustomerInput.reachability_string: String  (input)
+CustomerInput.source: String  (input)
+CustomerInput.title: String  (input)
+CustomerInput.title_custom: String  (input)
+CustomerInput.type: String  (input)
+CustomerInput.url: String  (input)
+CustomerInput.user_id: Int  (input)
+Customer_Accounting.bankName: String
+Customer_Accounting.bic: String
+Customer_Accounting.debitorNumber: Int
+Customer_Accounting.iban: String
+Customer_Accounting.id: Int!
+Customer_Accounting.ustIdNumber: String
+Customer_Customer.accounting: Customer_Accounting
+Customer_Customer.address: Address_Address
+Customer_Customer.addressId: Int!
+Customer_Customer.category: Customer_CustomerCategory!
+Customer_Customer.companyLegalForm: String!
+Customer_Customer.companyName: String!
+Customer_Customer.email: String!
+Customer_Customer.firstName: String!
+Customer_Customer.fullName: String!
+Customer_Customer.id: Int!
+Customer_Customer.isDeleted: Boolean!
+Customer_Customer.isHeroWallet: Boolean!
+Customer_Customer.isInvoiceRecipient: Boolean!
+Customer_Customer.lastName: String!
+Customer_Customer.leitwegNr: String
+Customer_Customer.nr: String!
+Customer_Customer.parentCustomerId: Int
+Customer_Customer.phoneFax: String!
+Customer_Customer.phoneHome: String!
+Customer_Customer.phoneMobile: String!
+Customer_Customer.position: String!
+Customer_Customer.title: String!
+Customer_Customer.titleCustom: String!
+Customer_Customer.type: String!
+Customer_CustomerCategory.CONTACT  (enum)
+Customer_CustomerCategory.CUSTOMER  (enum)
+Customer_CustomerCategory.PARTNER  (enum)
+Customer_CustomerCategory.SUPPLIER  (enum)
+DateFilterInput.equals: DateTime  (input)
+DateFilterInput.greaterThan: DateTime  (input)
+DateFilterInput.greaterThanOrEqual: DateTime  (input)
+DateFilterInput.lessThan: DateTime  (input)
+DateFilterInput.lessThanOrEqual: DateTime  (input)
+DocumentLink.created: DateTime
+DocumentLink.document_id: Int
+DocumentLink.field_service_job: FieldService_Job
+DocumentLink.id: Int
+DocumentLink.modified: DateTime
+DocumentLink.target: String
+DocumentLink.target_id: Int
+DocumentLink.target_relation: String
+DocumentLink.target_url: String
+Documents_AddExistingServiceActionInput.insertAfter: String  (input)
+Documents_AddExistingServiceActionInput.quantity: Float  (input)
+Documents_AddExistingServiceActionInput.source: Documents_SourceEnum  (input)
+Documents_AddExistingServiceActionInput.supplyServiceId: Int!  (input)
+Documents_AddExistingWageGroupActionInput.activity: String  (input)
+Documents_AddExistingWageGroupActionInput.serviceUid: String!  (input)
+Documents_AddExistingWageGroupActionInput.timeMinutes: Float  (input)
+Documents_AddExistingWageGroupActionInput.wageGroupId: Int!  (input)
+Documents_AddPositionsFromDocumentActionInput.documentId: Int!  (input)
+Documents_AddPositionsFromDocumentActionInput.fixedItemNumbers: Boolean  (input)
+Documents_AddPositionsFromDocumentActionInput.flowType: String  (input)
+Documents_AddPositionsFromDocumentActionInput.selectedPositions: [String!]!  (input)
+Documents_AddPositionsFromDocumentActionInput.titlePerDocument: Boolean  (input)
+Documents_AddProductPositionActionInput.base_price: Float  (input)
+Documents_AddProductPositionActionInput.description: String  (input)
+Documents_AddProductPositionActionInput.image_url: String  (input)
+Documents_AddProductPositionActionInput.list_price: Float  (input)
+Documents_AddProductPositionActionInput.name: String!  (input)
+Documents_AddProductPositionActionInput.net_price: Float!  (input)
+Documents_AddProductPositionActionInput.nr: String  (input)
+Documents_AddProductPositionActionInput.quantity: Float!  (input)
+Documents_AddProductPositionActionInput.unit_type: String!  (input)
+Documents_AddProductPositionActionInput.vat_percent: Float!  (input)
+Documents_AddProductPositionByIdActionInput.product_id: String!  (input)
+Documents_AddProductPositionByIdActionInput.quantity: Float!  (input)
+Documents_AddTextActionInput.pagebreak: Boolean  (input)
+Documents_AddTextActionInput.text: String!  (input)
+Documents_AddTitleActionInput.insertAfter: String  (input)
+Documents_AddTitleActionInput.pagebreak: Boolean  (input)
+Documents_AddTitleActionInput.text: String!  (input)
+Documents_AddTitleActionInput.tier: Int  (input)
+Documents_AvailableStatusTransition.availableTransitions: [Documents_DocumentStatusCodeOption!]!
+Documents_ClearDocumentDiscountActionInput._: Boolean  (input)
+Documents_ClearPositionsActionInput._: Boolean  (input)
+Documents_CopySalesMetadataActionInput.documentId: Int!  (input)
+Documents_CreateDocumentInput.document_type_id: Int!  (input)
+Documents_CreateDocumentInput.filename: String  (input)
+Documents_CreateDocumentInput.project_match_id: Int!  (input)
+Documents_CreateDocumentInput.publish: Boolean  (input)
+Documents_CreateDocumentInput.with_defaults: Boolean  (input)
+Documents_CreateSupplyServiceActionInput.description: String  (input)
+Documents_CreateSupplyServiceActionInput.ean: String  (input)
+Documents_CreateSupplyServiceActionInput.insert_after: String  (input)
+Documents_CreateSupplyServiceActionInput.is_fixed_net_price: Boolean  (input)
+Documents_CreateSupplyServiceActionInput.manufacturer: String  (input)
+Documents_CreateSupplyServiceActionInput.manufacturer_nr: String  (input)
+Documents_CreateSupplyServiceActionInput.name: String!  (input)
+Documents_CreateSupplyServiceActionInput.net_price_per_unit: Float  (input)
+Documents_CreateSupplyServiceActionInput.nr: String  (input)
+Documents_CreateSupplyServiceActionInput.productPositions: [Documents_UpdateSupplyServiceProductPositionsInput]  (input)
+Documents_CreateSupplyServiceActionInput.quantity: Float!  (input)
+Documents_CreateSupplyServiceActionInput.source: Documents_SourceEnum  (input)
+Documents_CreateSupplyServiceActionInput.unit_type: String!  (input)
+Documents_CreateSupplyServiceActionInput.vat_percent: Float!  (input)
+Documents_CreateSupplyServiceActionInput.wagePositions: [Documents_UpdateSupplyServiceWagePositionInput]  (input)
+Documents_CustomerDocumentDraft.created: DateTime
+Documents_CustomerDocumentDraft.customer_document: CustomerDocument
+Documents_CustomerDocumentDraft.customer_document_id: Int
+Documents_CustomerDocumentDraft.customer_invoice_id: Int  @deprecated
+Documents_CustomerDocumentDraft.data: Mixed
+Documents_CustomerDocumentDraft.date: Date
+Documents_CustomerDocumentDraft.deleted: Boolean
+Documents_CustomerDocumentDraft.description: String
+Documents_CustomerDocumentDraft.document_type_id: Int
+Documents_CustomerDocumentDraft.id: Int
+Documents_CustomerDocumentDraft.is_protected: Boolean
+Documents_CustomerDocumentDraft.modified: DateTime
+Documents_CustomerDocumentDraft.name: String
+Documents_CustomerDocumentDraft.nr: String
+Documents_CustomerDocumentDraft.partner: Partner
+Documents_CustomerDocumentDraft.partner_id: Int
+Documents_CustomerDocumentDraft.status_code: Int
+Documents_CustomerDocumentDraft.type: String
+Documents_CustomerDocumentDraft.value: Float
+Documents_CustomerDocumentNote.created: DateTime!
+Documents_CustomerDocumentNote.customerDocumentId: Int!
+Documents_CustomerDocumentNote.id: Int!
+Documents_CustomerDocumentNote.modified: DateTime!
+Documents_CustomerDocumentNote.note: String!
+Documents_DeleteSupplyProductActionInput.uid: String!  (input)
+Documents_DeleteSupplyServiceActionInput.uid: String!  (input)
+Documents_DiscountValueTypeEnum.FLAT  (enum)
+Documents_DiscountValueTypeEnum.PERCENT  (enum)
+Documents_DocumentBuilderActionInput.add_existing_service: Documents_AddExistingServiceActionInput  (input)
+Documents_DocumentBuilderActionInput.add_existing_wage_group: Documents_AddExistingWageGroupActionInput  (input)
+Documents_DocumentBuilderActionInput.add_positions_from_document: Documents_AddPositionsFromDocumentActionInput  (input)
+Documents_DocumentBuilderActionInput.add_product_position: Documents_AddProductPositionActionInput  (input)
+Documents_DocumentBuilderActionInput.add_product_position_by_id: Documents_AddProductPositionByIdActionInput  (input)
+Documents_DocumentBuilderActionInput.add_text: Documents_AddTextActionInput  (input)
+Documents_DocumentBuilderActionInput.add_title: Documents_AddTitleActionInput  (input)
+Documents_DocumentBuilderActionInput.clear_document_discount: Documents_ClearDocumentDiscountActionInput  (input)
+Documents_DocumentBuilderActionInput.clear_positions: Documents_ClearPositionsActionInput  (input)
+Documents_DocumentBuilderActionInput.copy_sales_metadata: Documents_CopySalesMetadataActionInput  (input)
+Documents_DocumentBuilderActionInput.create_supply_service: Documents_CreateSupplyServiceActionInput  (input)
+Documents_DocumentBuilderActionInput.delete_supply_product: Documents_DeleteSupplyProductActionInput  (input)
+Documents_DocumentBuilderActionInput.delete_supply_service: Documents_DeleteSupplyServiceActionInput  (input)
+Documents_DocumentBuilderActionInput.set_document_discount: Documents_SetDocumentDiscountActionInput  (input)
+Documents_DocumentBuilderActionInput.set_options: Documents_SetOptionsActionInput  (input)
+Documents_DocumentBuilderActionInput.set_recipient: Documents_SetRecipientActionInput  (input)
+Documents_DocumentBuilderActionInput.set_reference_documents: Documents_SetReferenceDocumentsActionInput  (input)
+Documents_DocumentBuilderActionInput.update_supply_product: Documents_UpdateSupplyProductActionInput  (input)
+Documents_DocumentBuilderActionInput.update_supply_service: Documents_UpdateSupplyServiceActionInput  (input)
+Documents_DocumentStatusCode.DELETED  (enum)
+Documents_DocumentStatusCode.DRAFT  (enum)
+Documents_DocumentStatusCode.NEEDS_IMPORT  (enum)
+Documents_DocumentStatusCode.PROCESSING  (enum)
+Documents_DocumentStatusCode.PUBLISHED  (enum)
+Documents_DocumentStatusCode.PUBLISHING  (enum)
+Documents_DocumentStatusCode.PUBLISH_FAILED  (enum)
+Documents_DocumentStatusCode.REJECTED  (enum)
+Documents_DocumentStatusCode.RESEND  (enum)
+Documents_DocumentStatusCode.REVOKED  (enum)
+Documents_DocumentStatusCode.SENT  (enum)
+Documents_DocumentStatusCode.WON  (enum)
+Documents_DocumentStatusCodeOption.label: String!
+Documents_DocumentStatusCodeOption.value: Documents_DocumentStatusCode!
+Documents_DocumentType.base_type: String
+Documents_DocumentType.booking_relevant: Boolean
+Documents_DocumentType.context: [String]
+Documents_DocumentType.created: DateTime
+Documents_DocumentType.file_upload_folder_id: Int
+Documents_DocumentType.has_payment_relevance_status: Boolean
+Documents_DocumentType.has_total_price: Boolean
+Documents_DocumentType.has_valid_payment_setup: Boolean
+Documents_DocumentType.id: Int
+Documents_DocumentType.is_active: Boolean
+Documents_DocumentType.modified: DateTime
+Documents_DocumentType.name: String
+Documents_DocumentType.next_number: String
+Documents_DocumentType.number_range_id: Int
+Documents_DocumentType.options: CustomerDocumentLayoutOption
+Documents_DocumentType.parent_document_type_id: Int
+Documents_DocumentType.user_allowed: Boolean
+Documents_DocumentType.user_write_allowed: Boolean
+Documents_PaymentRelevanceStatusEnum.FULLY_INVOICED  (enum)
+Documents_PaymentRelevanceStatusEnum.NOT_RELEVANT  (enum)
+Documents_PaymentRelevanceStatusEnum.OPEN  (enum)
+Documents_PaymentRelevanceStatusEnum.PARTIALLY_INVOICED  (enum)
+Documents_PaymentRelevanceStatusEnum.READY_TO_INVOICE  (enum)
+Documents_PaymentRelevanceStatusValue.label: String!
+Documents_PaymentRelevanceStatusValue.value: Documents_PaymentRelevanceStatusEnum!
+Documents_SetDocumentDiscountActionInput.label: String  (input)
+Documents_SetDocumentDiscountActionInput.value: Float  (input)
+Documents_SetDocumentDiscountActionInput.valueType: Documents_DiscountValueTypeEnum  (input)
+Documents_SetOptionsActionInput.customBoxText: String  (input)
+Documents_SetOptionsActionInput.projectAddressDisplay: Boolean  (input)
+Documents_SetOptionsActionInput.subjectDisplay: Boolean  (input)
+Documents_SetRecipientActionInput.address_line_1: String  (input)
+Documents_SetRecipientActionInput.address_line_2: String  (input)
+Documents_SetRecipientActionInput.city: String!  (input)
+Documents_SetRecipientActionInput.company_legal_form: String  (input)
+Documents_SetRecipientActionInput.company_name: String!  (input)
+Documents_SetRecipientActionInput.country: String  (input)
+Documents_SetRecipientActionInput.first_name: String!  (input)
+Documents_SetRecipientActionInput.last_name: String!  (input)
+Documents_SetRecipientActionInput.street: String!  (input)
+Documents_SetRecipientActionInput.title: String  (input)
+Documents_SetRecipientActionInput.title_custom: String  (input)
+Documents_SetRecipientActionInput.zipcode: String!  (input)
+Documents_SetReferenceDocumentsActionInput.referenceDocumentIds: [Int!]!  (input)
+Documents_SetReferenceDocumentsActionInput.referenceDocuments: String!  (input)
+Documents_SignatureNodeInput.mime: String  (input)
+Documents_SignatureNodeInput.signature: String  (input)
+Documents_SignatureNodeInput.signatureDate: String  (input)
+Documents_SignatureNodeInput.title: String  (input)
+Documents_SignatureNodeInput.type: String  (input)
+Documents_SignatureNodeInput.uid: String  (input)
+Documents_SourceEnum.API  (enum)
+Documents_SourceEnum.AUTOMATION  (enum)
+Documents_SourceEnum.PARTNER_INTEGRATION  (enum)
+Documents_SourceEnum.WEB_APP  (enum)
+Documents_SupplyCatalog.catalog_key: String
+Documents_SupplyCatalog.company_id: Int
+Documents_SupplyCatalog.created: DateTime
+Documents_SupplyCatalog.id: Int
+Documents_SupplyCatalog.is_default: Boolean
+Documents_SupplyCatalog.modified: DateTime
+Documents_SupplyCatalog.name: String
+Documents_SupplyCatalog.service_connector: String
+Documents_SupplyOperator.company_id: Int
+Documents_SupplyOperator.created: DateTime
+Documents_SupplyOperator.customer: Customer
+Documents_SupplyOperator.customer_id: Int
+Documents_SupplyOperator.id: Int
+Documents_SupplyOperator.modified: DateTime
+Documents_SupplyOperator.name: String
+Documents_SupplyOperator.receiver: Mixed
+Documents_SupplyOperator.service_integrations: [ServiceIntegrations_ServiceIntegration]
+Documents_SupplyOperator.type: String
+Documents_SupplyProduct.base_price: Float
+Documents_SupplyProduct.company_id: Int
+Documents_SupplyProduct.created: DateTime
+Documents_SupplyProduct.default_sales_price_id: Int
+Documents_SupplyProduct.description: String
+Documents_SupplyProduct.ean: String
+Documents_SupplyProduct.file_upload: FileUpload
+Documents_SupplyProduct.file_upload_id: Int
+Documents_SupplyProduct.id: String
+Documents_SupplyProduct.internal_identifier: String
+Documents_SupplyProduct.list_price: Float
+Documents_SupplyProduct.manufacturer: String
+Documents_SupplyProduct.manufacturer_nr: String
+Documents_SupplyProduct.matchcode: String
+Documents_SupplyProduct.modified: DateTime
+Documents_SupplyProduct.name: String
+Documents_SupplyProduct.net_price_per_unit: Float
+Documents_SupplyProduct.nr: String
+Documents_SupplyProduct.price_quantity: Float
+Documents_SupplyProduct.quantity: Float
+Documents_SupplyProduct.quantity_interval: Float
+Documents_SupplyProduct.quantity_min: Float
+Documents_SupplyProduct.supplier_id: String
+Documents_SupplyProduct.supply_operator_id: Int
+Documents_SupplyProduct.supply_product_sales_prices: [Documents_SupplyProductSalesPrice]
+Documents_SupplyProduct.supply_service_id: Int
+Documents_SupplyProduct.time_minutes: Float
+Documents_SupplyProduct.unit_type: String
+Documents_SupplyProduct.vat_percent: Float
+Documents_SupplyProductBaseData.category: String
+Documents_SupplyProductBaseData.company_id: Int
+Documents_SupplyProductBaseData.created: DateTime
+Documents_SupplyProductBaseData.delivery_time: Int
+Documents_SupplyProductBaseData.description: String
+Documents_SupplyProductBaseData.ean: String
+Documents_SupplyProductBaseData.external_url: String
+Documents_SupplyProductBaseData.file_upload: FileUpload
+Documents_SupplyProductBaseData.file_upload_id: Int
+Documents_SupplyProductBaseData.id: Int  @deprecated
+Documents_SupplyProductBaseData.image_src: String
+Documents_SupplyProductBaseData.is_deleted: Boolean
+Documents_SupplyProductBaseData.is_from_product_nexus: Boolean!
+Documents_SupplyProductBaseData.manufacturer: String
+Documents_SupplyProductBaseData.manufacturer_nr: String
+Documents_SupplyProductBaseData.manufacturer_type_name: String
+Documents_SupplyProductBaseData.matchcode: String
+Documents_SupplyProductBaseData.modified: DateTime
+Documents_SupplyProductBaseData.name: String
+Documents_SupplyProductBaseData.price_quantity: Float
+Documents_SupplyProductBaseData.product_id: String
+Documents_SupplyProductBaseData.quantity_interval: Float
+Documents_SupplyProductBaseData.quantity_min: Float
+Documents_SupplyProductBaseData.supplier_id: String
+Documents_SupplyProductBaseData.supply_catalog: Documents_SupplyCatalog
+Documents_SupplyProductBaseData.supply_catalog_id: Int
+Documents_SupplyProductBaseData.unit_type: String
+Documents_SupplyProductBaseDataInput.category: String  (input)
+Documents_SupplyProductBaseDataInput.company_id: Int  (input)
+Documents_SupplyProductBaseDataInput.created: DateTime  (input)
+Documents_SupplyProductBaseDataInput.delivery_time: Float  (input)
+Documents_SupplyProductBaseDataInput.description: String  (input)
+Documents_SupplyProductBaseDataInput.ean: String  (input)
+Documents_SupplyProductBaseDataInput.external_url: String  (input)
+Documents_SupplyProductBaseDataInput.file_upload_id: Int  (input)
+Documents_SupplyProductBaseDataInput.file_upload_uuid: String  (input)
+Documents_SupplyProductBaseDataInput.id: Int  (input)
+Documents_SupplyProductBaseDataInput.image_src: String  (input)
+Documents_SupplyProductBaseDataInput.is_deleted: Boolean  (input)
+Documents_SupplyProductBaseDataInput.manufacturer: String  (input)
+Documents_SupplyProductBaseDataInput.manufacturer_nr: String  (input)
+Documents_SupplyProductBaseDataInput.manufacturer_type_name: String  (input)
+Documents_SupplyProductBaseDataInput.matchcode: String  (input)
+Documents_SupplyProductBaseDataInput.modified: DateTime  (input)
+Documents_SupplyProductBaseDataInput.name: String  (input)
+Documents_SupplyProductBaseDataInput.price_quantity: Float  (input)
+Documents_SupplyProductBaseDataInput.product_id: String  (input)
+Documents_SupplyProductBaseDataInput.quantity_interval: Float  (input)
+Documents_SupplyProductBaseDataInput.quantity_min: Float  (input)
+Documents_SupplyProductBaseDataInput.supplier_id: String  (input)
+Documents_SupplyProductBaseDataInput.supply_catalog_id: Int  (input)
+Documents_SupplyProductBaseDataInput.unit_type: String  (input)
+Documents_SupplyProductSalesPrice.created: DateTime
+Documents_SupplyProductSalesPrice.hasDifferentPrice: Boolean
+Documents_SupplyProductSalesPrice.id: Int
+Documents_SupplyProductSalesPrice.label: String
+Documents_SupplyProductSalesPrice.modified: DateTime
+Documents_SupplyProductSalesPrice.net_price_per_unit: Float
+Documents_SupplyProductSalesPrice.supply_sales_price: Documents_SupplySalesPrice
+Documents_SupplyProductSalesPrice.supply_sales_price_id: Int
+Documents_SupplyProductSalesPriceInput.created: DateTime  (input)
+Documents_SupplyProductSalesPriceInput.hasDifferentPrice: Boolean  (input)
+Documents_SupplyProductSalesPriceInput.id: Int  (input)
+Documents_SupplyProductSalesPriceInput.label: String  (input)
+Documents_SupplyProductSalesPriceInput.modified: DateTime  (input)
+Documents_SupplyProductSalesPriceInput.net_price_per_unit: Float  (input)
+Documents_SupplyProductSalesPriceInput.supply_sales_price_id: Int  (input)
+Documents_SupplyProductVersion.attributes: JSON
+Documents_SupplyProductVersion.base_data: Documents_SupplyProductBaseData
+Documents_SupplyProductVersion.base_price: Float
+Documents_SupplyProductVersion.company_id: Int
+Documents_SupplyProductVersion.created: DateTime
+Documents_SupplyProductVersion.default_sales_price_id: Int
+Documents_SupplyProductVersion.delivery_time: Int
+Documents_SupplyProductVersion.id: Int  @deprecated
+Documents_SupplyProductVersion.internal_identifier: String
+Documents_SupplyProductVersion.is_deleted: Boolean
+Documents_SupplyProductVersion.list_price: Float
+Documents_SupplyProductVersion.modified: DateTime
+Documents_SupplyProductVersion.nr: String
+Documents_SupplyProductVersion.price_quantity: Float
+Documents_SupplyProductVersion.product_id: String
+Documents_SupplyProductVersion.quantity_interval: Float
+Documents_SupplyProductVersion.quantity_min: Float
+Documents_SupplyProductVersion.sales_prices: [Documents_SupplyProductSalesPrice]
+Documents_SupplyProductVersion.stock_materials: [Stock_StockMaterial]
+Documents_SupplyProductVersion.supply_operator: Documents_SupplyOperator
+Documents_SupplyProductVersion.supply_operator_id: Int
+Documents_SupplyProductVersion.supply_surcharges: [Documents_SupplySurcharge]
+Documents_SupplyProductVersion.vat_percent: Float
+Documents_SupplyProductVersionInput.attributes: JSON  (input)
+Documents_SupplyProductVersionInput.base_data: Documents_SupplyProductBaseDataInput!  (input)
+Documents_SupplyProductVersionInput.base_price: Float  (input)
+Documents_SupplyProductVersionInput.company_id: Int  (input)
+Documents_SupplyProductVersionInput.created: DateTime  (input)
+Documents_SupplyProductVersionInput.default_sales_price: Float  (input)
+Documents_SupplyProductVersionInput.default_sales_price_id: Int  (input)
+Documents_SupplyProductVersionInput.delivery_time: Int  (input)
+Documents_SupplyProductVersionInput.id: Int  (input)
+Documents_SupplyProductVersionInput.internal_identifier: String  (input)
+Documents_SupplyProductVersionInput.is_deleted: Boolean  (input)
+Documents_SupplyProductVersionInput.list_price: Float  (input)
+Documents_SupplyProductVersionInput.modified: DateTime  (input)
+Documents_SupplyProductVersionInput.nr: String  (input)
+Documents_SupplyProductVersionInput.price_quantity: Float  (input)
+Documents_SupplyProductVersionInput.product_id: String  (input)
+Documents_SupplyProductVersionInput.quantity_interval: Float  (input)
+Documents_SupplyProductVersionInput.quantity_min: Float  (input)
+Documents_SupplyProductVersionInput.sales_prices: [Documents_SupplyProductSalesPriceInput]  (input)
+Documents_SupplyProductVersionInput.supply_operator_id: Int  (input)
+Documents_SupplyProductVersionInput.vat_percent: Float  (input)
+Documents_SupplySalesPrice.calculation_base: String
+Documents_SupplySalesPrice.created: DateTime
+Documents_SupplySalesPrice.id: Int
+Documents_SupplySalesPrice.is_default: Boolean
+Documents_SupplySalesPrice.label: String
+Documents_SupplySalesPrice.modified: DateTime
+Documents_SupplySalesPrice.name: String
+Documents_SupplySalesPrice.operator: String
+Documents_SupplySalesPrice.sales_change: Float
+Documents_SupplyService.company_id: Int
+Documents_SupplyService.created: DateTime
+Documents_SupplyService.description: String
+Documents_SupplyService.ean: String
+Documents_SupplyService.file_upload: FileUpload
+Documents_SupplyService.id: Int
+Documents_SupplyService.internal_identifier: String
+Documents_SupplyService.is_deleted: Boolean
+Documents_SupplyService.is_fixed_net_price: Boolean
+Documents_SupplyService.manufacturer: String
+Documents_SupplyService.modified: DateTime
+Documents_SupplyService.name: String
+Documents_SupplyService.net_price_per_unit: Float
+Documents_SupplyService.nr: String
+Documents_SupplyService.positions: [Documents_SupplyServicePosition!]
+Documents_SupplyService.quantity: Float
+Documents_SupplyService.time_minutes: Float
+Documents_SupplyService.unit_type: String
+Documents_SupplyService.vat_percent: Float
+Documents_SupplyServiceInput.company_id: Int  (input)
+Documents_SupplyServiceInput.created: DateTime  (input)
+Documents_SupplyServiceInput.description: String  (input)
+Documents_SupplyServiceInput.ean: String  (input)
+Documents_SupplyServiceInput.file_upload_id: Int  (input)
+Documents_SupplyServiceInput.file_upload_uuid: String  (input)
+Documents_SupplyServiceInput.id: Int  (input)
+Documents_SupplyServiceInput.internal_identifier: String  (input)
+Documents_SupplyServiceInput.is_deleted: Boolean  (input)
+Documents_SupplyServiceInput.is_fixed_net_price: Boolean  (input)
+Documents_SupplyServiceInput.manufacturer: String  (input)
+Documents_SupplyServiceInput.modified: DateTime  (input)
+Documents_SupplyServiceInput.name: String  (input)
+Documents_SupplyServiceInput.net_price_per_unit: Float  (input)
+Documents_SupplyServiceInput.nr: String  (input)
+Documents_SupplyServiceInput.product_positions: [Documents_SupplyServiceProductPositionInput!]  (input)
+Documents_SupplyServiceInput.quantity: Float  (input)
+Documents_SupplyServiceInput.time_minutes: Float  (input)
+Documents_SupplyServiceInput.unit_type: String  (input)
+Documents_SupplyServiceInput.vat_percent: Float  (input)
+Documents_SupplyServiceInput.wage_positions: [Documents_SupplyServiceWagePositionInput!]  (input)
+Documents_SupplyServiceProductPositionInput.id: String!  (input)
+Documents_SupplyServiceProductPositionInput.quantity: Float!  (input)
+Documents_SupplyServiceProductPositionInput.selected_sales_price_id: Int  (input)
+Documents_SupplyServiceWagePositionInput.activity: String  (input)
+Documents_SupplyServiceWagePositionInput.id: Int!  (input)
+Documents_SupplyServiceWagePositionInput.quantity: Float!  (input)
+Documents_SupplySurcharge.calculated_value: Float
+Documents_SupplySurcharge.created: DateTime
+Documents_SupplySurcharge.description: String
+Documents_SupplySurcharge.id: Int
+Documents_SupplySurcharge.is_material_dependent: Boolean
+Documents_SupplySurcharge.is_percentual: Boolean
+Documents_SupplySurcharge.modified: DateTime
+Documents_SupplySurcharge.product_id: String
+Documents_SupplySurcharge.value: Float
+Documents_SupplyText.company_id: Int
+Documents_SupplyText.created: DateTime
+Documents_SupplyText.id: Int
+Documents_SupplyText.modified: DateTime
+Documents_SupplyText.text: String
+Documents_SupplyText.title: String
+Documents_SupplyText.type: String
+Documents_UpdateSupplyProductActionInput.base_price: Float  (input)
+Documents_UpdateSupplyProductActionInput.description: String  (input)
+Documents_UpdateSupplyProductActionInput.ean: String  (input)
+Documents_UpdateSupplyProductActionInput.list_price: Float  (input)
+Documents_UpdateSupplyProductActionInput.manufacturer: String  (input)
+Documents_UpdateSupplyProductActionInput.manufacturer_nr: String  (input)
+Documents_UpdateSupplyProductActionInput.name: String  (input)
+Documents_UpdateSupplyProductActionInput.net_price_per_unit: Float  (input)
+Documents_UpdateSupplyProductActionInput.nr: String  (input)
+Documents_UpdateSupplyProductActionInput.quantity: Float  (input)
+Documents_UpdateSupplyProductActionInput.uid: String!  (input)
+Documents_UpdateSupplyProductActionInput.unit_type: String  (input)
+Documents_UpdateSupplyProductActionInput.vat_percent: Float  (input)
+Documents_UpdateSupplyServiceActionInput.description: String  (input)
+Documents_UpdateSupplyServiceActionInput.name: String  (input)
+Documents_UpdateSupplyServiceActionInput.nr: String  (input)
+Documents_UpdateSupplyServiceActionInput.productPositions: [Documents_UpdateSupplyServiceProductPositionsInput]  (input)
+Documents_UpdateSupplyServiceActionInput.quantity: Float  (input)
+Documents_UpdateSupplyServiceActionInput.uid: String!  (input)
+Documents_UpdateSupplyServiceActionInput.unitType: String  (input)
+Documents_UpdateSupplyServiceActionInput.vatPercent: Float  (input)
+Documents_UpdateSupplyServiceActionInput.wagePositions: [Documents_UpdateSupplyServiceWagePositionInput]  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.basePricePerUnit: Float  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.description: String  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.id: String  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.listPricePerUnit: Float  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.name: String  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.netPricePerUnit: Float  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.nr: String  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.quantity: Float!  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.unitType: String  (input)
+Documents_UpdateSupplyServiceProductPositionsInput.vatPercent: Float  (input)
+Documents_UpdateSupplyServiceWagePositionInput.activity: String  (input)
+Documents_UpdateSupplyServiceWagePositionInput.id: Int  (input)
+Documents_UpdateSupplyServiceWagePositionInput.name: String  (input)
+Documents_UpdateSupplyServiceWagePositionInput.timeMinutes: Float!  (input)
+Documents_UpdateSupplyServiceWagePositionInput.unitType: String  (input)
+Documents_UpdateSupplyServiceWagePositionInput.vatPercent: Float  (input)
+Documents_UpdateSupplyServiceWagePositionInput.wagePerHour: Float  (input)
+EmailInput.body: String  (input)
+EmailInput.context: String!  (input)
+EmailInput.context_id: Int!  (input)
+EmailInput.recipient_email: String!  (input)
+EmailInput.subject: String  (input)
+EmailInput.template_id: Int  (input)
+EmailInput.uuids: [String]  (input)
+EmailTemplate.body: String
+EmailTemplate.company: Company
+EmailTemplate.company_id: Int
+EmailTemplate.context: String
+EmailTemplate.created: DateTime
+EmailTemplate.deleted: Boolean
+EmailTemplate.employee_id: Int
+EmailTemplate.extra: String
+EmailTemplate.file_upload: FileUpload
+EmailTemplate.file_upload_id: Int
+EmailTemplate.id: Int
+EmailTemplate.is_protected: Boolean
+EmailTemplate.modified: DateTime
+EmailTemplate.name: String
+EmailTemplate.recipient: String
+EmailTemplate.subject: String
+EmailTemplate_EmailTemplate.body: String!
+EmailTemplate_EmailTemplate.context: EmailTemplate_EmailTemplateContext!
+EmailTemplate_EmailTemplate.id: Int!
+EmailTemplate_EmailTemplate.name: String!
+EmailTemplate_EmailTemplate.subject: String!
+EmailTemplate_EmailTemplateConnection.edges: [EmailTemplate_EmailTemplateConnectionEdge!]
+EmailTemplate_EmailTemplateConnection.pageInfo: EmailTemplate_EmailTemplateConnectionPageInfo!
+EmailTemplate_EmailTemplateConnection.totalCount: Int!
+EmailTemplate_EmailTemplateConnectionEdge.cursor: String!
+EmailTemplate_EmailTemplateConnectionEdge.node: EmailTemplate_EmailTemplate!
+EmailTemplate_EmailTemplateConnectionPageInfo.endCursor: String
+EmailTemplate_EmailTemplateConnectionPageInfo.hasNextPage: Boolean!
+EmailTemplate_EmailTemplateConnectionPageInfo.startCursor: String
+EmailTemplate_EmailTemplateContext.COMPANY  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_CONFIRMATION  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_DELIVERY_NOTE  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_DUNNING  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_GENERIC  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_INFORMATION  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_INVOICE  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_INVOICE_NOTICE  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_LETTER  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_MAINTENANCE  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_MEASUREMENT  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_OFFER  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_ORDER_FORM  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_REPAIR  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_DOCUMENT_REVERSAL_INVOICE  (enum)
+EmailTemplate_EmailTemplateContext.CUSTOMER_PRIVACY  (enum)
+EmailTemplate_EmailTemplateContext.JOB  (enum)
+EmailTemplate_EmailTemplateContext.JOB_CONTACT  (enum)
+EmailTemplate_EmailTemplateContext.MATCH  (enum)
+EmailTemplate_EmailTemplateContext.MATCHING  (enum)
+EmailTemplate_EmailTemplateContext.PARTNER  (enum)
+EmailTemplate_EmailTemplateContext.PARTNER_CUSTOMER  (enum)
+EmailTemplate_EmailTemplateContext.PARTNER_EMPLOYEE  (enum)
+EmailTemplate_EmailTemplateContext.PARTNER_EXTERNAL  (enum)
+EmailTemplate_EmailTemplateContext.PARTNER_PROCESS_FILES  (enum)
+EmailTemplate_EmailTemplateContext.PAYMENT_REMINDER  (enum)
+EmailTemplate_EmailTemplateContext.PROJECT  (enum)
+EmailTemplate_EmailTemplateContext.PROJECT_START  (enum)
+EmailTemplate_EmailTemplateContext.SERVICE_OBJECT  (enum)
+EmailTemplate_EmailTemplateContext.SUBSCRIPTION  (enum)
+EmailTemplate_EmailTemplateContext.SYSTEM  (enum)
+EmailTemplate_EmailTemplateContext.UNKNOWN  (enum)
+EmailTemplate_EmailTemplateFiltersInput.context: StringFilterInput  (input)
+EmailTemplate_EmailTemplateFiltersInput.id: IntFilterInput  (input)
+EmailTemplate_EmailTemplateSortingInput.ID_ASC  (enum)
+EmailTemplate_EmailTemplateSortingInput.ID_DESC  (enum)
+Employee.created: DateTime
+Employee.fax: String
+Employee.first_name: String
+Employee.id: Int
+Employee.last_name: String
+Employee.modified: DateTime
+Employee.phone: String
+Employee.profile_image: FileUpload
+Employees_Absence.budget: Float
+Employees_Absence.comment: String
+Employees_Absence.company: Company
+Employees_Absence.company_id: Int
+Employees_Absence.created: DateTime
+Employees_Absence.duration: Float
+Employees_Absence.end: Date
+Employees_Absence.end_budget: Employees_AbsenceBudgetTypeEnum
+Employees_Absence.file_upload: FileUpload
+Employees_Absence.id: Int
+Employees_Absence.modified: DateTime
+Employees_Absence.partner: Partner
+Employees_Absence.partner_id: Int
+Employees_Absence.start: Date
+Employees_Absence.start_budget: Employees_AbsenceBudgetTypeEnum
+Employees_Absence.status: Employees_AbsenceStatusEnum
+Employees_Absence.type: Employees_AbsenceTypeEnum
+Employees_AbsenceBudgetTypeEnum.full_day  (enum)
+Employees_AbsenceBudgetTypeEnum.half_day  (enum)
+Employees_AbsenceInput.comment: String  (input)
+Employees_AbsenceInput.end: Date!  (input)
+Employees_AbsenceInput.end_budget: Employees_AbsenceBudgetTypeEnum!  (input)
+Employees_AbsenceInput.file_upload_uuid: String  (input)
+Employees_AbsenceInput.id: Int  (input)
+Employees_AbsenceInput.start: Date!  (input)
+Employees_AbsenceInput.start_budget: Employees_AbsenceBudgetTypeEnum!  (input)
+Employees_AbsenceInput.status: Employees_AbsenceStatusEnum!  (input)
+Employees_AbsenceInput.type: Employees_AbsenceTypeEnum!  (input)
+Employees_AbsenceStatusEnum.approved  (enum)
+Employees_AbsenceStatusEnum.deleted  (enum)
+Employees_AbsenceStatusEnum.draft  (enum)
+Employees_AbsenceStatusEnum.rejected  (enum)
+Employees_AbsenceStatusEnum.submitted  (enum)
+Employees_AbsenceTypeEnum.maternity  (enum)
+Employees_AbsenceTypeEnum.overtime_compensation  (enum)
+Employees_AbsenceTypeEnum.paid_special_leave  (enum)
+Employees_AbsenceTypeEnum.parental_leave  (enum)
+Employees_AbsenceTypeEnum.sick  (enum)
+Employees_AbsenceTypeEnum.sick_child  (enum)
+Employees_AbsenceTypeEnum.sick_note_multiple  (enum)
+Employees_AbsenceTypeEnum.sick_note_once  (enum)
+Employees_AbsenceTypeEnum.unpaid_leave  (enum)
+Employees_AbsenceTypeEnum.vacation  (enum)
+Employees_PartnerBirthday.company_id: Int
+Employees_PartnerBirthday.next_birthday: Date
+Employees_PartnerBirthday.partner: Partner
+Employees_PartnerBirthday.partner_id: Int
+Employees_TimeTrackingBalance.absent: Int
+Employees_TimeTrackingBalance.confirmed: Int
+Employees_TimeTrackingBalance.expected: Int
+Employees_TimeTrackingBalance.not_sent: Int
+Employees_TimeTrackingBalance.overtime: Int
+Employees_TimeTrackingBalance.requested: Int
+Employees_TimeTrackingBalance.total: Int
+Employees_TimeTrackingBalance.total_unconfirmed: Int
+Employees_TimeTrackingBalance.waiting_for_confirmation: Int
+Employees_TrackingTime.category: String  @deprecated
+Employees_TrackingTime.category_name: String  @deprecated
+Employees_TrackingTime.comment: String
+Employees_TrackingTime.company_id: Int
+Employees_TrackingTime.created: DateTime
+Employees_TrackingTime.customer_documents: [CustomerDocument]
+Employees_TrackingTime.duration_in_seconds: Int
+Employees_TrackingTime.end: DateTime
+Employees_TrackingTime.ephemeral_id: Mixed  @deprecated
+Employees_TrackingTime.field_service_job_id: Int
+Employees_TrackingTime.id: Int
+Employees_TrackingTime.is_autogenerated: Boolean
+Employees_TrackingTime.location: TimeTracking_TrackingTimeLocation
+Employees_TrackingTime.modified: DateTime
+Employees_TrackingTime.partner: Partner
+Employees_TrackingTime.partner_id: Int
+Employees_TrackingTime.project_match: ProjectMatch
+Employees_TrackingTime.project_match_id: Int
+Employees_TrackingTime.start: DateTime
+Employees_TrackingTime.status_code: Int
+Employees_TrackingTime.tracking_region_id: Int
+Employees_TrackingTime.tracking_times_category: Employees_TrackingTimesCategory
+Employees_TrackingTime.tracking_times_category_id: Int
+Employees_TrackingTime.tracking_workday: Employees_TrackingWorkday
+Employees_TrackingTime.tracking_workday_id: Int
+Employees_TrackingTime.uuid: String
+Employees_TrackingTimeInput.comment: String  (input)
+Employees_TrackingTimeInput.company_id: Int  (input)
+Employees_TrackingTimeInput.created: DateTime  (input)
+Employees_TrackingTimeInput.duration_in_seconds: Int  (input)
+Employees_TrackingTimeInput.end: DateTime  (input)
+Employees_TrackingTimeInput.field_service_job_id: Int  (input)
+Employees_TrackingTimeInput.id: Int  (input)
+Employees_TrackingTimeInput.is_autogenerated: Boolean  (input)
+Employees_TrackingTimeInput.modified: DateTime  (input)
+Employees_TrackingTimeInput.partner_id: Int  (input)
+Employees_TrackingTimeInput.project_match_id: Int  (input)
+Employees_TrackingTimeInput.start: DateTime  (input)
+Employees_TrackingTimeInput.status_code: Int  (input)
+Employees_TrackingTimeInput.tracking_region_id: Int  (input)
+Employees_TrackingTimeInput.tracking_times_category_id: Int  (input)
+Employees_TrackingTimeInput.tracking_workday_id: Int  (input)
+Employees_TrackingTimeInput.uuid: String  (input)
+Employees_TrackingTimeStatusEnum.confirmed  (enum)
+Employees_TrackingTimeStatusEnum.deleted  (enum)
+Employees_TrackingTimeStatusEnum.new  (enum)
+Employees_TrackingTimeStatusEnum.submitted  (enum)
+Employees_TrackingTimes.comment: String
+Employees_TrackingTimes.company_id: Int
+Employees_TrackingTimes.created: DateTime
+Employees_TrackingTimes.customer_documents: [CustomerDocument]
+Employees_TrackingTimes.duration_in_seconds: Int
+Employees_TrackingTimes.end: DateTime
+Employees_TrackingTimes.ephemeral_id: Mixed  @deprecated
+Employees_TrackingTimes.field_service_job_id: Int
+Employees_TrackingTimes.id: Int
+Employees_TrackingTimes.is_autogenerated: Boolean
+Employees_TrackingTimes.location: TimeTracking_TrackingTimeLocation
+Employees_TrackingTimes.modified: DateTime
+Employees_TrackingTimes.partner: Partner
+Employees_TrackingTimes.partner_id: Int
+Employees_TrackingTimes.project_match: ProjectMatch
+Employees_TrackingTimes.project_match_id: Int
+Employees_TrackingTimes.start: DateTime
+Employees_TrackingTimes.status_code: Int
+Employees_TrackingTimes.tracking_region_id: Int
+Employees_TrackingTimes.tracking_times_category: Employees_TrackingTimesCategory
+Employees_TrackingTimes.tracking_times_category_id: Int
+Employees_TrackingTimes.tracking_workday: Employees_TrackingWorkday
+Employees_TrackingTimes.tracking_workday_id: Int
+Employees_TrackingTimes.uuid: String
+Employees_TrackingTimesCategory.created: DateTime
+Employees_TrackingTimesCategory.description: String
+Employees_TrackingTimesCategory.id: Int
+Employees_TrackingTimesCategory.internal_name: String
+Employees_TrackingTimesCategory.is_active: Boolean
+Employees_TrackingTimesCategory.is_protected: Boolean
+Employees_TrackingTimesCategory.is_working_time: Boolean
+Employees_TrackingTimesCategory.modified: DateTime
+Employees_TrackingTimesCategory.name: String
+Employees_TrackingWorkday.break_time: Int
+Employees_TrackingWorkday.created: DateTime
+Employees_TrackingWorkday.daily_target: Int
+Employees_TrackingWorkday.date: Date
+Employees_TrackingWorkday.end: DateTime
+Employees_TrackingWorkday.id: Int
+Employees_TrackingWorkday.is_break_rule_violated: Boolean
+Employees_TrackingWorkday.modified: DateTime
+Employees_TrackingWorkday.overtime: Int
+Employees_TrackingWorkday.partner_id: Int
+Employees_TrackingWorkday.start: DateTime
+Employees_TrackingWorkday.status_code: Int
+Employees_TrackingWorkday.tracking_times(orderBy: String, first: Int, last: Int, offset: Int): [Employees_TrackingTimes]
+Employees_TrackingWorkday.worked_time: Int
+FieldService_Checklist.author_partner: Mixed  @deprecated
+FieldService_Checklist.author_partner_id: Int
+FieldService_Checklist.company_id: Int
+FieldService_Checklist.created: DateTime
+FieldService_Checklist.data: JSON
+FieldService_Checklist.field_service_job_id: Int
+FieldService_Checklist.id: Int
+FieldService_Checklist.modified: DateTime
+FieldService_Checklist.name: String
+FieldService_Checklist.partner: Partner
+FieldService_Checklist.partner_id: Int
+FieldService_Checklist.project_match_id: Int
+FieldService_Checklist.status: String
+FieldService_ChecklistInput.author_partner_id: Int  (input)
+FieldService_ChecklistInput.company_id: Int  (input)
+FieldService_ChecklistInput.created: DateTime  (input)
+FieldService_ChecklistInput.data: JSON  (input)
+FieldService_ChecklistInput.field_service_job_id: Int  (input)
+FieldService_ChecklistInput.id: Int  (input)
+FieldService_ChecklistInput.modified: DateTime  (input)
+FieldService_ChecklistInput.name: String  (input)
+FieldService_ChecklistInput.partner_id: Int  (input)
+FieldService_ChecklistInput.project_match_id: Int  (input)
+FieldService_ChecklistInput.status: String  (input)
+FieldService_ChecklistTemplate.created: DateTime
+FieldService_ChecklistTemplate.data: JSON
+FieldService_ChecklistTemplate.description: String
+FieldService_ChecklistTemplate.id: Int
+FieldService_ChecklistTemplate.modified: DateTime
+FieldService_ChecklistTemplate.name: String
+FieldService_ChecklistTemplateInput.created: DateTime  (input)
+FieldService_ChecklistTemplateInput.data: JSON  (input)
+FieldService_ChecklistTemplateInput.description: String  (input)
+FieldService_ChecklistTemplateInput.id: Int  (input)
+FieldService_ChecklistTemplateInput.modified: DateTime  (input)
+FieldService_ChecklistTemplateInput.name: String  (input)
+FieldService_Job.address: Address
+FieldService_Job.address_id: Int
+FieldService_Job.checklists: [FieldService_Checklist]
+FieldService_Job.company: Company
+FieldService_Job.company_id: Int
+FieldService_Job.contact: Customer
+FieldService_Job.contact_id: Int
+FieldService_Job.created: DateTime
+FieldService_Job.customer: Customer
+FieldService_Job.customer_id: Int
+FieldService_Job.description: String
+FieldService_Job.display_nr: String
+FieldService_Job.documents(file_upload_folder_ids: [Int], document_type_ids: [Int], orderBy: String, first: Int, last: Int, offset: Int): [CustomerDocument]
+FieldService_Job.end: DateTime
+FieldService_Job.field_service_checklists(orderBy: String, first: Int, last: Int, offset: Int): [FieldService_Checklist]
+FieldService_Job.file_uploads(categories: [String], image_categories: [String], is_deleted: Boolean, orderBy: String, first: Int, last: Int, offset: Int): [FileUpload]
+FieldService_Job.file_uploads_count: Int
+FieldService_Job.histories(orderBy: String, first: Int, last: Int, offset: Int): [History]
+FieldService_Job.id: Int
+FieldService_Job.localized_type: String
+FieldService_Job.modified: DateTime
+FieldService_Job.partners: [Partner]
+FieldService_Job.project_match: ProjectMatch
+FieldService_Job.project_match_id: Int
+FieldService_Job.start: DateTime
+FieldService_Job.status_code: Int
+FieldService_Job.status_name: String
+FieldService_Job.title: String
+FieldService_Job.tracking_times(status_code: [Int], category: [String], orderBy: String, first: Int, last: Int, offset: Int): [Employees_TrackingTime]
+FieldService_Job.type: String
+FieldService_JobInput.address_id: Int  (input)
+FieldService_JobInput.company_id: Int  (input)
+FieldService_JobInput.contact_id: Int  (input)
+FieldService_JobInput.created: DateTime  (input)
+FieldService_JobInput.customer_id: Int  (input)
+FieldService_JobInput.description: String  (input)
+FieldService_JobInput.display_nr: String  (input)
+FieldService_JobInput.end: DateTime  (input)
+FieldService_JobInput.id: Int  (input)
+FieldService_JobInput.localized_type: String  (input)
+FieldService_JobInput.modified: DateTime  (input)
+FieldService_JobInput.partners: [Int]  (input)
+FieldService_JobInput.project_match_id: Int  (input)
+FieldService_JobInput.service_object_id: Int  (input)
+FieldService_JobInput.start: DateTime  (input)
+FieldService_JobInput.status_code: Int  (input)
+FieldService_JobInput.status_name: String  (input)
+FieldService_JobInput.title: String  (input)
+FieldService_JobInput.type: String  (input)
+FieldService_ServiceObject.address: Address
+FieldService_ServiceObject.address_id: Int
+FieldService_ServiceObject.company_id: Int
+FieldService_ServiceObject.contact_id: Int
+FieldService_ServiceObject.created: DateTime
+FieldService_ServiceObject.customer: Customer
+FieldService_ServiceObject.customer_id: Int
+FieldService_ServiceObject.id: Int
+FieldService_ServiceObject.last_action: String
+FieldService_ServiceObject.modified: DateTime
+FieldService_ServiceObject.name: String
+FieldService_ServiceObject.partner: Partner
+FieldService_ServiceObject.partner_id: Int
+FieldService_ServiceObject.project_match: ProjectMatch
+FieldService_ServiceObject.project_match_id: Int
+FieldService_ServiceObject.recurring_action: String
+FieldService_ServiceObject.recurring_end_num: Int
+FieldService_ServiceObject.recurring_end_period: String
+FieldService_ServiceObject.recurring_last: Date
+FieldService_ServiceObject.recurring_next: Date
+FieldService_ServiceObject.recurring_num: Int
+FieldService_ServiceObject.recurring_period: String
+FieldService_ServiceObject.recurring_start: Date
+FieldService_ServiceObject.reminder_last: Date
+FieldService_ServiceObject.reminder_next: Date
+FieldService_ServiceObject.reminder_num: Int
+FieldService_ServiceObject.reminder_period: String
+FieldService_ServiceObject.service_object_id: Mixed  @deprecated
+FieldService_ServiceObject.status: String
+FieldService_ServiceObjectInput.address_id: Int  (input)
+FieldService_ServiceObjectInput.company_id: Int  (input)
+FieldService_ServiceObjectInput.contact_id: Int  (input)
+FieldService_ServiceObjectInput.created: DateTime  (input)
+FieldService_ServiceObjectInput.customer_id: Int  (input)
+FieldService_ServiceObjectInput.id: Int  (input)
+FieldService_ServiceObjectInput.last_action: String  (input)
+FieldService_ServiceObjectInput.modified: DateTime  (input)
+FieldService_ServiceObjectInput.name: String  (input)
+FieldService_ServiceObjectInput.partner_id: Int  (input)
+FieldService_ServiceObjectInput.project_match_id: Int  (input)
+FieldService_ServiceObjectInput.recurring_action: String  (input)
+FieldService_ServiceObjectInput.recurring_end_num: Int  (input)
+FieldService_ServiceObjectInput.recurring_end_period: String  (input)
+FieldService_ServiceObjectInput.recurring_last: Date  (input)
+FieldService_ServiceObjectInput.recurring_next: Date  (input)
+FieldService_ServiceObjectInput.recurring_num: Int  (input)
+FieldService_ServiceObjectInput.recurring_period: String  (input)
+FieldService_ServiceObjectInput.recurring_start: Date  (input)
+FieldService_ServiceObjectInput.reminder_last: Date  (input)
+FieldService_ServiceObjectInput.reminder_next: Date  (input)
+FieldService_ServiceObjectInput.reminder_num: Int  (input)
+FieldService_ServiceObjectInput.reminder_period: String  (input)
+FieldService_ServiceObjectInput.status: String  (input)
+FileUpload.category: String
+FileUpload.created: DateTime
+FileUpload.customer_document: CustomerDocument
+FileUpload.file_upload_links: [FileUploadLink]
+FileUpload.file_upload_matches: [FileUploadMatch]
+FileUpload.filename: String
+FileUpload.icon: String
+FileUpload.id: Int
+FileUpload.image_category: String
+FileUpload.is_deleted: Boolean
+FileUpload.modified: DateTime
+FileUpload.preview_available: Boolean
+FileUpload.project_id: Int
+FileUpload.section: String
+FileUpload.size: Int
+FileUpload.src: String  @deprecated
+FileUpload.temporary_url(expires: Int): String
+FileUpload.thumbnails(formats: [ThumbnailFormat]): [Thumbnail]
+FileUpload.type: String
+FileUpload.url: String
+FileUpload.url_download: String
+FileUpload.uuid: String
+FileUploadAssociationInput.file_upload_uuid: String!  (input)
+FileUploadAssociationInput.filename: String  (input)
+FileUploadAssociationInput.image_category: String  (input)
+FileUploadAssociationInput.target: LinkTargetEnum  (input)
+FileUploadAssociationInput.target_id: Int!  (input)
+FileUploadFolder.company_id: Int
+FileUploadFolder.created: DateTime
+FileUploadFolder.id: Int
+FileUploadFolder.is_default_visible: Boolean
+FileUploadFolder.is_deleted: Boolean
+FileUploadFolder.modified: DateTime
+FileUploadFolder.name: String
+FileUploadFolder.type: String
+FileUploadFolder_FileUploadFolder.companyId: Int!
+FileUploadFolder_FileUploadFolder.createdAt: DateTime!
+FileUploadFolder_FileUploadFolder.id: ID!
+FileUploadFolder_FileUploadFolder.isDefaultVisible: Boolean!
+FileUploadFolder_FileUploadFolder.isDeleted: Boolean!
+FileUploadFolder_FileUploadFolder.modifiedAt: DateTime!
+FileUploadFolder_FileUploadFolder.name: String!
+FileUploadFolder_FileUploadFolder.type: String!
+FileUploadFolder_FileUploadFolderConnection.edges: [FileUploadFolder_FileUploadFolderConnectionEdge!]
+FileUploadFolder_FileUploadFolderConnection.pageInfo: FileUploadFolder_FileUploadFolderConnectionPageInfo!
+FileUploadFolder_FileUploadFolderConnection.totalCount: Int!
+FileUploadFolder_FileUploadFolderConnectionEdge.cursor: String!
+FileUploadFolder_FileUploadFolderConnectionEdge.node: FileUploadFolder_FileUploadFolder!
+FileUploadFolder_FileUploadFolderConnectionPageInfo.endCursor: String
+FileUploadFolder_FileUploadFolderConnectionPageInfo.hasNextPage: Boolean!
+FileUploadFolder_FileUploadFolderConnectionPageInfo.startCursor: String
+FileUploadFolder_FileUploadFolderFiltersInput.name: StringFilterInput  (input)
+FileUploadFolder_FileUploadFolderSortingInput.CREATED_ASC  (enum)
+FileUploadFolder_FileUploadFolderSortingInput.CREATED_DESC  (enum)
+FileUploadFolder_FileUploadFolderSortingInput.NAME_ASC  (enum)
+FileUploadFolder_FileUploadFolderSortingInput.NAME_DESC  (enum)
+FileUploadLink.created: DateTime
+FileUploadLink.customer_id: Int
+FileUploadLink.file_upload: FileUpload
+FileUploadLink.file_upload_id: Int
+FileUploadLink.id: Int
+FileUploadLink.modified: DateTime
+FileUploadLink.project_match_id: Int
+FileUploadLink.target: String
+FileUploadLink.target_id: Int
+FileUploadLink.target_relation: String
+FileUploadMatch.created: DateTime
+FileUploadMatch.file_upload_id: Int
+FileUploadMatch.id: Int
+FileUploadMatch.modified: DateTime
+FileUploadMatch.project_match_id: Int
+FileUpload_FileUpload.category: String
+FileUpload_FileUpload.companyId: Int
+FileUpload_FileUpload.created: DateTime!
+FileUpload_FileUpload.downloadUrl: String!
+FileUpload_FileUpload.filename: String!
+FileUpload_FileUpload.id: Int!
+FileUpload_FileUpload.imageCategory: String
+FileUpload_FileUpload.modified: DateTime!
+FileUpload_FileUpload.projectId: Int
+FileUpload_FileUpload.section: String
+FileUpload_FileUpload.size: Int
+FileUpload_FileUpload.src: String
+FileUpload_FileUpload.thumbnails: FileUpload_Thumbnails
+FileUpload_FileUpload.type: String
+FileUpload_FileUpload.url: String!
+FileUpload_FileUpload.uuid: String!
+FileUpload_FileUploadConnection.edges: [FileUpload_FileUploadConnectionEdge!]
+FileUpload_FileUploadConnection.pageInfo: FileUpload_FileUploadConnectionPageInfo!
+FileUpload_FileUploadConnection.totalCount: Int!
+FileUpload_FileUploadConnectionEdge.cursor: String!
+FileUpload_FileUploadConnectionEdge.node: FileUpload_FileUpload!
+FileUpload_FileUploadConnectionPageInfo.endCursor: String
+FileUpload_FileUploadConnectionPageInfo.hasNextPage: Boolean!
+FileUpload_FileUploadConnectionPageInfo.startCursor: String
+FileUpload_FileUploadFiltersInput.category: StringFilterInput  (input)
+FileUpload_FileUploadFiltersInput.created: DateFilterInput  (input)
+FileUpload_FileUploadFiltersInput.filename: StringFilterInput  (input)
+FileUpload_FileUploadFiltersInput.imageCategory: StringFilterInput  (input)
+FileUpload_FileUploadFiltersInput.projectMatchId: IntFilterInput  (input)
+FileUpload_FileUploadFiltersInput.uuid: StringFilterInput  (input)
+FileUpload_FileUploadSortingInput.CREATED_ASC  (enum)
+FileUpload_FileUploadSortingInput.CREATED_DESC  (enum)
+FileUpload_FileUploadSortingInput.FILENAME_ASC  (enum)
+FileUpload_FileUploadSortingInput.FILENAME_DESC  (enum)
+FileUpload_FileUploadSortingInput.ID_ASC  (enum)
+FileUpload_FileUploadSortingInput.ID_DESC  (enum)
+FileUpload_Thumbnails.fit1024: String
+FileUpload_Thumbnails.fit128: String
+FileUpload_Thumbnails.fit256: String
+FileUpload_Thumbnails.fit512: String
+FileUpload_Thumbnails.fit64: String
+FileUpload_Thumbnails.logoM: String
+History.additional_file_uploads: [FileUpload]
+History.associated_outbox_mail: OutboxMail
+History.associated_outbox_mail_id: Int
+History.author_name: String!
+History.created: DateTime
+History.custom_text: String
+History.custom_title: String
+History.id: Int
+History.is_editable: Boolean
+History.modified: DateTime
+History.role_visibility: String
+History.target: String
+History.target_company: Company
+History.target_company_id: Int
+History.target_id: Int
+History.target_job: FieldService_Job
+History.target_project: Project  @deprecated
+History.target_project_id: Int  @deprecated
+History.target_project_match: ProjectMatch
+History.target_project_match_id: Int
+History.target_user: User  @deprecated
+History.target_user_id: Int  @deprecated
+History.type: String  @deprecated
+History.type_code: Int
+History.user: User
+History.user_id: Int
+History.weather_attachment: HistoryWeatherAttachment
+HistoryTargetEnum.field_service_job  (enum)
+HistoryTargetEnum.project_match  (enum)
+HistoryWeatherAttachment.description: String
+HistoryWeatherAttachment.emoji: String
+HistoryWeatherAttachment.icon: String
+HistoryWeatherAttachment.main: String
+HistoryWeatherAttachment.temp: Float
+HistoryWeatherAttachment.wind: Float
+Holiday.country: Country
+Holiday.created: DateTime
+Holiday.date: Date
+Holiday.description: String
+Holiday.holiday: Boolean
+Holiday.id: Int
+Holiday.modified: DateTime
+Holiday.name: String
+Holiday.state: CountryState
+Holiday.state_id: Int
+IntFilterInput.equals: Int  (input)
+IntFilterInput.equalsAny: [Int]  (input)
+IntFilterInput.greaterThan: Int  (input)
+IntFilterInput.greaterThanOrEqual: Int  (input)
+IntFilterInput.lessThan: Int  (input)
+IntFilterInput.lessThanOrEqual: Int  (input)
+InvoiceStyle.cumulative  (enum)
+InvoiceStyle.downpayment  (enum)
+InvoiceStyle.full  (enum)
+InvoiceStyle.parted  (enum)
+Leads_ProjectLead.anonymized_address: String
+Leads_ProjectLead.city: String
+Leads_ProjectLead.created: DateTime
+Leads_ProjectLead.customer_name: String
+Leads_ProjectLead.display_id: String
+Leads_ProjectLead.file_uploads(categories: [String], image_categories: [String], orderBy: String, first: Int, last: Int, offset: Int): [FileUpload]
+Leads_ProjectLead.id: Int
+Leads_ProjectLead.marked_company: Boolean
+Leads_ProjectLead.measure: Measure
+Leads_ProjectLead.modified: DateTime
+Leads_ProjectLead.partner: Partner
+Leads_ProjectLead.partner_notes: String
+Leads_ProjectLead.project_id: Int
+Leads_ProjectLead.project_nr: String
+Leads_ProjectLead.zipcode: String
+LinkTargetEnum.ava_project  (enum)
+LinkTargetEnum.field_service_checklist  (enum)
+LinkTargetEnum.field_service_job  (enum)
+LinkTargetEnum.project_match  (enum)
+LogbookEntryInput.custom_text: String!  (input)
+LogbookEntryInput.role_visibility: [String]  (input)
+LogbookEntryInput.target: HistoryTargetEnum  (input)
+LogbookEntryInput.target_id: Int  (input)
+LogbookEntryInput.target_users: [Int]  (input)
+LogbookEntryInput.type_code: Int  (input)
+Measure.company_description: String
+Measure.created: DateTime
+Measure.id: Int
+Measure.modified: DateTime
+Measure.name: String
+Measure.parent_measure_id: Int
+Measure.projects: [Project]
+Measure.short: String
+Measure_Measure.id: Int!
+Measure_Measure.name: String
+Measure_Measure.short: String
+Mutation.Absence_ChangeAbsenceStatus(input: Absence_ChangeAbsenceStatusInput!): Absence_Absence
+Mutation.Absence_CreateAbsence(input: Absence_CreateAbsenceInput!): Absence_Absence
+Mutation.Absence_UpdateAbsence(input: Absence_UpdateAbsenceInput!): Absence_Absence
+Mutation.Automation_SyncWebhooks: Automation_WebhookSyncStatus!
+Mutation.FileUploadFolder_CreateFileUploadFolder(name: String!, isDefaultVisible: Boolean): FileUploadFolder_FileUploadFolder
+Mutation.FileUploadFolder_DeleteFileUploadFolder(id: ID!): FileUploadFolder_FileUploadFolder
+Mutation.FileUploadFolder_UpdateFileUploadFolder(id: ID!, name: String, isDefaultVisible: Boolean): FileUploadFolder_FileUploadFolder
+Mutation.Receipt_ApproveReceipt(input: Receipt_ApproveReceiptInput!): Receipt_Receipt!
+Mutation.Receipt_CreateReceipt(input: Receipt_CreateReceiptInput!): Receipt_Receipt
+Mutation.Receipt_DeleteReceipt(id: Int!): Receipt_Receipt
+Mutation.Receipt_SetPositionDivision(input: Receipt_SetPositionDivisionInput!): Receipt_Receipt!
+Mutation.Receipt_UpdateReceipt(input: Receipt_UpdateReceiptInput!): Receipt_Receipt
+Mutation.WageGroup_DeleteWageGroup(input: WageGroup_DeleteWageGroupInput!): WageGroup_DeleteWageGroupPayload
+Mutation.WageGroup_SaveWageGroup(input: WageGroup_SaveWageGroupInput!): WageGroup_WageGroup
+Mutation.add_custom_fields_to_schema(properties: [CustomFields_PropertyInput], schemaId: String!): CustomFields_Schema
+Mutation.add_field_service_job_assignment(job_id: Int, partner_id: Int): FieldService_Job
+Mutation.add_logbook_entry(logbook_entry: LogbookEntryInput): History
+Mutation.add_partner(partner: PartnerInput): Partner
+Mutation.add_project_match_assignments(project_match_id: Int, assigned_user_ids: [Int]): ProjectMatch
+Mutation.add_weather_logbook_entry(project_match_id: Int): History
+Mutation.associate_file_uploads(associations: [FileUploadAssociationInput!]!): [FileUpload!]!
+Mutation.create_absence(absence: Employees_AbsenceInput): Employees_Absence
+Mutation.create_calendar_event(calendar_event: CalendarEventInput): CalendarEvent  @deprecated
+Mutation.create_calendar_import(calendar_import: CalendarImportInput, partner_ids: [Int]): CalendarImport
+Mutation.create_calendar_share_link(categories: CalendarCategoryEnum, events: CalendarEventSelection): CalendarShareLink
+Mutation.create_contact(findExisting: Boolean, contact: CustomerInput, accounting: AccountingInput): Customer
+Mutation.create_custom_field_schema(relates: CustomFields_SchemaRelationTypeEnum!): CustomFields_Schema
+Mutation.create_customer_address(customer_address: CustomerAddressInput, findExisting: Boolean): CustomerAddress
+Mutation.create_document(input: Documents_CreateDocumentInput!, actions: [Documents_DocumentBuilderActionInput!]!): Documents_CustomerDocumentDraft
+Mutation.create_document_note(document_id: Int!, note: String!): Documents_CustomerDocumentNote
+Mutation.create_email_template(email_template: CreateEmailTemplateInput!, copy_from_template_id: Int): EmailTemplate
+Mutation.create_field_service_checklist(job_id: Int, project_match_id: Int, checklist: FieldService_ChecklistInput): FieldService_Checklist
+Mutation.create_field_service_checklist_template(checklist_template: FieldService_ChecklistTemplateInput): FieldService_ChecklistTemplate
+Mutation.create_field_service_job(job: FieldService_JobInput): FieldService_Job
+Mutation.create_payment(document_id: Int!, payment: PaymentInput!): CustomerDocument
+Mutation.create_project_export(match_id: Int, options: [ProjectExportOptionEnum]): Boolean
+Mutation.create_project_match(project_match: ProjectMatchInput, manual_assigned_user_ids: [Int]): ProjectMatch
+Mutation.create_project_type(project_type: ProjectTypeInput): ProjectType
+Mutation.create_stock_material(stock_material: Stock_StockMaterialInput!): Stock_StockMaterial
+Mutation.create_supply_product_version(supply_product_version: Documents_SupplyProductVersionInput!): Documents_SupplyProductVersion
+Mutation.create_supply_service(supply_service: Documents_SupplyServiceInput!): Documents_SupplyService
+Mutation.create_webhook(webhook: Webhooks_CreateWebhookInput): Webhooks_Webhook
+Mutation.delete_calendar_event(id: Int): CalendarEvent
+Mutation.delete_calendar_import(uid: String): Boolean
+Mutation.delete_checklist(checklist_id: Int): FieldService_Checklist
+Mutation.delete_company_account(password: String!): Boolean
+Mutation.delete_document(document_id: Int): CustomerDocument
+Mutation.delete_document_note(document_id: Int!): Boolean
+Mutation.delete_project_match_assignments(project_match_id: Int, assigned_user_ids: [Int]): ProjectMatch
+Mutation.delete_webhook(webhook_id: Int!): Boolean
+Mutation.read_notifications(ids: [Int]): [Notification]
+Mutation.remove_custom_field_from_schema(schemaId: String!, propertyUuid: String!): CustomFields_Schema
+Mutation.remove_field_service_job_assignment(job_id: Int, partner_id: Int): FieldService_Job
+Mutation.rotate_image(id: Int, direction: String): FileUpload
+Mutation.send_mail(email: EmailInput): OutboxMail
+Mutation.set_custom_field_value(schemaId: String!, relationId: Int!, properties: [CustomFields_PropertyValueInput]): CustomFields_Record
+Mutation.set_user_password(old: String!, new: String!): Boolean
+Mutation.submit_document_signature(document_id: Int, signature_node: Documents_SignatureNodeInput): Documents_CustomerDocumentDraft
+Mutation.transition_customer_document_status(document_id: Int!, target_status_code: Documents_DocumentStatusCode!): CustomerDocument
+Mutation.transition_payment_relevance_status(document_id: Int!, target_status: Documents_PaymentRelevanceStatusEnum!): CustomerDocument
+Mutation.unreadNotifications(ids: [Int]): [TopNavigationNotification]
+Mutation.update_absence(absence: Employees_AbsenceInput): Employees_Absence
+Mutation.update_calendar_event(calendar_event: CalendarEventInput): CalendarEvent  @deprecated
+Mutation.update_calendar_import(calendar_import: CalendarImportInput): CalendarImport
+Mutation.update_company(data: CompanyInput): Company
+Mutation.update_contact(contact: CustomerInput): Customer
+Mutation.update_contact_accounting(contact_id: Int!, accounting: AccountingInput!): Customer_Customer
+Mutation.update_custom_fields_in_schema(properties: [CustomFields_PropertyUpdate], schemaId: String!): CustomFields_Schema
+Mutation.update_customer_address(customer_address: CustomerAddressInput): CustomerAddress
+Mutation.update_document_note(document_id: Int!, note: String!): Documents_CustomerDocumentNote
+Mutation.update_email_template(email_template: UpdateEmailTemplateInput!): EmailTemplate
+Mutation.update_field_service_checklist(checklist: FieldService_ChecklistInput): FieldService_Checklist
+Mutation.update_field_service_checklist_template(checklist_template: FieldService_ChecklistTemplateInput): FieldService_ChecklistTemplate
+Mutation.update_field_service_job(job: FieldService_JobInput): FieldService_Job
+Mutation.update_field_service_object(service_object: FieldService_ServiceObjectInput): FieldService_ServiceObject
+Mutation.update_file_upload(id: Int, filename: String, image_category: String, delete: Boolean): FileUpload
+Mutation.update_partner(partner: PartnerInput): Partner
+Mutation.update_project_match(project_match: ProjectMatchInput, manual_assigned_user_ids: [Int]): ProjectMatch
+Mutation.update_project_match_assignments(project_match_id: Int, assigned_user_ids: [Int]): ProjectMatch
+Mutation.update_project_type(project_type: ProjectTypeInput): ProjectType
+Mutation.update_stock_material(stock_material: Stock_StockMaterialInput!): Stock_StockMaterial
+Mutation.update_supply_product_version(supply_product_version: Documents_SupplyProductVersionInput!): Documents_SupplyProductVersion
+Mutation.update_supply_service(supply_service: Documents_SupplyServiceInput!): Documents_SupplyService
+Mutation.update_task(task: TaskInput): Task
+Mutation.update_tracking_time(tracking_time: Employees_TrackingTimeInput): Employees_TrackingTime
+Mutation.update_user_data(user_data: UserDataInput): User
+Mutation.update_webhook(webhook: Webhooks_UpdateWebhookInput): Webhooks_Webhook
+Mutation.upload_document(document: CustomerDocumentInput!, file_upload_uuid: String!, target: LinkTargetEnum!, target_id: Int!): CustomerDocument
+Mutation.upload_image(file_upload_uuid: String!, target: LinkTargetEnum, target_id: Int!, image_category: String): FileUpload
+Notification.body: String
+Notification.collapse: String
+Notification.created: DateTime
+Notification.id: Int
+Notification.is_read: Boolean
+Notification.modified: DateTime
+Notification.target: String
+Notification.target_id: Int
+Notification.title: String
+Notification.user_id: Int
+OutboxMail.bcc: String
+OutboxMail.body: String
+OutboxMail.cc: String
+OutboxMail.created: DateTime
+OutboxMail.history: History
+OutboxMail.id: Int
+OutboxMail.modified: DateTime
+OutboxMail.recipient: String
+OutboxMail.sender: String
+OutboxMail.subject: String
+Partner.account_type: String
+Partner.address: Address
+Partner.birth_date: Date
+Partner.company: Company  @deprecated
+Partner.company_branches: [CompanyBranch]
+Partner.company_id: Int
+Partner.created: DateTime
+Partner.email: String
+Partner.fax: String
+Partner.first_name: String
+Partner.full_name: String
+Partner.id: Int
+Partner.initial_last_name: String
+Partner.last_name: String
+Partner.mobile: String
+Partner.modified: DateTime
+Partner.name: String
+Partner.no_signature: Boolean
+Partner.phone: String
+Partner.profile_image: FileUpload
+Partner.role: PartnerRoleEnum
+Partner.signature: String
+Partner.signature_image: FileUpload
+Partner.status: PartnerStatusEnum
+Partner.title: String
+Partner.user: User  @deprecated
+Partner.user_id: Int
+PartnerInput.address: AddressInput  (input)
+PartnerInput.birth_date: Date  (input)
+PartnerInput.email: String!  (input)
+PartnerInput.fax: String  (input)
+PartnerInput.first_name: String!  (input)
+PartnerInput.id: Int  (input)
+PartnerInput.last_name: String!  (input)
+PartnerInput.mobile: String  (input)
+PartnerInput.no_signature: Boolean  (input)
+PartnerInput.phone: String  (input)
+PartnerInput.profile_image_uuid: String  (input)
+PartnerInput.signature: String  (input)
+PartnerInput.status: PartnerStatusEnum  (input)
+PartnerInput.title: String  (input)
+PartnerInput.user: UserDataInput  (input)
+PartnerRoleEnum.accounting  (enum)
+PartnerRoleEnum.branch_manager  (enum)
+PartnerRoleEnum.lite_user  (enum)
+PartnerRoleEnum.manager  (enum)
+PartnerRoleEnum.sales  (enum)
+PartnerRoleEnum.worker  (enum)
+PartnerStatusEnum.active  (enum)
+PartnerStatusEnum.deleted  (enum)
+Partner_AccountType.FULL  (enum)
+Partner_AccountType.LITE  (enum)
+Partner_AccountType.MOBILE  (enum)
+Partner_Partner.accountType: Partner_AccountType!
+Partner_Partner.companyId: Int!
+Partner_Partner.createdAt: DateTime!
+Partner_Partner.firstName: String
+Partner_Partner.id: Int!
+Partner_Partner.lastName: String
+Partner_Partner.mobile: String
+Partner_Partner.phone: String
+Partner_Partner.profileImage: FileUpload_FileUpload
+Partner_Partner.profileImageId: Int!
+Partner_Partner.title: String!
+Partner_Partner.user: User_User!
+Payment.created: DateTime
+Payment.id: Int
+Payment.invoice_discount_value: Float
+Payment.modified: DateTime
+Payment.paid_date: Date
+Payment.value: Float
+PaymentInput.created: DateTime  (input)
+PaymentInput.id: Int  (input)
+PaymentInput.invoice_discount_value: Float  (input)
+PaymentInput.modified: DateTime  (input)
+PaymentInput.paid_date: Date  (input)
+PaymentInput.value: Float  (input)
+Payment_PaymentMethod.BANK_TRANSFER  (enum)
+Payment_PaymentMethod.CASH  (enum)
+Payment_PaymentMethod.CREDIT_CARD  (enum)
+Payment_PaymentMethod.DEBIT_CARD  (enum)
+Payment_PaymentMethod.DIRECT_DEBIT  (enum)
+Payment_PaymentMethod.OTHER  (enum)
+Payment_PaymentMethod.PAYPAL  (enum)
+Payment_PaymentState.CANCELED  (enum)
+Payment_PaymentState.CREATED  (enum)
+Payment_PaymentState.FAILED  (enum)
+Payment_PaymentState.IN_TRANSIT  (enum)
+Payment_PaymentState.SETTLED  (enum)
+Project.address: Address
+Project.address_id: Int
+Project.created: DateTime
+Project.current_project_status: ProjectStatus
+Project.current_project_status_id: Int
+Project.customer: Customer
+Project.customer_id: Int
+Project.display_name: String
+Project.employee: Employee
+Project.id: Int
+Project.measure: Measure
+Project.measure_id: Int
+Project.measure_short: String
+Project.modified: DateTime
+Project.name: String
+Project.partner_source: String
+Project.project_matches: [ProjectMatch]
+Project.type: String
+ProjectExportOptionEnum.details  (enum)
+ProjectExportOptionEnum.documents  (enum)
+ProjectExportOptionEnum.history  (enum)
+ProjectExportOptionEnum.images  (enum)
+ProjectExportOptionEnum.partner  (enum)
+ProjectExportOptionEnum.times  (enum)
+ProjectInput.address: AddressInput  (input)
+ProjectInput.address_id: Int  (input)
+ProjectInput.created: DateTime  (input)
+ProjectInput.current_project_status_id: Int  (input)
+ProjectInput.customer: CustomerInput  (input)
+ProjectInput.customer_id: Int  (input)
+ProjectInput.display_name: String  (input)
+ProjectInput.id: Int  (input)
+ProjectInput.measure_id: Int  (input)
+ProjectInput.measure_short: String  (input)
+ProjectInput.modified: DateTime  (input)
+ProjectInput.name: String  (input)
+ProjectInput.partner_source: String  (input)
+ProjectInput.type: String  (input)
+ProjectMatch.address: Address
+ProjectMatch.address_id: Int
+ProjectMatch.available_actions(medium: String): [ProjectMatchAction]
+ProjectMatch.company_branch: CompanyBranch
+ProjectMatch.company_branch_id: Int
+ProjectMatch.company_id: Int
+ProjectMatch.contact: Customer
+ProjectMatch.contact_id: Int
+ProjectMatch.created: DateTime
+ProjectMatch.current_project_match_status: ProjectMatchStatus
+ProjectMatch.current_project_match_status_id: Int
+ProjectMatch.custom_fields_searchable: SearchableValue
+ProjectMatch.customer: Customer
+ProjectMatch.customer_documents(file_upload_folder_ids: [Int], document_type_ids: [Int], orderBy: String, first: Int, last: Int, offset: Int): [CustomerDocument]
+ProjectMatch.customer_id: Int
+ProjectMatch.display_id: String
+ProjectMatch.file_uploads(categories: [String], image_categories: [String], is_deleted: Boolean, orderBy: String, first: Int, last: Int, offset: Int): [FileUpload]
+ProjectMatch.histories(filters: Project_HistoryFiltersInput, orderBy: String, first: Int, last: Int, offset: Int): [History]
+ProjectMatch.id: Int
+ProjectMatch.is_deleted: Boolean
+ProjectMatch.marked_company: Boolean
+ProjectMatch.marked_later: Boolean
+ProjectMatch.measure: Measure
+ProjectMatch.measure_id: Int
+ProjectMatch.modified: DateTime
+ProjectMatch.name: String
+ProjectMatch.partner: Partner
+ProjectMatch.partner_id: Int
+ProjectMatch.partner_notes: String
+ProjectMatch.partner_source: String
+ProjectMatch.ppl_price: Float  @deprecated
+ProjectMatch.project: Project  @deprecated
+ProjectMatch.project_id: Int  @deprecated
+ProjectMatch.project_match_assignments: [ProjectMatchAssignment]
+ProjectMatch.project_match_statuses: [ProjectMatchStatus]
+ProjectMatch.project_nr: String
+ProjectMatch.project_title: String
+ProjectMatch.project_type: String
+ProjectMatch.relative_id: Int
+ProjectMatch.type: ProjectType
+ProjectMatch.type_id: Int
+ProjectMatch.volume: Float
+ProjectMatchAction.color: String
+ProjectMatchAction.data_action: String
+ProjectMatchAction.data_event: String
+ProjectMatchAction.data_event_params: String
+ProjectMatchAction.data_url: String
+ProjectMatchAction.event_tracking: String
+ProjectMatchAction.icon: String
+ProjectMatchAction.key: String
+ProjectMatchAction.template: String
+ProjectMatchAction.title: String
+ProjectMatchAssignment.created: DateTime
+ProjectMatchAssignment.id: Int
+ProjectMatchAssignment.modified: DateTime
+ProjectMatchAssignment.project_match_id: Int
+ProjectMatchAssignment.reason: String
+ProjectMatchAssignment.user: User
+ProjectMatchAssignment.user_id: Int
+ProjectMatchInput.address_id: Int  (input)
+ProjectMatchInput.company_branch_id: Int  (input)
+ProjectMatchInput.company_id: Int  (input)
+ProjectMatchInput.contact: CustomerInput  (input)
+ProjectMatchInput.contact_id: Int  (input)
+ProjectMatchInput.created: DateTime  (input)
+ProjectMatchInput.current_project_match_status: ProjectMatchStatusInput  (input)
+ProjectMatchInput.current_project_match_status_id: Int  (input)
+ProjectMatchInput.customer_id: Int  (input)
+ProjectMatchInput.display_id: String  (input)
+ProjectMatchInput.id: Int  (input)
+ProjectMatchInput.is_deleted: Boolean  (input)
+ProjectMatchInput.marked_company: Boolean  (input)
+ProjectMatchInput.marked_later: Boolean  (input)
+ProjectMatchInput.measure_id: Int  (input)
+ProjectMatchInput.modified: DateTime  (input)
+ProjectMatchInput.name: String  (input)
+ProjectMatchInput.partner_id: Int  (input)
+ProjectMatchInput.partner_notes: String  (input)
+ProjectMatchInput.partner_source: String  (input)
+ProjectMatchInput.project_id: Int  (input)
+ProjectMatchInput.project_nr: String  (input)
+ProjectMatchInput.project_title: String  (input)
+ProjectMatchInput.project_type: String  (input)
+ProjectMatchInput.relative_id: Int  (input)
+ProjectMatchInput.step_id: Int  (input)
+ProjectMatchInput.type_id: Int  (input)
+ProjectMatchInput.volume: Float  (input)
+ProjectMatchStatus.created: DateTime
+ProjectMatchStatus.id: Int
+ProjectMatchStatus.maturity_date: DateTime
+ProjectMatchStatus.maturity_time: Mixed
+ProjectMatchStatus.modified: DateTime
+ProjectMatchStatus.name: String
+ProjectMatchStatus.previous_project_match_status_id: Int
+ProjectMatchStatus.short_name: String
+ProjectMatchStatus.show_as_skipped: Boolean
+ProjectMatchStatus.status_code: Int
+ProjectMatchStatus.step: ProjectStatusStep
+ProjectMatchStatus.step_id: Int
+ProjectMatchStatusInput.created: DateTime  (input)
+ProjectMatchStatusInput.id: Int  (input)
+ProjectMatchStatusInput.maturity_date: DateTime  (input)
+ProjectMatchStatusInput.maturity_time: Mixed  (input)
+ProjectMatchStatusInput.modified: DateTime  (input)
+ProjectMatchStatusInput.name: String  (input)
+ProjectMatchStatusInput.previous_project_match_status_id: Int  (input)
+ProjectMatchStatusInput.short_name: String  (input)
+ProjectMatchStatusInput.show_as_skipped: Boolean  (input)
+ProjectMatchStatusInput.status_code: Int  (input)
+ProjectMatchStatusInput.step_id: Int  (input)
+ProjectSource_ProjectSource.companyId: Int!
+ProjectSource_ProjectSource.createdAt: DateTime!
+ProjectSource_ProjectSource.id: ID!
+ProjectSource_ProjectSource.modifiedAt: DateTime!
+ProjectSource_ProjectSource.name: String!
+ProjectSource_ProjectSourceConnection.edges: [ProjectSource_ProjectSourceConnectionEdge!]
+ProjectSource_ProjectSourceConnection.pageInfo: ProjectSource_ProjectSourceConnectionPageInfo!
+ProjectSource_ProjectSourceConnection.totalCount: Int!
+ProjectSource_ProjectSourceConnectionEdge.cursor: String!
+ProjectSource_ProjectSourceConnectionEdge.node: ProjectSource_ProjectSource!
+ProjectSource_ProjectSourceConnectionPageInfo.endCursor: String
+ProjectSource_ProjectSourceConnectionPageInfo.hasNextPage: Boolean!
+ProjectSource_ProjectSourceConnectionPageInfo.startCursor: String
+ProjectSource_ProjectSourceFiltersInput.name: StringFilterInput  (input)
+ProjectSource_ProjectSourceSortingInput.CREATED_AT_ASC  (enum)
+ProjectSource_ProjectSourceSortingInput.CREATED_AT_DESC  (enum)
+ProjectSource_ProjectSourceSortingInput.NAME_ASC  (enum)
+ProjectSource_ProjectSourceSortingInput.NAME_DESC  (enum)
+ProjectStatus.created: DateTime
+ProjectStatus.id: Int
+ProjectStatus.maturity_date: Date
+ProjectStatus.modified: DateTime
+ProjectStatus.name: String
+ProjectStatus.short_name: String
+ProjectStatus.status_code: Int
+ProjectStatusStep.created: DateTime
+ProjectStatusStep.id: Int
+ProjectStatusStep.is_active: Boolean
+ProjectStatusStep.is_archiving: Boolean
+ProjectStatusStep.modified: DateTime
+ProjectStatusStep.name: String
+ProjectStatusStep.project_type_id: Int
+ProjectStatusStep.sort_order: Int
+ProjectStatusStep.status_code: Int
+ProjectType.company: Company
+ProjectType.created: DateTime
+ProjectType.id: Int
+ProjectType.is_active: Boolean
+ProjectType.is_default: Boolean
+ProjectType.modified: DateTime
+ProjectType.name: String
+ProjectType.name_plural: String
+ProjectType.project_status_steps(is_active: Boolean, orderBy: String, first: Int, last: Int, offset: Int): [ProjectStatusStep]
+ProjectTypeInput.created: DateTime  (input)
+ProjectTypeInput.id: Int  (input)
+ProjectTypeInput.is_active: Boolean  (input)
+ProjectTypeInput.is_default: Boolean  (input)
+ProjectTypeInput.modified: DateTime  (input)
+ProjectTypeInput.name: String  (input)
+ProjectTypeInput.name_plural: String  (input)
+ProjectType_ProjectType.companyId: Int!
+ProjectType_ProjectType.id: ID!
+ProjectType_ProjectType.internalType: String!
+ProjectType_ProjectType.isActive: Boolean!
+ProjectType_ProjectType.isDefault: Boolean!
+ProjectType_ProjectType.name: String!
+ProjectType_ProjectType.namePlural: String!
+ProjectType_ProjectType.stepsCount: Int!
+ProjectType_ProjectTypeConnection.edges: [ProjectType_ProjectTypeConnectionEdge!]
+ProjectType_ProjectTypeConnection.pageInfo: ProjectType_ProjectTypeConnectionPageInfo!
+ProjectType_ProjectTypeConnection.totalCount: Int!
+ProjectType_ProjectTypeConnectionEdge.cursor: String!
+ProjectType_ProjectTypeConnectionEdge.node: ProjectType_ProjectType!
+ProjectType_ProjectTypeConnectionPageInfo.endCursor: String
+ProjectType_ProjectTypeConnectionPageInfo.hasNextPage: Boolean!
+ProjectType_ProjectTypeConnectionPageInfo.startCursor: String
+ProjectType_ProjectTypeFiltersInput.namePlural: StringFilterInput  (input)
+ProjectType_ProjectTypeSortingInput.CREATED_AT_ASC  (enum)
+ProjectType_ProjectTypeSortingInput.CREATED_AT_DESC  (enum)
+ProjectType_ProjectTypeSortingInput.NAME_PLURAL_ASC  (enum)
+ProjectType_ProjectTypeSortingInput.NAME_PLURAL_DESC  (enum)
+Project_HistoryFiltersInput.id: Int  (input)
+Project_HistoryFiltersInput.kinds: [Project_HistoryKind!]  (input)
+Project_HistoryKind.SENT_EMAIL  (enum)
+Project_HistoryKind.VOICE_ASSISTANT_CALL  (enum)
+Project_ProjectMatch.address: Address_Address!
+Project_ProjectMatch.contact: Customer_Customer
+Project_ProjectMatch.createdAt: DateTime!
+Project_ProjectMatch.currentProjectMatchStatus: Project_ProjectMatchStatus
+Project_ProjectMatch.customer: Customer_Customer!
+Project_ProjectMatch.displayId: String!
+Project_ProjectMatch.id: Int!
+Project_ProjectMatch.isActive: Boolean!
+Project_ProjectMatch.measure: Measure_Measure!
+Project_ProjectMatch.modifiedAt: DateTime!
+Project_ProjectMatch.name: String!
+Project_ProjectMatch.partnerNotes: String
+Project_ProjectMatch.projectType: String!
+Project_ProjectMatch.relativeId: Int
+Project_ProjectMatch.statusCode: Int!
+Project_ProjectMatch.type: Project_ProjectType!
+Project_ProjectMatchStatus.id: Int!
+Project_ProjectMatchStatus.maturityDate: DateTime
+Project_ProjectMatchStatus.name: String!
+Project_ProjectMatchStatus.statusCode: Int!
+Project_ProjectMatchStatus.step: Project_ProjectStatusStep
+Project_ProjectStatusStep.createdAt: DateTime
+Project_ProjectStatusStep.id: Int!
+Project_ProjectStatusStep.name: String!
+Project_ProjectStatusStep.sortOrder: Int!
+Project_ProjectStatusStep.statusCode: Int!
+Project_ProjectType.createdAt: DateTime
+Project_ProjectType.id: Int!
+Project_ProjectType.name: String!
+Query.Absence_Absences(filters: Absence_AbsenceFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [Absence_AbsenceSortingInput!]): Absence_AbsenceConnection
+Query.EmailTemplate_EmailTemplates(filters: EmailTemplate_EmailTemplateFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [EmailTemplate_EmailTemplateSortingInput!]): EmailTemplate_EmailTemplateConnection
+Query.FileUploadFolder_FileUploadFolders(filters: FileUploadFolder_FileUploadFolderFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [FileUploadFolder_FileUploadFolderSortingInput!]): FileUploadFolder_FileUploadFolderConnection
+Query.FileUpload_FileUploads(filters: FileUpload_FileUploadFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [FileUpload_FileUploadSortingInput!]): FileUpload_FileUploadConnection
+Query.ProjectSource_ProjectSources(filters: ProjectSource_ProjectSourceFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [ProjectSource_ProjectSourceSortingInput!]): ProjectSource_ProjectSourceConnection
+Query.ProjectType_ProjectTypes(filters: ProjectType_ProjectTypeFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [ProjectType_ProjectTypeSortingInput!]): ProjectType_ProjectTypeConnection
+Query.Receipt_Receipt(id: Int!): Receipt_Receipt
+Query.Receipt_Receipts(filters: Receipt_ReceiptFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [Receipt_ReceiptSortingInput!]): Receipt_ReceiptConnection
+Query.TimeTracking_TrackingTimesCategories(filters: TimeTracking_TrackingTimesCategoryFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [TimeTracking_TrackingTimesCategorySortingInput!]): TimeTracking_TrackingTimesCategoryConnection
+Query.WageGroup_WageGroups(filters: WageGroup_WageGroupFiltersInput, before: String, after: String, first: Int, offset: Int, sortings: [WageGroup_WageGroupSortingInput!]): WageGroup_WageGroupConnection
+Query.absence_balance(year: Int, partner_id: Int): AbsencesBalances
+Query.absence_budget(start: Date!, end: Date!, type: Employees_AbsenceTypeEnum!, start_budget: Employees_AbsenceBudgetTypeEnum, end_budget: Employees_AbsenceBudgetTypeEnum): Employees_Absence
+Query.absences(orderBy: String, first: Int, last: Int, offset: Int, start: Date, end: Date, ids: [Int], show_all_partners: Boolean, partner_ids: [Int], statuses: [Employees_AbsenceStatusEnum]): [Employees_Absence]
+Query.aggregate_webhooks(providers: [String], is_active: Boolean!): Int
+Query.bookaccounts(orderBy: String, first: Int, last: Int, offset: Int, ids: [Int], name: String, type: String): [Accounting_BookAccount]
+Query.calendar_event_categories(show_deleted: Boolean): [CalendarEventCategories]
+Query.calendar_events(start: DateTime, end: DateTime, project_match_id: Int, partner_ids: [Int], resource_ids: [Int], show_deleted: Boolean, ids: [Int], orderBy: String, first: Int, last: Int, offset: Int): [CalendarEvent]
+Query.calendar_imports: [CalendarImport]
+Query.company: Company
+Query.configuration: Configuration
+Query.contacts(orderBy: String, first: Int, last: Int, offset: Int, ids: [Int], category: CustomerCategoryEnum, search: String, show_deleted: Boolean): [Customer]
+Query.costcenters(orderBy: String, first: Int, last: Int, offset: Int, ids: [Int], number: String, skr_number: Int): [Accounting_CostCenter]
+Query.countries: [Country]
+Query.custom_field_records(orderBy: String, first: Int, last: Int, offset: Int, relation: CustomFields_SchemaRelationTypeEnum!, schemaIds: [String], relationIds: [Int]): [CustomFields_Record]
+Query.custom_fields_schemas(orderBy: String, first: Int, last: Int, offset: Int, schemaIds: [String]): [CustomFields_Schema]
+Query.customer_document_types: [CustomerDocumentType]  @deprecated
+Query.customer_documents(ids: [Int], file_upload_folder_ids: [Int], document_type_ids: [Int], project_match_ids: [Int], status_codes: [Int], invoice_style: InvoiceStyle, orderBy: String, first: Int, last: Int, offset: Int): [CustomerDocument]
+Query.document_types(ids: [Int!], file_upload_folder_ids: [Int!], show_deleted: Boolean, user_write_allowed: Boolean, base_types: [String], context: String, orderBy: String, first: Int, last: Int, offset: Int): [Documents_DocumentType]
+Query.echo(message: String): String
+Query.email_template(email_template_id: Int): EmailTemplate
+Query.field_service_checklist_template(id: Int): FieldService_ChecklistTemplate  @deprecated
+Query.field_service_checklist_templates(ids: [Int], orderBy: String, first: Int, last: Int, offset: Int): [FieldService_ChecklistTemplate]
+Query.field_service_job(id: Int): FieldService_Job
+Query.field_service_jobs(project_match_id: Int, partner_id: Int, start: DateTime, end: DateTime, status: [Int], partners: [Int], contact_id: Int, search: String, orderBy: String, first: Int, last: Int, offset: Int): [FieldService_Job]
+Query.field_service_object(id: Int): FieldService_ServiceObject
+Query.file_upload_folders(orderBy: String, first: Int, last: Int, offset: Int, show_deleted: Boolean): [FileUploadFolder]
+Query.file_uploads(orderBy: String, first: Int, last: Int, offset: Int, uuids: [String!]): [FileUpload]
+Query.global_search(orderBy: String, first: Int, last: Int, offset: Int, category: SearchCategoryEnum, term: String): [SearchResult]  @deprecated
+Query.histories(orderBy: String, first: Int, last: Int, offset: Int): [History]
+Query.holidays(start: Date, end: Date, state_ids: [Int]): [Holiday]
+Query.job_checklists(job_id: Int, orderBy: String, first: Int, last: Int, offset: Int): [FieldService_Checklist]
+Query.new_supply_product_version: [Documents_SupplyProductVersion]
+Query.new_supply_service: [Documents_SupplyService]
+Query.notifications(orderBy: String, first: Int, last: Int, offset: Int): [Notification]
+Query.partner_birthdays(nextDays: Int, orderBy: String, first: Int, last: Int, offset: Int): [Employees_PartnerBirthday]
+Query.project_histories(orderBy: String, first: Int, last: Int, offset: Int, project_match_id: Int, user_ids: [Int], show_system_histories: Boolean, search_term: String): [History]
+Query.project_leads(ids: [Int], orderBy: String, first: Int, last: Int, offset: Int): [Leads_ProjectLead]  @deprecated
+Query.project_match(project_match_id: Int): ProjectMatch
+Query.project_match_checklists(orderBy: String, first: Int, last: Int, offset: Int, project_match_id: Int, checklist_id: Int): [FieldService_Checklist]
+Query.project_matches(orderBy: String, first: Int, last: Int, offset: Int, type: String, ids: [Int], customer_id: Int, search: String, statuses: [Int], step_ids: [Int], assigned_user_ids: [Int], relative_id: String, type_ids: [Int], measure_ids: [Int], overdue: Boolean): [ProjectMatch]
+Query.project_types(orderBy: String, first: Int, last: Int, offset: Int, ids: [Int], is_active: Boolean): [ProjectType]
+Query.receipts(orderBy: String, first: Int, last: Int, offset: Int, ids: [Int], status_code: Int, number: String, tax_id: Int, customer_id: Int): [Accounting_Receipt]  @deprecated
+Query.resources(show_deleted: Boolean): [CompanyResource]
+Query.search_calendar_events(orderBy: String, first: Int, last: Int, offset: Int, search: String, startDate: String, showDeleted: Boolean): [CalendarEvent]
+Query.supply_product_versions(orderBy: String, first: Int, last: Int, offset: Int, product_ids: [String], search: String): [Documents_SupplyProductVersion]
+Query.supply_products(orderBy: String, first: Int, last: Int, offset: Int, search: String): [Documents_SupplyProduct]  @deprecated
+Query.supply_services(orderBy: String, first: Int, last: Int, offset: Int, service_ids: [Int], search: String): [Documents_SupplyService]
+Query.supply_texts(orderBy: String, first: Int, last: Int, offset: Int): [Documents_SupplyText]
+Query.tasks(orderBy: String, first: Int, last: Int, offset: Int, project_match_id: Int, start: DateTime, end: DateTime, is_done: Boolean, show_deleted: Boolean, ids: [Int], target_user_ids: [Int], author_user_ids: [Int]): [Task]
+Query.tracking_time_balance(start: Date, end: Date, partner_id: Int): Employees_TimeTrackingBalance
+Query.tracking_times(orderBy: String, first: Int, last: Int, offset: Int, project_match_id: Int, start: Date, end: Date, ids: [Int], show_all_partners: Boolean, partner_ids: [Int], statuses: [Employees_TrackingTimeStatusEnum], tracking_times_category_ids: [Int]): [Employees_TrackingTime]
+Query.tracking_times_categories(is_working_time: Boolean, is_active: Boolean, is_protected: Boolean, orderBy: String, first: Int, last: Int, offset: Int): [Employees_TrackingTimesCategory]
+Query.upload_image_categories(orderBy: String, first: Int, last: Int, offset: Int, project_match_id: Int, target: LinkTargetEnum, target_id: Int): [String]
+Query.user: User
+Query.webhook_event_types: [Webhooks_WebhookEventType]
+Query.webhooks(orderBy: String, first: Int, last: Int, offset: Int, providers: [String], ids: [Int]): [Webhooks_Webhook]
+Receipt_ApproveReceiptInput.receiptId: Int!  (input)
+Receipt_CaptureState.FAILED  (enum)
+Receipt_CaptureState.NEEDS_REVIEW  (enum)
+Receipt_CaptureState.NOT_STARTED  (enum)
+Receipt_CaptureState.PROCESSING  (enum)
+Receipt_CaptureState.REVIEWED  (enum)
+Receipt_CaptureStateFilterInput.equals: Receipt_CaptureState  (input)
+Receipt_CaptureStateFilterInput.equalsAny: [Receipt_CaptureState]  (input)
+Receipt_CreateReceiptInput.category: Receipt_ReceiptCategory  (input)
+Receipt_CreateReceiptInput.currency: String  (input)
+Receipt_CreateReceiptInput.customerId: Int  (input)
+Receipt_CreateReceiptInput.dueDate: Date  (input)
+Receipt_CreateReceiptInput.earlyPaymentDiscountDate: Date  (input)
+Receipt_CreateReceiptInput.earlyPaymentDiscountRate: Float  (input)
+Receipt_CreateReceiptInput.externalCustomerNumber: String  (input)
+Receipt_CreateReceiptInput.fileUploadUuid: String  (input)
+Receipt_CreateReceiptInput.isReverseCharge: Boolean  (input)
+Receipt_CreateReceiptInput.number: String  (input)
+Receipt_CreateReceiptInput.receiptDate: Date  (input)
+Receipt_CreateReceiptInput.receiptPositions: [Receipt_CreateReceiptPositionInput!]  (input)
+Receipt_CreateReceiptInput.serviceDate: Date  (input)
+Receipt_CreateReceiptInput.source: Receipt_DeclaredReceiptSource  (input)
+Receipt_CreateReceiptInput.statedTotalGross: Float  (input)
+Receipt_CreateReceiptInput.statedTotalNet: Float  (input)
+Receipt_CreateReceiptInput.statedTotalVat: Float  (input)
+Receipt_CreateReceiptInput.supplierVatNumber: String  (input)
+Receipt_CreateReceiptInput.taxId: Int  (input)
+Receipt_CreateReceiptInput.type: String  (input)
+Receipt_CreateReceiptPositionInput.articleNumber: String  (input)
+Receipt_CreateReceiptPositionInput.bookAccountId: Int  (input)
+Receipt_CreateReceiptPositionInput.costCenterId: Int  (input)
+Receipt_CreateReceiptPositionInput.description: String  (input)
+Receipt_CreateReceiptPositionInput.projectMatchId: Int  (input)
+Receipt_CreateReceiptPositionInput.quantity: Float  (input)
+Receipt_CreateReceiptPositionInput.unit: String  (input)
+Receipt_CreateReceiptPositionInput.unitPrice: Float  (input)
+Receipt_CreateReceiptPositionInput.value: Float!  (input)
+Receipt_CreateReceiptPositionInput.vat: Float  (input)
+Receipt_CreateReceiptPositionInput.vatIncl: Boolean  (input)
+Receipt_DeclaredReceiptSource.MOBILE  (enum)
+Receipt_DeclaredReceiptSource.WEB  (enum)
+Receipt_ListStatus.AWAITING_APPROVAL  (enum)
+Receipt_ListStatus.CAPTURE_FAILED  (enum)
+Receipt_ListStatus.CAPTURING  (enum)
+Receipt_ListStatus.FAILED  (enum)
+Receipt_ListStatus.IN_TRANSIT  (enum)
+Receipt_ListStatus.OPEN  (enum)
+Receipt_ListStatus.OVERDUE  (enum)
+Receipt_ListStatus.PAID  (enum)
+Receipt_ListStatus.PARTLY_PAID  (enum)
+Receipt_ListStatus.SKONTO  (enum)
+Receipt_ListStatus.TO_REVIEW  (enum)
+Receipt_Receipt.canContinuePayment: Boolean!
+Receipt_Receipt.captureError: String
+Receipt_Receipt.captureState: Receipt_CaptureState!
+Receipt_Receipt.category: Receipt_ReceiptCategory
+Receipt_Receipt.createdAt: DateTime
+Receipt_Receipt.createdByPartnerId: Int
+Receipt_Receipt.currency: String
+Receipt_Receipt.customer: Customer_Customer
+Receipt_Receipt.customerCategory: String!
+Receipt_Receipt.customerCompanyName: String!
+Receipt_Receipt.customerId: Int
+Receipt_Receipt.documentSync: Receipt_ReceiptDocumentSync
+Receipt_Receipt.dueDate: Date
+Receipt_Receipt.earlyPaymentDiscountDate: Date
+Receipt_Receipt.earlyPaymentDiscountRate: Float
+Receipt_Receipt.exportDate: Date
+Receipt_Receipt.externalCustomerNumber: String
+Receipt_Receipt.fileUpload: FileUpload_FileUpload
+Receipt_Receipt.fileUploadId: Int
+Receipt_Receipt.id: ID!
+Receipt_Receipt.internalNumber: String!
+Receipt_Receipt.isChangedSinceExport: Boolean!
+Receipt_Receipt.isDatevActive: Boolean!
+Receipt_Receipt.isReverseCharge: Boolean!
+Receipt_Receipt.latestPayment: Receipt_ReceiptPayment
+Receipt_Receipt.listStatus: Receipt_ListStatus!
+Receipt_Receipt.modifiedAt: DateTime
+Receipt_Receipt.netValue: Float!
+Receipt_Receipt.number: String!
+Receipt_Receipt.openAmount: Float!
+Receipt_Receipt.paidDate: Date
+Receipt_Receipt.paidSum: Float!
+Receipt_Receipt.payments: [Receipt_ReceiptPayment!]!
+Receipt_Receipt.receiptDate: Date
+Receipt_Receipt.receiptPositions: [Receipt_ReceiptPosition!]!
+Receipt_Receipt.serviceDate: Date
+Receipt_Receipt.source: Receipt_ReceiptSource
+Receipt_Receipt.statedTotalGross: Float
+Receipt_Receipt.statedTotalNet: Float
+Receipt_Receipt.statedTotalVat: Float
+Receipt_Receipt.statusCode: Int!
+Receipt_Receipt.supplierVatNumber: String
+Receipt_Receipt.tax: Receipt_ReceiptTax
+Receipt_Receipt.taxId: Int
+Receipt_Receipt.type: String!
+Receipt_Receipt.value: Float!
+Receipt_ReceiptBookAccount.id: Int!
+Receipt_ReceiptBookAccount.name: String!
+Receipt_ReceiptBookAccount.num: String!
+Receipt_ReceiptCategory.CANCELLATION  (enum)
+Receipt_ReceiptCategory.CASH_RECEIPT  (enum)
+Receipt_ReceiptCategory.CREDIT_NOTE  (enum)
+Receipt_ReceiptCategory.INVOICE  (enum)
+Receipt_ReceiptConnection.edges: [Receipt_ReceiptConnectionEdge!]
+Receipt_ReceiptConnection.pageInfo: Receipt_ReceiptConnectionPageInfo!
+Receipt_ReceiptConnection.totalCount: Int!
+Receipt_ReceiptConnectionEdge.cursor: String!
+Receipt_ReceiptConnectionEdge.node: Receipt_Receipt!
+Receipt_ReceiptConnectionPageInfo.endCursor: String
+Receipt_ReceiptConnectionPageInfo.hasNextPage: Boolean!
+Receipt_ReceiptConnectionPageInfo.startCursor: String
+Receipt_ReceiptCostCenter.id: Int!
+Receipt_ReceiptCostCenter.name: String!
+Receipt_ReceiptCostCenter.number: String!
+Receipt_ReceiptDocumentSync.attempts: Int!
+Receipt_ReceiptDocumentSync.createdAt: DateTime
+Receipt_ReceiptDocumentSync.errorMessage: String!
+Receipt_ReceiptDocumentSync.fileName: String!
+Receipt_ReceiptDocumentSync.isSynced: Boolean!
+Receipt_ReceiptDocumentSync.lastAttemptAt: DateTime
+Receipt_ReceiptDocumentSync.status: String!
+Receipt_ReceiptDocumentSync.syncedAt: DateTime
+Receipt_ReceiptFiltersInput.captureState: Receipt_CaptureStateFilterInput  (input)
+Receipt_ReceiptFiltersInput.costCenterId: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.createdByPartnerId: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.customerCategory: StringFilterInput  (input)
+Receipt_ReceiptFiltersInput.customerId: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.customerSearchTerm: StringFilterInput  (input)
+Receipt_ReceiptFiltersInput.dueDate: DateFilterInput  (input)
+Receipt_ReceiptFiltersInput.exportDate: DateFilterInput  (input)
+Receipt_ReceiptFiltersInput.id: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.listStatuses: [Receipt_ListStatus]  (input)
+Receipt_ReceiptFiltersInput.netValueMax: Float  (input)
+Receipt_ReceiptFiltersInput.netValueMin: Float  (input)
+Receipt_ReceiptFiltersInput.number: StringFilterInput  (input)
+Receipt_ReceiptFiltersInput.paidDate: DateFilterInput  (input)
+Receipt_ReceiptFiltersInput.preset: Receipt_ReceiptListPreset  (input)
+Receipt_ReceiptFiltersInput.projectSearchTerm: StringFilterInput  (input)
+Receipt_ReceiptFiltersInput.receiptDate: DateFilterInput  (input)
+Receipt_ReceiptFiltersInput.searchTerm: StringFilterInput  (input)
+Receipt_ReceiptFiltersInput.source: Receipt_ReceiptSourceFilterInput  (input)
+Receipt_ReceiptFiltersInput.statusCode: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.taxId: IntFilterInput  (input)
+Receipt_ReceiptFiltersInput.type: StringFilterInput  (input)
+Receipt_ReceiptListPreset.ALL  (enum)
+Receipt_ReceiptListPreset.TO_PAY  (enum)
+Receipt_ReceiptListPreset.TO_REVIEW  (enum)
+Receipt_ReceiptPayment.createdByPartnerId: Int
+Receipt_ReceiptPayment.earlyPaymentDiscountValue: Float!
+Receipt_ReceiptPayment.failureReason: String
+Receipt_ReceiptPayment.id: ID!
+Receipt_ReceiptPayment.paidDate: Date
+Receipt_ReceiptPayment.paymentMethod: Payment_PaymentMethod
+Receipt_ReceiptPayment.state: Payment_PaymentState!
+Receipt_ReceiptPayment.value: Float!
+Receipt_ReceiptPosition.articleNumber: String
+Receipt_ReceiptPosition.bookAccount: Receipt_ReceiptBookAccount
+Receipt_ReceiptPosition.bookAccountId: Int
+Receipt_ReceiptPosition.costCenter: Receipt_ReceiptCostCenter
+Receipt_ReceiptPosition.costCenterId: Int
+Receipt_ReceiptPosition.description: String
+Receipt_ReceiptPosition.fractions: [Receipt_ReceiptPositionFraction!]!
+Receipt_ReceiptPosition.id: ID!
+Receipt_ReceiptPosition.projectMatch: Project_ProjectMatch
+Receipt_ReceiptPosition.projectMatchId: Int
+Receipt_ReceiptPosition.quantity: Float
+Receipt_ReceiptPosition.unit: String
+Receipt_ReceiptPosition.unitPrice: Float
+Receipt_ReceiptPosition.value: Float!
+Receipt_ReceiptPosition.valueExclVat: Float!
+Receipt_ReceiptPosition.valueInclVat: Float!
+Receipt_ReceiptPosition.vat: Float!
+Receipt_ReceiptPosition.vatIncl: Boolean!
+Receipt_ReceiptPositionFraction.id: ID!
+Receipt_ReceiptPositionFraction.projectMatch: Project_ProjectMatch
+Receipt_ReceiptPositionFraction.projectMatchId: Int
+Receipt_ReceiptPositionFraction.quantity: Float!
+Receipt_ReceiptPositionFraction.valueExclVat: Float!
+Receipt_ReceiptPositionFraction.valueInclVat: Float!
+Receipt_ReceiptPositionFractionInput.id: Int  (input)
+Receipt_ReceiptPositionFractionInput.projectMatchId: Int  (input)
+Receipt_ReceiptPositionFractionInput.quantity: Float!  (input)
+Receipt_ReceiptSortingInput.CREATED_ASC  (enum)
+Receipt_ReceiptSortingInput.CREATED_DESC  (enum)
+Receipt_ReceiptSortingInput.DUE_DATE_ASC  (enum)
+Receipt_ReceiptSortingInput.DUE_DATE_DESC  (enum)
+Receipt_ReceiptSortingInput.ID_ASC  (enum)
+Receipt_ReceiptSortingInput.ID_DESC  (enum)
+Receipt_ReceiptSortingInput.INTERNAL_NUMBER_ASC  (enum)
+Receipt_ReceiptSortingInput.INTERNAL_NUMBER_DESC  (enum)
+Receipt_ReceiptSortingInput.NET_VALUE_ASC  (enum)
+Receipt_ReceiptSortingInput.NET_VALUE_DESC  (enum)
+Receipt_ReceiptSortingInput.NUMBER_ASC  (enum)
+Receipt_ReceiptSortingInput.NUMBER_DESC  (enum)
+Receipt_ReceiptSortingInput.RECEIPT_DATE_ASC  (enum)
+Receipt_ReceiptSortingInput.RECEIPT_DATE_DESC  (enum)
+Receipt_ReceiptSortingInput.STATUS_CODE_ASC  (enum)
+Receipt_ReceiptSortingInput.STATUS_CODE_DESC  (enum)
+Receipt_ReceiptSortingInput.TYPE_ASC  (enum)
+Receipt_ReceiptSortingInput.TYPE_DESC  (enum)
+Receipt_ReceiptSource.API  (enum)
+Receipt_ReceiptSource.COMMAND  (enum)
+Receipt_ReceiptSource.MOBILE  (enum)
+Receipt_ReceiptSource.WEB  (enum)
+Receipt_ReceiptSourceFilterInput.equals: Receipt_ReceiptSource  (input)
+Receipt_ReceiptSourceFilterInput.equalsAny: [Receipt_ReceiptSource]  (input)
+Receipt_ReceiptTax.buKey: Int!
+Receipt_ReceiptTax.id: Int!
+Receipt_ReceiptTax.name: String!
+Receipt_SetPositionDivisionInput.fractions: [Receipt_ReceiptPositionFractionInput!]!  (input)
+Receipt_SetPositionDivisionInput.positionId: Int!  (input)
+Receipt_SetPositionDivisionInput.projectMatchId: Int  (input)
+Receipt_SetPositionDivisionInput.quantity: Float  (input)
+Receipt_UpdateReceiptInput.category: Receipt_ReceiptCategory  (input)
+Receipt_UpdateReceiptInput.currency: String  (input)
+Receipt_UpdateReceiptInput.customerId: Int  (input)
+Receipt_UpdateReceiptInput.dueDate: Date  (input)
+Receipt_UpdateReceiptInput.earlyPaymentDiscountDate: Date  (input)
+Receipt_UpdateReceiptInput.earlyPaymentDiscountRate: Float  (input)
+Receipt_UpdateReceiptInput.externalCustomerNumber: String  (input)
+Receipt_UpdateReceiptInput.fileUploadUuid: String  (input)
+Receipt_UpdateReceiptInput.id: Int!  (input)
+Receipt_UpdateReceiptInput.isReverseCharge: Boolean  (input)
+Receipt_UpdateReceiptInput.number: String  (input)
+Receipt_UpdateReceiptInput.receiptDate: Date  (input)
+Receipt_UpdateReceiptInput.receiptPositions: [Receipt_UpdateReceiptPositionInput!]  (input)
+Receipt_UpdateReceiptInput.serviceDate: Date  (input)
+Receipt_UpdateReceiptInput.statedTotalGross: Float  (input)
+Receipt_UpdateReceiptInput.statedTotalNet: Float  (input)
+Receipt_UpdateReceiptInput.statedTotalVat: Float  (input)
+Receipt_UpdateReceiptInput.statusCode: Int  (input)
+Receipt_UpdateReceiptInput.supplierVatNumber: String  (input)
+Receipt_UpdateReceiptInput.taxId: Int  (input)
+Receipt_UpdateReceiptInput.type: String  (input)
+Receipt_UpdateReceiptPositionInput.articleNumber: String  (input)
+Receipt_UpdateReceiptPositionInput.bookAccountId: Int  (input)
+Receipt_UpdateReceiptPositionInput.costCenterId: Int  (input)
+Receipt_UpdateReceiptPositionInput.deleted: Boolean  (input)
+Receipt_UpdateReceiptPositionInput.description: String  (input)
+Receipt_UpdateReceiptPositionInput.id: Int  (input)
+Receipt_UpdateReceiptPositionInput.projectMatchId: Int  (input)
+Receipt_UpdateReceiptPositionInput.quantity: Float  (input)
+Receipt_UpdateReceiptPositionInput.unit: String  (input)
+Receipt_UpdateReceiptPositionInput.unitPrice: Float  (input)
+Receipt_UpdateReceiptPositionInput.value: Float  (input)
+Receipt_UpdateReceiptPositionInput.vat: Float  (input)
+Receipt_UpdateReceiptPositionInput.vatIncl: Boolean  (input)
+Referral_ReferralCode.code: String
+Referral_ReferralCode.created: DateTime
+Referral_ReferralCode.id: Int
+Referral_ReferralCode.is_valid: Boolean
+Referral_ReferralCode.link: String
+Referral_ReferralCode.modified: DateTime
+SearchCategoryEnum.calendar_events  (enum)
+SearchCategoryEnum.contacts  (enum)
+SearchCategoryEnum.documents  (enum)
+SearchCategoryEnum.jobs  (enum)
+SearchCategoryEnum.partners  (enum)
+SearchCategoryEnum.project_matches  (enum)
+SearchableValue.values: [String]
+ServiceIntegrations_ServiceIntegration.company_id: Int
+ServiceIntegrations_ServiceIntegration.connector_name: String
+ServiceIntegrations_ServiceIntegration.created: DateTime
+ServiceIntegrations_ServiceIntegration.enabled: Boolean
+ServiceIntegrations_ServiceIntegration.has_configurator: Boolean
+ServiceIntegrations_ServiceIntegration.has_idsconnect: Boolean
+ServiceIntegrations_ServiceIntegration.has_import: Boolean
+ServiceIntegrations_ServiceIntegration.has_inquiry: Boolean
+ServiceIntegrations_ServiceIntegration.has_orders: Boolean
+ServiceIntegrations_ServiceIntegration.has_quotation: Boolean
+ServiceIntegrations_ServiceIntegration.id: Int
+ServiceIntegrations_ServiceIntegration.idsconnect_version: String
+ServiceIntegrations_ServiceIntegration.metadata: Mixed
+ServiceIntegrations_ServiceIntegration.modified: DateTime
+ServiceIntegrations_ServiceIntegration.supply_operator: Documents_SupplyOperator
+ServiceIntegrations_ServiceIntegration.supply_operator_id: Int
+Stock_AmountConflictResolutionEnum.discardAmount  (enum)
+Stock_AmountConflictResolutionEnum.transferAmount  (enum)
+Stock_AssignmentConflictResolutionEnum.discardAssignment  (enum)
+Stock_AssignmentConflictResolutionEnum.overwriteAssignment  (enum)
+Stock_ConflictResolutionInput.amount: Stock_AmountConflictResolutionEnum  (input)
+Stock_ConflictResolutionInput.assignment: Stock_AssignmentConflictResolutionEnum  (input)
+Stock_CreateSourceWithinMaterialInput.conflict_resolution: Stock_ConflictResolutionInput  (input)
+Stock_CreateSourceWithinMaterialInput.product_id: String!  (input)
+Stock_StockMaterial.category: String
+Stock_StockMaterial.created: DateTime!
+Stock_StockMaterial.description: String
+Stock_StockMaterial.has_stock_material_sources: Boolean!
+Stock_StockMaterial.id: Int!
+Stock_StockMaterial.item_number: String!
+Stock_StockMaterial.min_stock: Float
+Stock_StockMaterial.modified: DateTime!
+Stock_StockMaterial.name: String!
+Stock_StockMaterial.open_consignment_items_amount: Float!
+Stock_StockMaterial.open_order_items_amount: Float!
+Stock_StockMaterial.qr_id: String
+Stock_StockMaterial.qr_payload: String
+Stock_StockMaterial.stock_material_sources: [Stock_StockMaterialSource]
+Stock_StockMaterial.target_stock: Float
+Stock_StockMaterial.total_stock: Float!
+Stock_StockMaterial.unit_type: String!
+Stock_StockMaterialInput.category: String  (input)
+Stock_StockMaterialInput.created: DateTime  (input)
+Stock_StockMaterialInput.description: String  (input)
+Stock_StockMaterialInput.has_stock_material_sources: Boolean  (input)
+Stock_StockMaterialInput.id: Int  (input)
+Stock_StockMaterialInput.item_number: String  (input)
+Stock_StockMaterialInput.material_sources: [Stock_CreateSourceWithinMaterialInput]  (input)
+Stock_StockMaterialInput.min_stock: Float  (input)
+Stock_StockMaterialInput.modified: DateTime  (input)
+Stock_StockMaterialInput.name: String!  (input)
+Stock_StockMaterialInput.open_consignment_items_amount: Float  (input)
+Stock_StockMaterialInput.open_order_items_amount: Float  (input)
+Stock_StockMaterialInput.qr_id: String  (input)
+Stock_StockMaterialInput.target_stock: Float  (input)
+Stock_StockMaterialInput.total_stock: Float  (input)
+Stock_StockMaterialInput.unit_type: String  (input)
+Stock_StockMaterialSource.company_id: Int
+Stock_StockMaterialSource.created: DateTime
+Stock_StockMaterialSource.id: Int
+Stock_StockMaterialSource.modified: DateTime
+Stock_StockMaterialSource.product_id: String
+Stock_StockMaterialSource.stock_material_id: Int
+StringFilterInput.contains: String  (input)
+StringFilterInput.equals: String  (input)
+StringFilterInput.equalsAny: [String]  (input)
+SupplyService_SupplyServiceUsage.name: String!
+SupplyService_SupplyServiceUsage.number: String!
+Supply_SupplyOperator.company_id: Int
+Supply_SupplyOperator.created: DateTime
+Supply_SupplyOperator.customer: Customer
+Supply_SupplyOperator.customer_id: Int
+Supply_SupplyOperator.id: Int
+Supply_SupplyOperator.modified: DateTime
+Supply_SupplyOperator.name: String
+Supply_SupplyOperator.receiver: Mixed
+Supply_SupplyOperator.service_integrations: [ServiceIntegrations_ServiceIntegration]
+Supply_SupplyOperator.type: String
+Task.author: User
+Task.author_user_id: Int
+Task.comment: String
+Task.company_id: Int
+Task.created: DateTime
+Task.done_date: DateTime
+Task.due_date: DateTime
+Task.end: DateTime
+Task.ephemeral_id: Mixed  @deprecated
+Task.id: Int
+Task.is_deleted: Boolean
+Task.modified: DateTime
+Task.start: DateTime
+Task.target_project_match: ProjectMatch
+Task.target_project_match_id: Int
+Task.target_user: User
+Task.target_user_id: Int
+Task.title: String
+TaskInput.author_user_id: Int  (input)
+TaskInput.comment: String  (input)
+TaskInput.company_id: Int  (input)
+TaskInput.created: DateTime  (input)
+TaskInput.done_date: DateTime  (input)
+TaskInput.due_date: DateTime  (input)
+TaskInput.end: DateTime  (input)
+TaskInput.id: Int  (input)
+TaskInput.is_deleted: Boolean  (input)
+TaskInput.modified: DateTime  (input)
+TaskInput.start: DateTime  (input)
+TaskInput.target_project_match_id: Int  (input)
+TaskInput.target_user_id: Int  (input)
+TaskInput.title: String  (input)
+Thumbnail.format: String!
+Thumbnail.url: String!
+ThumbnailFormat.fit_1024  (enum)
+ThumbnailFormat.fit_128  (enum)
+ThumbnailFormat.fit_256  (enum)
+ThumbnailFormat.fit_512  (enum)
+ThumbnailFormat.fit_64  (enum)
+ThumbnailFormat.logo_m  (enum)
+TimeTracking_TrackingTimeLocation.clearedAt: DateTime
+TimeTracking_TrackingTimeLocation.endPosition: TimeTracking_TrackingTimeLocationPosition
+TimeTracking_TrackingTimeLocation.id: ID!
+TimeTracking_TrackingTimeLocation.startPosition: TimeTracking_TrackingTimeLocationPosition
+TimeTracking_TrackingTimeLocation.trackingTimeUuid: String!
+TimeTracking_TrackingTimeLocationPosition.capturedAt: DateTime!
+TimeTracking_TrackingTimeLocationPosition.createdAt: DateTime!
+TimeTracking_TrackingTimeLocationPosition.horizontalAccuracy: Float!
+TimeTracking_TrackingTimeLocationPosition.id: ID!
+TimeTracking_TrackingTimeLocationPosition.latitude: Float!
+TimeTracking_TrackingTimeLocationPosition.longitude: Float!
+TimeTracking_TrackingTimeLocationPosition.updatedAt: DateTime!
+TimeTracking_TrackingTimesCategory.description: String!
+TimeTracking_TrackingTimesCategory.id: Int!
+TimeTracking_TrackingTimesCategory.isActive: Boolean!
+TimeTracking_TrackingTimesCategory.isProtected: Boolean!
+TimeTracking_TrackingTimesCategory.isWorkingTime: Boolean!
+TimeTracking_TrackingTimesCategory.name: String!
+TimeTracking_TrackingTimesCategoryConnection.edges: [TimeTracking_TrackingTimesCategoryConnectionEdge!]
+TimeTracking_TrackingTimesCategoryConnection.pageInfo: TimeTracking_TrackingTimesCategoryConnectionPageInfo!
+TimeTracking_TrackingTimesCategoryConnection.totalCount: Int!
+TimeTracking_TrackingTimesCategoryConnectionEdge.cursor: String!
+TimeTracking_TrackingTimesCategoryConnectionEdge.node: TimeTracking_TrackingTimesCategory!
+TimeTracking_TrackingTimesCategoryConnectionPageInfo.endCursor: String
+TimeTracking_TrackingTimesCategoryConnectionPageInfo.hasNextPage: Boolean!
+TimeTracking_TrackingTimesCategoryConnectionPageInfo.startCursor: String
+TimeTracking_TrackingTimesCategoryFiltersInput.description: StringFilterInput  (input)
+TimeTracking_TrackingTimesCategoryFiltersInput.isActive: Boolean  (input)
+TimeTracking_TrackingTimesCategoryFiltersInput.isWorkingTime: Boolean  (input)
+TimeTracking_TrackingTimesCategoryFiltersInput.name: StringFilterInput  (input)
+TimeTracking_TrackingTimesCategorySortingInput.IS_ACTIVE_ASC  (enum)
+TimeTracking_TrackingTimesCategorySortingInput.IS_ACTIVE_DESC  (enum)
+TimeTracking_TrackingTimesCategorySortingInput.IS_WORKING_TIME_ASC  (enum)
+TimeTracking_TrackingTimesCategorySortingInput.IS_WORKING_TIME_DESC  (enum)
+TimeTracking_TrackingTimesCategorySortingInput.NAME_ASC  (enum)
+TimeTracking_TrackingTimesCategorySortingInput.NAME_DESC  (enum)
+TopNavigationNotification.body: String!
+TopNavigationNotification.created: String!
+TopNavigationNotification.id: Int!
+TopNavigationNotification.is_read: Boolean!
+TopNavigationNotification.title: String!
+TopNavigationNotification.url: String!
+UpdateEmailTemplateInput.body: String!  (input)
+UpdateEmailTemplateInput.context: String!  (input)
+UpdateEmailTemplateInput.file_upload_id: Int!  (input)
+UpdateEmailTemplateInput.id: Int!  (input)
+UpdateEmailTemplateInput.name: String!  (input)
+UpdateEmailTemplateInput.subject: String!  (input)
+User.acl: [Acl]
+User.acl_permissions: String  @deprecated
+User.adminPermissions: [String!]!
+User.adminUserId: Int
+User.created: DateTime
+User.email: String
+User.employee: Employee
+User.has_active_smtp_config: Boolean
+User.id: Int
+User.last_login: DateTime
+User.locale: String
+User.modified: DateTime
+User.partner: Partner
+User.role: String
+UserDataInput.email: String  (input)
+UserDataInput.first_name: String  (input)
+UserDataInput.last_name: String  (input)
+UserDataInput.locale: String  (input)
+UserDataInput.mobile: String  (input)
+UserDataInput.phone: String  (input)
+UserDataInput.title: String  (input)
+User_User.createdAt: DateTime!
+User_User.date: DateTime!  @deprecated
+User_User.email: String!
+User_User.id: Int!
+User_User.role: User_UserRole!
+User_User.status: User_UserStatus!
+User_UserRole.ADMIN  (enum)
+User_UserRole.CUSTOMER  (enum)
+User_UserRole.EMPLOYEE  (enum)  @deprecated
+User_UserRole.PARTNER  (enum)
+User_UserStatus.ACTIVE  (enum)
+User_UserStatus.DELETED  (enum)
+WageGroup.activity: String
+WageGroup.company_id: Int
+WageGroup.created: DateTime
+WageGroup.id: String
+WageGroup.modified: DateTime
+WageGroup.name: String
+WageGroup.net_price_per_unit: Float
+WageGroup.profit_markup: Int
+WageGroup.quantity: Float
+WageGroup.time_minutes: Float
+WageGroup.tracking_time_id: Int
+WageGroup.unit_type: String
+WageGroup.wage_cost_price: Float
+WageGroup.wage_per_hour: Float
+WageGroup_DeleteWageGroupInput.id: ID!  (input)
+WageGroup_DeleteWageGroupPayload.deletedId: ID!
+WageGroup_SaveWageGroupInput.id: ID  (input)
+WageGroup_SaveWageGroupInput.name: String!  (input)
+WageGroup_SaveWageGroupInput.wageCostPrice: Float!  (input)
+WageGroup_SaveWageGroupInput.wagePerHour: Float!  (input)
+WageGroup_WageGroup.companyId: Int!
+WageGroup_WageGroup.id: ID!
+WageGroup_WageGroup.isTemplate: Boolean!
+WageGroup_WageGroup.name: String!
+WageGroup_WageGroup.netPricePerUnit: Float!
+WageGroup_WageGroup.partners: [Partner_Partner!]!
+WageGroup_WageGroup.profitMarkup: Int!
+WageGroup_WageGroup.supplyServiceUsages: [SupplyService_SupplyServiceUsage!]!
+WageGroup_WageGroup.unitType: String!
+WageGroup_WageGroup.wageCostPrice: Float!
+WageGroup_WageGroup.wagePerHour: Float!
+WageGroup_WageGroupConnection.edges: [WageGroup_WageGroupConnectionEdge!]
+WageGroup_WageGroupConnection.pageInfo: WageGroup_WageGroupConnectionPageInfo!
+WageGroup_WageGroupConnection.totalCount: Int!
+WageGroup_WageGroupConnectionEdge.cursor: String!
+WageGroup_WageGroupConnectionEdge.node: WageGroup_WageGroup!
+WageGroup_WageGroupConnectionPageInfo.endCursor: String
+WageGroup_WageGroupConnectionPageInfo.hasNextPage: Boolean!
+WageGroup_WageGroupConnectionPageInfo.startCursor: String
+WageGroup_WageGroupFiltersInput.name: StringFilterInput  (input)
+WageGroup_WageGroupSortingInput.ID_ASC  (enum)
+WageGroup_WageGroupSortingInput.NAME_ASC  (enum)
+WageGroup_WageGroupSortingInput.NAME_DESC  (enum)
+WageGroup_WageGroupSortingInput.WAGE_COST_PRICE_ASC  (enum)
+WageGroup_WageGroupSortingInput.WAGE_COST_PRICE_DESC  (enum)
+WageGroup_WageGroupSortingInput.WAGE_PER_HOUR_ASC  (enum)
+WageGroup_WageGroupSortingInput.WAGE_PER_HOUR_DESC  (enum)
+Webhooks_CreateWebhookInput.name: String  (input)
+Webhooks_CreateWebhookInput.target_url: String  (input)
+Webhooks_CreateWebhookInput.token: String  (input)
+Webhooks_CreateWebhookInput.webhook_trigger: String  (input)
+Webhooks_UpdateWebhookInput.id: Int!  (input)
+Webhooks_UpdateWebhookInput.is_active: Boolean  (input)
+Webhooks_UpdateWebhookInput.name: String  (input)
+Webhooks_UpdateWebhookInput.target_url: String  (input)
+Webhooks_UpdateWebhookInput.token: String  (input)
+Webhooks_UpdateWebhookInput.webhook_trigger: String  (input)
+Webhooks_Webhook.created: DateTime
+Webhooks_Webhook.id: Int
+Webhooks_Webhook.is_active: Boolean
+Webhooks_Webhook.modified: DateTime
+Webhooks_Webhook.name: String
+Webhooks_Webhook.target_url: String
+Webhooks_Webhook.token: String
+Webhooks_Webhook.webhook_trigger: String
+Webhooks_WebhookEventType.event_label: String!
+Webhooks_WebhookEventType.event_type: String!

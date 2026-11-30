@@ -1,0 +1,30 @@
+# HERO changes its API without a changelog. Every Monday this compares the live schema with
+# schema/hero-schema.txt; when something changed the run fails (GitHub e-mails you) and its
+# summary lists the changes. Needs the repository secret HERO_API_KEY.
+name: HERO schema check
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare with snapshot
+        env:
+          HERO_API_KEY: ${{ secrets.HERO_API_KEY }}
+        run: |
+          set -o pipefail
+          node scripts/schema-check.mjs | tee out.txt
+      - name: Summary
+        if: always()
+        run: '{ echo "### HERO schema check"; echo "\`\`\`"; cat out.txt 2>/dev/null; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
