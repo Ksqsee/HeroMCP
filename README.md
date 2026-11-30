@@ -48,8 +48,8 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `create_job`, `create_checklist` |
-| `list_documents`, `download_document`, `download_file` | `create_article` (with sales price) |
-| `list_open_invoices`, `get_payment_status`, `list_receipts` | `record_payment` (reads it back) |
+| `list_documents` (one project or all), `download_document`, `download_file` | `create_article` (with sales price) |
+| `list_open_invoices`, `get_payment_status`, `list_receipts` (incoming invoices) | `record_payment` (reads it back) |
 | `list_articles`, `get_stock` | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
 | `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `create_lead`, `upload_file`, `attach_pdf` |
 
@@ -58,7 +58,8 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | Tool | What it does |
 | --- | --- |
 | `status` | The HERO connection, company, who is signed in and their role |
-| `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`, paging) |
+| `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`), newest first |
+| `list_tasks` | Tasks (`project_id`), newest first |
 | `list_services` | Services (Leistungen) with description and price |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
@@ -66,8 +67,13 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
 
 Writes through `hero_write`/`hero_delete` are checked against HERO's schema before
-they are sent (misspelt field, missing required argument → clear message). Where
-HERO quietly ignores a delete (projects), the tool says so. Lists hide deleted
+they are sent (misspelt field, missing required argument → clear message). Known
+HERO pitfalls are explained before anything is sent: publishing a document without
+`set_recipient`, a service price without `is_fixed_net_price`, job status codes HERO
+would store as "unknown". Where HERO quietly ignores a delete (projects, services),
+the tool says so. When HERO fails on a single field of an answer, the write still
+counts as done (it happened) and the answer carries a warning, so Claude does not
+try again and create a duplicate. Lists hide deleted
 entries unless `arguments: { show_deleted: true }` is given. The Worker log records
 who ran which write, never the data. Numbers sent as text (`"7023369"`, `"19,90"`)
 are accepted everywhere.
@@ -156,6 +162,24 @@ npm run check   # typecheck
 npm test        # Worker tests against an in-memory fake of HERO's GraphQL API
 ```
 
+## What works: the capability check
+
+[`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) lists every HERO read query and write
+operation and every MCP tool, each run against the HERO test account through the
+MCP server itself: ✅ works, ⛔ HERO refuses (with HERO's own message as evidence),
+🛑 blocked here on purpose, ⏭ not run (and why). What only HERO can answer is in
+[`docs/HERO-SUPPORT.md`](docs/HERO-SUPPORT.md), ready to send.
+
+```bash
+HERO_API_KEY=... npm run capabilities              # everything: creates, changes, deletes test data
+HERO_API_KEY=... npm run capabilities -- --reads   # read side only, changes nothing
+```
+
+Only ever run the full check against a **test account**. HERO cannot delete projects,
+so each full run leaves a few "MCP-Check" projects behind. The report contains only
+the shape of each answer, and refuses to be written if anything in it looks like
+personal data.
+
 ## When HERO changes its API
 
 HERO publishes no API changelog, but changes the API often (for example the
@@ -168,10 +192,11 @@ HERO_API_KEY=... npm run schema-check              # lists new queries, addition
 HERO_API_KEY=... npm run schema-check -- --update  # after reviewing: accept and commit
 ```
 
-The **HERO schema check** workflow runs this every Monday. Add the repository
-secret `HERO_API_KEY` (Settings → Secrets and variables → Actions). When the
-schema changed, the run fails, GitHub e-mails you, and the run summary lists
-what changed. The check only reads the schema, never business data.
+The **HERO schema check** workflow runs this every Monday, together with the read side
+of the capability check. Add the repository secret `HERO_API_KEY` of the test account
+(Settings → Secrets and variables → Actions). When the schema changed or something
+that worked no longer does, the run fails, GitHub e-mails you, and the run summary
+lists what. Neither check changes anything in HERO.
 
 ## Good to know
 
@@ -179,7 +204,8 @@ what changed. The check only reads the schema, never business data.
   invoices (cancel them in HERO with a Stornorechnung).
 - `upload_file`, `attach_pdf` and `create_lead` go through HERO's lead API, which
   always creates a project (uploads land in an "Upload-Eingang" inbox project).
-
+- `send_mail` needs a working mail login in the HERO account (in the test account it
+  fails with "Benutzername oder Passwort falsch").
 - Everything Claude reads from HERO is sent to Anthropic. Whoever signs in sees
   everything the company's API key can read.
 - The field names are taken from HERO's

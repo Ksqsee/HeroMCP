@@ -250,7 +250,8 @@ async function main() {
       .join("\n");
   const prev: Record<string, Status> = existsSync(OUT_JSON) ? JSON.parse(readFileSync(OUT_JSON, "utf8")) : {};
   const now: Record<string, Status> = Object.fromEntries(results.map((r) => [`${r.area}:${r.name}`, r.status]));
-  const regressions = Object.entries(prev).filter(([k, s]) => s === "works" && k in now && now[k] !== "works");
+  // A regression is something that worked and now fails; "untested" (no test data in a reads-only run) is none.
+  const regressions = Object.entries(prev).filter(([k, s]) => s === "works" && (now[k] === "limit" || now[k] === "quirk"));
 
   if (!READS_ONLY) {
     const md = `# What HERO's API and this MCP can do

@@ -1,6 +1,9 @@
-# HERO changes its API without a changelog. Every Monday this compares the live schema with
-# schema/hero-schema.txt; when something changed the run fails (GitHub e-mails you) and its
-# summary lists the changes. Needs the repository secret HERO_API_KEY.
+# HERO changes its API without a changelog. Every Monday this
+#  1. compares the live schema with schema/hero-schema.txt, and
+#  2. runs the read side of the capability check (changes nothing in HERO): every read query and
+#     read tool, against docs/capabilities.json.
+# When something changed or stopped working, the run fails (GitHub e-mails you) and its summary says
+# what. Needs the repository secret HERO_API_KEY (of the test account).
 name: HERO schema check
 
 on:
@@ -12,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  schema:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,4 +30,23 @@ jobs:
           node scripts/schema-check.mjs | tee out.txt
       - name: Summary
         if: always()
-        run: '{ echo "### HERO schema check"; echo "\`\`\`"; cat out.txt 2>/dev/null; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
+        run: '{ echo "### HERO schema"; echo "\`\`\`"; cat out.txt 2>/dev/null; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
+
+  capabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Read side of the capability check
+        env:
+          HERO_API_KEY: ${{ secrets.HERO_API_KEY }}
+        run: |
+          set -o pipefail
+          npm run -s capabilities -- --reads | tee out.txt
+      - name: Summary
+        if: always()
+        run: '{ echo "### What no longer works"; echo "\`\`\`"; grep -E "^(tools|writes|queries):|No longer|now " out.txt 2>/dev/null; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
