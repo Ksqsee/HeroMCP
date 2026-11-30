@@ -94,18 +94,23 @@ export function assertReadOnly(source: string): void {
 // calendar feed addresses. And HR data (absences with their reason, wages) that the everyday tools
 // do not show: only for admins.
 const NEVER = new Set(["temporary_url", "token", "webcal_url", "calendar_url", "share_link", "share_links"]);
-const ADMIN_ONLY = new Set(["absences", "Absence_Absences", "Absence_Absence", "WageGroup_WageGroups", "wage_groups", "webhooks", "partner_birthdays", "wagePerHour", "wageCostPrice", "adminPermissions"]);
+// histories: the company-wide log of who did what (the project's own logbook is project_histories and stays readable).
+const ADMIN_ONLY = new Set(["absences", "Absence_Absences", "Absence_Absence", "WageGroup_WageGroups", "wage_groups", "webhooks", "partner_birthdays", "wagePerHour", "wageCostPrice", "adminPermissions", "histories", "acl", "last_login", "notifications", "unreadNotifications", "base_price", "wage_costs", "wage_base"]);
 /** Throw when a read query asks for fields this role must not get. */
 export function assertAllowedFields(source: string, admin: boolean): void {
   let bad: string | undefined;
   visit(parse(source), {
+    Argument(node) {
+      // what was deleted is for those who may delete
+      if (!admin && /^(show_?deleted|showDeleted|is_deleted)$/i.test(node.name.value) && !(node.value.kind === Kind.BOOLEAN && node.value.value === false)) bad ??= node.name.value;
+    },
     Field(node) {
       const n = node.name.value;
       // by name pattern too, so that HERO's other and future absence and wage fields are covered
       if (NEVER.has(n) || (!admin && (ADMIN_ONLY.has(n) || /absen|wage|salary|birth/i.test(n)))) bad ??= n;
     },
   });
-  if (bad) throw new InputError(NEVER.has(bad) ? `"${bad}" hands out public links or access tokens and is not available here. For a file use download_document.` : `"${bad}" (absences, wages, permissions) can only be read with the admin role.`);
+  if (bad) throw new InputError(NEVER.has(bad) ? `"${bad}" hands out public links or access tokens and is not available here. For a file use download_document.` : `"${bad}" (absences, wages, purchase prices, permissions, the company log, deleted records) can only be read with the admin role.`);
 }
 
 /** Throw unless the document is exactly one mutation calling exactly one HERO operation. */

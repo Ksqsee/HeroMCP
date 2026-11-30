@@ -160,7 +160,7 @@ var DISCOVERY = `query {
   user { id email partner { id full_name } }
   project_types(is_active: true) {
     id name is_default is_active
-    project_status_steps { id name status_code sort_order is_active }
+    project_status_steps { id name status_code sort_order is_active is_archiving }
   }
   document_types(show_deleted: false) { id name base_type is_active }
   all_document_types: document_types(show_deleted: true) { id base_type }
@@ -216,7 +216,7 @@ async function discoverConfig(hero) {
     calendarCategoryNames: (d.calendar_event_categories ?? []).map((c) => c.name),
     // An employee has two ids in HERO: the partner id (appointments, times, jobs) and the user id (tasks).
     resources: (d.resources ?? []).filter((r) => r.name).map((r) => ({ id: r.id, name: r.name })),
-    projectTypes: types.map((t) => ({ name: t.name, standard: t.id === defType?.id, stufen: (t.project_status_steps ?? []).filter((x) => x.is_active !== false).sort((a, b) => (a.status_code ?? 0) - (b.status_code ?? 0)).map((x) => x.name) })),
+    projectTypes: types.map((t) => ({ name: t.name, standard: t.id === defType?.id, stufen: (t.project_status_steps ?? []).filter((x) => x.is_active !== false && !x.is_archiving).sort((a, b) => (a.status_code ?? 0) - (b.status_code ?? 0)).map((x) => x.name) })),
     employees: (d.company?.partners ?? []).filter((p) => p.full_name).map((p) => ({ partner_id: p.id, user_id: p.user_id, name: p.full_name })),
     partnerId: d.user?.partner?.id ?? null,
     partnerName: d.user?.partner?.full_name ?? d.user?.email ?? "unbekannt",
@@ -225,7 +225,7 @@ async function discoverConfig(hero) {
 }
 var TTL_SECONDS = 60 * 10; // short, so a new document type or calendar category is known soon
 async function getConfig(kv, hero, apiKey) {
-  const cacheKey = `cfg6:${(await sha256hex(apiKey)).slice(0, 32)}`;
+  const cacheKey = `cfg7:${(await sha256hex(apiKey)).slice(0, 32)}`;
   // The key carries the shape's version (bump it when fields are added); an entry of an older shape is ignored.
   const cached = await kv.get(cacheKey, "json");
   if (cached?.employees && cached.calendarCategoryNames && cached.reversalTypeIds && cached.resources && cached.projectTypes) return cached;
@@ -479,7 +479,7 @@ async function occupancy(ctx, from, to, who) {
     { s: berlin(from, "00:00:00"), e: berlin(to, "23:59:59"), ds: from, de: to, u: who, all: !who }
   );
   const items = [];
-  for (const t of d.calendar_events ?? []) items.push({ art: "Termin", id: t.id, von: local(t.start), bis: local(t.end), ganztags: Boolean(t.all_day), titel: t.title, ...(t.category?.name ? { kategorie: t.category.name } : {}), ...(t.project_match ? { projekt: projectLabel(t.project_match), project_match_id: t.project_match.id } : {}), mitarbeiter: (t.partners ?? []).map((x) => x.full_name), partner_ids: (t.partners ?? []).map((x) => x.id), ...(t.resources?.length ? { ressourcen: t.resources.map((x) => x.name) } : {}) });
+  for (const t of d.calendar_events ?? []) items.push({ art: "Termin", id: t.id, von: local(t.start), bis: local(t.end), ganztags: Boolean(t.all_day), titel: t.title, ...(t.description ? { beschreibung: String(t.description).slice(0, 300) } : {}), ...(t.category?.name ? { kategorie: t.category.name } : {}), ...(t.project_match ? { projekt: projectLabel(t.project_match), project_match_id: t.project_match.id } : {}), mitarbeiter: (t.partners ?? []).map((x) => x.full_name), partner_ids: (t.partners ?? []).map((x) => x.id), ...(t.resources?.length ? { ressourcen: t.resources.map((x) => x.name) } : {}) });
   for (const j of d.field_service_jobs ?? []) {
     if (!j.start || !j.end || j.status_code === 1000) continue;
     items.push({ art: "Auftrag", id: j.id, nr: j.display_nr, von: local(j.start), bis: local(j.end), titel: j.title, status: j.status_name, kunde: j.customer?.company_name || j.customer?.full_name || null, ort: j.address ? `${j.address.street ?? ""}, ${j.address.zipcode ?? ""} ${j.address.city ?? ""}`.trim() : null, mitarbeiter: (j.partners ?? []).map((x) => x.full_name), partner_ids: (j.partners ?? []).map((x) => x.id) });
@@ -526,9 +526,11 @@ var docOut = (x) => {
     netto: x.value == null ? null : sign * x.value,
     mwst: x.vat == null ? null : sign * x.vat,
     brutto: sign * gross(x),
-    ...(x.type === "invoice" && x.customer_document_booking ? { bezahlt: settled(x.customer_document_booking.payments), offen: x.customer_document_booking.is_open === false ? 0 : Math.max(0, Math.round((gross(x) - settled(x.customer_document_booking.payments)) * 100) / 100) } : {}),
+    ...(x.type === "invoice" && x.customer_document_booking ? { bezahlt: settled(x.customer_document_booking.payments), ...((x.customer_document_booking.payments ?? []).some((q) => q.invoice_discount_value) ? { davon_skonto: Math.round(x.customer_document_booking.payments.reduce((sum, q) => sum + (q.invoice_discount_value ?? 0), 0) * 100) / 100 } : {}), offen: x.customer_document_booking.is_open === false ? 0 : Math.max(0, Math.round((gross(x) - settled(x.customer_document_booking.payments)) * 100) / 100) } : {}),
     date: x.date,
-    status: x.status_name,
+    status: x.type === "invoice" && x.customer_document_booking && x.status_code !== DELETED_STATUS
+      ? (x.customer_document_booking.is_open === false ? "Bezahlt" : settled(x.customer_document_booking.payments) > 0 ? "Teilzahlung" : "Offen")
+      : x.status_name,
     ...(x.status_code === DELETED_STATUS ? { geloescht: true } : {}),
     ...(x.project_match ? { projekt: projectLabel(x.project_match), project_match_id: x.project_match.id } : x.project_match_id ? { project_match_id: x.project_match_id } : {}),
     ...(x.contact ? { kunde: x.contact.company_name || x.contact.full_name || null } : {}),
@@ -557,6 +559,37 @@ var jobOut = (j) => ({
   mitarbeiter: (j.partners ?? []).map((x) => x.full_name)
 });
 var JOB_STATUS = { offen: 0, zugewiesen: 100, erledigt: 500 };
+/**
+ * What stands in the way of a planned time for these people: a public holiday, a weekend, an absence, another
+ * appointment or job. Told with the answer, never a refusal: the office decides (an emergency on a holiday is real).
+ */
+async function conflicts(ctx, partnerIds, startIso, endIso, skip = {}) {
+  try {
+    const from = local(startIso).slice(0, 10);
+    const to = local(endIso).slice(0, 10);
+    const { items, holidays } = await occupancy(ctx, from, to, partnerIds?.length ? partnerIds : null);
+    const out = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      if (holidays.has(day)) out.push(`${day} ist ein Feiertag (${holidays.get(day)})`);
+      else if ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) out.push(`${day} ist ein ${dayName(day) === "Sa" ? "Samstag" : "Sonntag"}`);
+    }
+    if (partnerIds?.length) {
+      const a = local(startIso);
+      const b = local(endIso);
+      for (const x of items) {
+        if ((skip.art === x.art && skip.id === x.id) || !x.partner_ids.some((i) => partnerIds.includes(i))) continue;
+        if (x.art === "Auftrag" && /erledigt|abgeschlossen/i.test(x.status ?? "")) continue;
+        const von = x.ganztags ? `${x.von.slice(0, 10)} 00:00` : x.von;
+        const bis = x.ganztags ? `${x.bis.slice(0, 10)} 23:59` : x.bis;
+        if (von < b && bis > a) out.push(x.art === "Abwesenheit" ? `${x.mitarbeiter.join(", ")} ist ${x.von.slice(0, 10)}${x.bis.slice(0, 10) !== x.von.slice(0, 10) ? ` bis ${x.bis.slice(0, 10)}` : ""} abwesend` : `${x.art} '${x.titel}' ${x.von}\u2013${x.bis.slice(11)} (${x.mitarbeiter.join(", ")})`);
+      }
+    }
+    return out;
+  } catch {
+    return []; // the check is a courtesy; it must never stop the entry itself
+  }
+}
+var conflictNote = (list) => (list.length ? { konflikte: list, hinweis_planung: "ACHTUNG, der Eintrag ist angelegt, aber: " + list.join("; ") + ". Der Person sagen; soll es anders sein, verschieben." } : {});
 var readTools = [
   {
     name: "dashboard",
@@ -802,7 +835,7 @@ var readTools = [
       properties: {
         project_match_id: int("Die Projekt-ID (nicht die Projektnummer)."),
         customer_id: int("Alle Dokumente dieses Kunden (id aus search oder list_customers)."),
-        only_active: bool("Nur nicht-gel\xF6schte Dokumente. Default true."),
+        only_active: bool("Nur nicht-gel\xF6schte Dokumente. Default true (gel\xF6schte sieht nur ein Admin)."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 100).")
       },
       additionalProperties: false
@@ -827,7 +860,8 @@ var readTools = [
         // Deleted documents count into "last"; ask for the most HERO allows and cut after filtering.
         { p: projects, n: MAX_LIMIT }
       );
-      const only = args.only_active !== false;
+      // what was deleted is for those who may delete
+      const only = args.only_active !== false || ctx.role !== "admin";
       const storniert = await cancelledInvoices(ctx);
       const docs = (d.customer_documents ?? []).filter(
         (x) => !only || x.status_code !== DELETED_STATUS
@@ -890,7 +924,8 @@ var readTools = [
           name: a.base_data?.name ?? null,
           einheit: a.base_data?.unit_type ?? null,
           hersteller: a.base_data?.manufacturer ?? null,
-          ek_netto: a.base_price,
+          // the purchase price shows the margin: not for a read-only login
+          ...(ctx.role === "read" ? {} : { ek_netto: a.base_price }),
           vk_netto: a.list_price,
           mwst: a.vat_percent,
           ...(a.stock_materials?.length ? { bestand: a.stock_materials[0].total_stock } : { lagerartikel: false })
@@ -901,11 +936,11 @@ var readTools = [
   {
     name: "list_jobs",
     title: "Auftr\xE4ge",
-    description: "Auftr\xE4ge (Wartung, Reparatur, Notdienst, Montage-Einsatz) mit Kunde, Ort, Zeit, Mitarbeitern und Status, nach Beginn sortiert. Filter: status (offen, zugewiesen, erledigt), Zeitraum (start/end als Datum), employee, customer_id, project_match_id, search. Ohne Zeitraum und Status: die neuesten. Alles zu einem Auftrag zeigt get_job.",
+    description: "Auftr\xE4ge (Wartung, Reparatur, Notdienst, Montage-Einsatz) mit Kunde, Ort, Zeit, Mitarbeitern und Status, nach Beginn sortiert. Filter: status ('unerledigt' f\xFCr alles, was noch ansteht; 'offen' hei\xDFt bei HERO: noch niemandem zugewiesen), Zeitraum (start/end als Datum), employee, customer_id, project_match_id, search. Ohne Zeitraum und Status: die neuesten. Alles zu einem Auftrag zeigt get_job.",
     inputSchema: {
       type: "object",
       properties: {
-        status: str("offen | zugewiesen | erledigt | <status_code als Zahl>"),
+        status: str("unerledigt (alles, was noch zu tun ist) | offen (noch niemandem zugewiesen) | zugewiesen | erledigt | <status_code als Zahl>"),
         start: str("Ab diesem Tag 'YYYY-MM-DD'."),
         end: str("Bis zu diesem Tag 'YYYY-MM-DD' (einschlie\xDFlich)."),
         employee: str("Nur Auftr\xE4ge dieses Mitarbeiters (Name aus status, oder 'ich')."),
@@ -918,7 +953,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const status = args.status ? await resolveJobStatus(ctx, String(args.status)) : null;
+      const status = !args.status ? null : /^(unerledigt|anstehend|noch offen)$/i.test(String(args.status).trim()) ? [0, 100] : await resolveJobStatus(ctx, String(args.status));
       const n = clamp(args.limit, 50);
       const d = await ctx.hero.gql(
         `query ($st: [Int], $p: Int, $c: Int, $u: [Int], $a: DateTime, $b: DateTime, $s: String, $n: Int) {
@@ -1394,16 +1429,21 @@ var readTools = [
       const to = String(args.end || today()).slice(0, 10);
       const from = String(args.start || `${today().slice(0, 8)}01`).slice(0, 10);
       const rows = [];
+      const storniert = await cancelledInvoices(ctx);
       for (const r of await invoiceDocs(ctx)) {
         if (args.customer_id && r.contact?.id !== Number(args.customer_id)) continue;
+        if (r.status_code === DELETED_STATUS) continue;
         for (const pay of r.customer_document_booking?.payments ?? []) {
           const day = String(pay.paid_date ?? "").slice(0, 10);
           if (day < from || day > to) continue;
-          rows.push({ datum: day, betrag: pay.value, ...(pay.invoice_discount_value ? { skonto: pay.invoice_discount_value } : {}), rechnung: r.nr, document_id: r.id, kunde: r.contact?.company_name || r.contact?.full_name || null });
+          rows.push({ datum: day, betrag: pay.value, ...(pay.invoice_discount_value ? { skonto: pay.invoice_discount_value } : {}), rechnung: r.nr, document_id: r.id, kunde: r.contact?.company_name || r.contact?.full_name || null, ...(storniert.has(r.id) ? { rechnung_storniert: true } : {}) });
         }
       }
       rows.sort((a, b) => b.datum.localeCompare(a.datum));
-      return { zeitraum: `${from} bis ${to}`, anzahl: rows.length, summe: Math.round(rows.reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100, zahlungen: rows.slice(0, 200), ...(rows.length > 200 ? { hinweis: "Einzeln gezeigt sind die neuesten 200; die Summe z\xE4hlt alle." } : {}) };
+      // Money that came in on an invoice which was cancelled afterwards is owed back, not earned.
+      const valid = rows.filter((x) => !x.rechnung_storniert);
+      const back = Math.round(rows.filter((x) => x.rechnung_storniert).reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100;
+      return { zeitraum: `${from} bis ${to}`, anzahl: valid.length, summe: Math.round(valid.reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100, ...(back ? { auf_stornierte_rechnungen: back, hinweis_storno: "Zahlungen auf sp\xE4ter stornierte Rechnungen z\xE4hlen nicht in die Summe: das Geld ist zu erstatten oder zu verrechnen." } : {}), zahlungen: rows.slice(0, 200), ...(rows.length > 200 ? { hinweis: "Einzeln gezeigt sind die neuesten 200; die Summe z\xE4hlt alle." } : {}) };
     }
   },
   {
@@ -1568,7 +1608,7 @@ var readTools = [
       properties: {
         document_id: int("Die Dokument-ID (aus list_documents, search oder nach dem Anlegen)."),
         file_upload_uuid: str("Alternativ: die uuid einer Datei (aus get_project oder upload_file)."),
-        minutes: int("G\xFCltigkeit des Links in Minuten (Default 60, h\xF6chstens 1440).")
+        minutes: int("G\xFCltigkeit des Links in Minuten (Default 60; h\xF6chstens 1440, mit Nur-Lesen-Zugang h\xF6chstens 60).")
       },
       additionalProperties: false
     },
@@ -2450,7 +2490,8 @@ var writeTools = [
       await ctx.hero.gql(`mutation ($e: CalendarEventInput) { update_calendar_event(calendar_event: $e) { id } }`, { e });
       if (e.deleted) return { abgesagt: true, vorher: eventOut(cur) };
       const now = (await ctx.hero.gql(`query ($i: [Int]) { calendar_events(ids: $i, first: 1) { ${EVENT_FIELDS} } }`, { i: [id] })).calendar_events?.[0];
-      return { vorher: { start: cur.start, ende: cur.end, titel: cur.title }, jetzt: eventOut(now) };
+      const who = (await ctx.hero.gql(`query ($i: [Int]) { calendar_events(ids: $i, first: 1) { partners { id } } }`, { i: [id] }).catch(() => ({}))).calendar_events?.[0]?.partners?.map((x) => x.id) ?? [];
+      return { vorher: { start: cur.start, ende: cur.end, titel: cur.title }, jetzt: eventOut(now), ...(e.start || e.partner_ids ? conflictNote(await conflicts(ctx, who, now.start, now.end, { art: "Termin", id })) : {}) };
     }
   },
   {
@@ -3329,18 +3370,19 @@ var writeTools = [
         { j: job }
       );
       const made = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: d.create_field_service_job?.id })).field_service_job;
-      return { ...jobOut(made), hinweis: "Auftr\xE4ge lassen sich \xFCber die Schnittstelle nicht l\xF6schen, nur \xE4ndern oder als erledigt markieren (update_job)." };
+      return { ...jobOut(made), ...conflictNote(await conflicts(ctx, job.partners, job.start, job.end, { art: "Auftrag", id: made?.id })), hinweis: "Auftr\xE4ge lassen sich \xFCber die Schnittstelle nicht l\xF6schen, nur \xE4ndern oder als erledigt markieren (update_job)." };
     }
   },
   {
     name: "update_job",
     title: "Auftrag \xE4ndern",
-    description: "Einen Auftrag \xE4ndern: Status (offen, zugewiesen, erledigt), Zeit verschieben (start UND end), andere Mitarbeiter, Titel, Beschreibung. Nur die angegebenen Felder \xE4ndern sich. L\xF6schen l\xE4sst HEROs Schnittstelle nicht zu; ein versehentlicher Auftrag wird umbenannt ('STORNIERT: …') und als erledigt markiert.",
+    description: "Einen Auftrag \xE4ndern: Status (offen, zugewiesen, erledigt), Zeit verschieben (start UND end), andere Mitarbeiter, Titel, Beschreibung. Nur die angegebenen Felder \xE4ndern sich. F\xE4llt ein Auftrag aus oder war er ein Versehen: cancel: true (l\xF6schen l\xE4sst HEROs Schnittstelle nicht zu). Feiertage, Abwesenheiten und \xDCberschneidungen nennt die Antwort.",
     inputSchema: {
       type: "object",
       properties: {
         job_id: int("Die id des Auftrags."),
         status: { type: "string", enum: ["offen", "zugewiesen", "erledigt"], description: "Neuer Status." },
+        cancel: bool("true: der Auftrag f\xE4llt aus. Er wird als 'STORNIERT' benannt und abgeschlossen (l\xF6schen l\xE4sst HERO nicht zu) und blockiert danach niemanden mehr in der Planung."),
         title: str("Neuer Titel."),
         description: str("Neue Beschreibung."),
         start: str("Neuer Beginn. " + TIME_HINT),
@@ -3358,6 +3400,10 @@ var writeTools = [
       const j = { id };
       if (args.status) j.status_code = JOB_STATUS[args.status];
       if (args.title) j.title = args.title;
+      if (args.cancel === true) {
+        j.status_code = 1000;
+        j.title = /^STORNIERT/i.test(cur.title ?? "") ? cur.title : `STORNIERT: ${args.title ?? cur.title ?? ""}`.trim();
+      }
       if (args.description !== void 0) j.description = args.description;
       if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
       if (args.start) { j.start = berlin(args.start); j.end = berlin(args.end); if (!(new Date(j.end) > new Date(j.start))) throw new HeroError("end muss nach start liegen."); }
@@ -3367,8 +3413,16 @@ var writeTools = [
       }
       if (Object.keys(j).length === 1) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       await ctx.hero.gql(`mutation ($j: FieldService_JobInput) { update_field_service_job(job: $j) { id } }`, { j });
-      const now = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: id })).field_service_job;
-      return { vorher: { status: cur.status_name, start: cur.start, ende: cur.end, mitarbeiter: (cur.partners ?? []).map((x) => x.full_name) }, jetzt: jobOut(now) };
+      const now = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} checklists { name status } } }`, { i: id })).field_service_job;
+      const moved = j.start || j.partners;
+      const openLists = args.status === "erledigt" ? (now?.checklists ?? []).filter((c) => !/done|closed|erledigt|abgeschlossen|complete/i.test(c.status ?? "")).map((c) => c.name) : [];
+      return {
+        vorher: { status: cur.status_name, start: cur.start, ende: cur.end, mitarbeiter: (cur.partners ?? []).map((x) => x.full_name) },
+        jetzt: jobOut(now),
+        ...(args.cancel === true ? { storniert: true } : {}),
+        ...(moved && now?.start && now?.end ? conflictNote(await conflicts(ctx, (now.partners ?? []).map((x) => x.id), now.start, now.end, { art: "Auftrag", id })) : {}),
+        ...(openLists.length ? { hinweis: `Der Auftrag ist erledigt, die Checkliste ${openLists.map((n) => `'${n}'`).join(", ")} ist aber noch offen (abgehakt wird in der HERO-App). Der Person sagen.` } : {})
+      };
     }
   },
   {
@@ -3636,7 +3690,7 @@ var writeTools = [
       );
       const ev = d.create_calendar_event;
       return { id: ev?.id, title: ev?.title, start: local(ev?.start), end: local(ev?.end), kategorie: ev?.category?.name, teilnehmer: (ev?.partners ?? []).map((x) => x.full_name),
-        ...(overlaps.length ? { hinweis: `\xDCberschneidet sich mit: ${overlaps.map((x) => `'${x.title}' ${local(x.start)}\u2013${local(x.end).slice(11)}`).join("; ")}. Der Person sagen.` } : {}) };
+        ...conflictNote(await conflicts(ctx, event.partner_ids, event.start, event.end, { art: "Termin", id: ev?.id })) };
     }
   },
   {
@@ -3689,6 +3743,7 @@ var writeTools = [
         start: str(`Beginn. ${TIME_HINT}`),
         end: str("Ende (gleiche Form). Alternative zu hours."),
         hours: num("Dauer in Stunden, z. B. 3.5. Alternative zu end."),
+        job_id: int("Optional: der Auftrag, auf den die Zeit geh\xF6rt (sie z\xE4hlt dann auch in get_job)."),
         category: str("Art der Zeit, z. B. 'Umsetzung', 'Fahrzeit', 'B\xFCroarbeit' (die Arten des Betriebs nennt die Fehlermeldung bei unbekanntem Namen). Leer = HEROs Standard. F\xFCr eine Pause zwei Buchungen anlegen: vor und nach der Pause."),
         confirm_duplicate: DUP,
         employee: str(EMPLOYEE_HINT),
@@ -3712,6 +3767,12 @@ var writeTools = [
       // Hours belong to a person. A login whose employee HERO does not know must not book them on the key's owner.
       else if (ctx.me && !myself(ctx)) throw new HeroError(`Diese Anmeldung ist dem Mitarbeiter '${ctx.me}' zugeordnet, den es in HERO nicht gibt. Den Mitarbeiter ausdr\xFCcklich nennen (Namen zeigt status); nachfragen, auf wen gebucht wird.`);
       else if (defaultPartner(ctx)) t.partner_id = defaultPartner(ctx);
+      if (args.job_id) {
+        const job = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { id project_match_id } }`, { i: args.job_id })).field_service_job;
+        if (!job) throw new HeroError(`Auftrag ${args.job_id} nicht gefunden.`);
+        if (job.project_match_id && job.project_match_id !== t.project_match_id) throw new HeroError(`Auftrag ${args.job_id} geh\xF6rt zu Projekt ${job.project_match_id}, nicht zu ${t.project_match_id}.`);
+        t.field_service_job_id = args.job_id;
+      }
       if (args.category) {
         const cats = (await ctx.hero.gql(`query { tracking_times_categories(is_active: true) { id name is_working_time } }`)).tracking_times_categories ?? [];
         const hit = cats.filter((x) => norm(x.name) === norm(args.category));

@@ -44,6 +44,13 @@ describe("what needs the admin role", () => {
     expect(() => assertAllowedFields("{ absences { type } }", true)).not.toThrow();
     expect(() => assertAllowedFields("{ absence_balance(year: 2026, partner_id: 1) { budget } }", false)).toThrow("admin role");
     expect(() => assertAllowedFields("{ contacts { id full_name } }", false)).not.toThrow();
+    // the company-wide log, permissions and deleted records are for admins
+    expect(() => assertAllowedFields("{ histories(last: 5) { custom_text user { email } } }", false)).toThrow("admin role");
+    expect(() => assertAllowedFields("{ user { acl { key value } } }", false)).toThrow("admin role");
+    expect(() => assertAllowedFields("{ contacts(show_deleted: true) { id } }", false)).toThrow("admin role");
+    expect(() => assertAllowedFields("{ contacts(show_deleted: false) { id } }", false)).not.toThrow();
+    expect(() => assertAllowedFields("{ project_histories(project_match_id: 1) { custom_text } }", false)).not.toThrow();
+    expect(() => assertAllowedFields("{ contacts(show_deleted: true) { id } histories { id } }", true)).not.toThrow();
   });
 });
 
