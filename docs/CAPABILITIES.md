@@ -5,54 +5,53 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (44 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (43 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
 | ✅ | `add_logbook_note` | object with 2 fields |
 | ✅ | `add_task` | object with 5 fields |
-| ✅ | `attach_pdf` | object with 6 fields |
-| ✅ | `cancel_invoice` | object with 8 fields |
+| ✅ | `cancel_invoice` | object with 9 fields |
 | ✅ | `create_article` | object with 6 fields |
 | ✅ | `create_checklist` | object with 5 fields |
 | ✅ | `create_customer` | object with 6 fields |
-| ✅ | `create_document` | object with 7 fields |
-| ✅ | `create_invoice_from_offer` | object with 7 fields |
+| ✅ | `create_document` | object with 8 fields |
+| ✅ | `create_invoice_from_offer` | object with 8 fields |
 | ✅ | `create_job` | object with 9 fields |
-| ✅ | `create_lead` | (creates a project, by HERO's design) object with 3 fields |
-| ✅ | `create_offer` | (numbers as text) object with 7 fields |
-| ✅ | `create_project` | object with 7 fields |
-| ✅ | `create_timesheet` | object with 9 fields |
+| ✅ | `create_offer` | (numbers as text) object with 8 fields |
+| ✅ | `create_project` | object with 5 fields |
+| ✅ | `create_receipt` | object with 12 fields |
+| ✅ | `create_timesheet` | object with 10 fields |
 | ✅ | `dashboard` | object with 4 fields |
 | ✅ | `describe_schema` | object with 5 fields |
 | ✅ | `download_document` | object with 4 fields |
-| ✅ | `download_file` | object with 7 fields |
+| ✅ | `download_document (file)` | object with 5 fields |
 | ✅ | `get_checklists` | checklisten → list of 1 |
 | ✅ | `get_customer` | object with 15 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
-| ✅ | `get_project` | (id as text) object with 12 fields |
-| ✅ | `get_stock` | object with 3 fields |
+| ✅ | `get_project` | (id as text) object with 11 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
-| ✅ | `hero_delete` | object with 21 fields |
-| ✅ | `hero_write` | (id as text) object with 12 fields |
+| ✅ | `hero_delete` | object with 20 fields |
+| ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 1 |
+| ✅ | `list_calendar` | termine → list of 2 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 2 fields |
 | ✅ | `list_documents (all projects)` | object with 2 fields |
 | ✅ | `list_jobs` | auftraege → list of 1 |
-| ✅ | `list_open_invoices` | object with 3 fields |
+| ✅ | `list_open_invoices` | object with 5 fields |
 | ✅ | `list_projects` | object with 4 fields |
 | ✅ | `list_receipts` | object with 2 fields |
 | ✅ | `list_services` | object with 5 fields |
 | ✅ | `list_tasks` | object with 4 fields |
 | ✅ | `list_time` | object with 3 fields |
-| ✅ | `log_time` | object with 6 fields |
-| ✅ | `record_payment` | object with 7 fields |
+| ✅ | `log_time` | (local time, hours) object with 10 fields |
+| ✅ | `record_payment` | (no amount: pays the rest) object with 7 fields |
 | ✅ | `schedule_appointment` | object with 6 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `status` | object with 5 fields |
 | ✅ | `upload_file` | object with 3 fields |
+| ✅ | `upload_file (as document)` | object with 7 fields |
 
 ## HERO write operations (79 works · 0 quirk · 9 limit · 2 blocked · 9 untested)
 
@@ -62,35 +61,35 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `Absence_CreateAbsence` | object with 4 fields |
 | ✅ | `Absence_UpdateAbsence` | object with 4 fields |
 | ✅ | `add_custom_fields_to_schema` | object with 5 fields |
-| ✅ | `add_field_service_job_assignment` | object with 16 fields |
-| ✅ | `add_logbook_entry` | object with 12 fields |
-| ✅ | `add_project_match_assignments` | object with 21 fields |
-| ✅ | `add_weather_logbook_entry` | object with 12 fields |
+| ✅ | `add_field_service_job_assignment` | object with 15 fields |
+| ✅ | `add_logbook_entry` | object with 11 fields |
+| ✅ | `add_project_match_assignments` | object with 9 fields |
+| ✅ | `add_weather_logbook_entry` | object with 11 fields |
 | ✅ | `associate_file_uploads` | list of 1 |
-| ✅ | `create_absence` | object with 13 fields |
+| ✅ | `create_absence` | object with 12 fields |
 | ✅ | `create_calendar_event` | [deprecated by HERO] object with 14 fields |
 | ✅ | `create_calendar_share_link` | object with 5 fields |
-| ✅ | `create_contact` | object with 20 fields |
+| ✅ | `create_contact` | object with 10 fields |
 | ✅ | `create_custom_field_schema` | object with 5 fields |
-| ✅ | `create_customer_address` | object with 4 fields |
-| ✅ | `create_document` | (draft, not published) object with 12 fields |
-| ✅ | `create_document (invoice, published)` | object with 13 fields |
-| ✅ | `create_document (offer, published)` | object with 13 fields |
+| ✅ | `create_customer_address` | object with 3 fields |
+| ✅ | `create_document` | (draft, not published) object with 11 fields |
+| ✅ | `create_document (invoice, published)` | object with 12 fields |
+| ✅ | `create_document (offer, published)` | object with 12 fields |
 | ✅ | `create_document_note` | object with 5 fields |
 | ✅ | `create_email_template` | object with 8 fields |
-| ✅ | `create_field_service_checklist` | object with 9 fields |
+| ✅ | `create_field_service_checklist` | object with 8 fields |
 | ✅ | `create_field_service_checklist_template (empty)` | without entries; with entries HERO fails on every format tried (label/type, +options, +id/uuid, text, headline): object with 5 fields |
-| ✅ | `create_field_service_job` | object with 16 fields |
-| ✅ | `create_payment` | object with 21 fields |
-| ✅ | `create_project_match` | object with 21 fields |
+| ✅ | `create_field_service_job` | object with 15 fields |
+| ✅ | `create_payment` | object with 20 fields |
+| ✅ | `create_project_match` | object with 9 fields |
 | ✅ | `create_project_type` | object with 7 fields |
 | ✅ | `create_supply_product_version` | object with 9 fields |
 | ✅ | `create_supply_service` | object with 10 fields |
 | ✅ | `delete_calendar_event` | object with 13 fields |
-| ✅ | `delete_checklist` | object with 10 fields |
-| ✅ | `delete_document` | object with 21 fields |
+| ✅ | `delete_checklist` | object with 9 fields |
+| ✅ | `delete_document` | object with 20 fields |
 | ✅ | `delete_document_note` | true |
-| ✅ | `delete_project_match_assignments` | object with 21 fields |
+| ✅ | `delete_project_match_assignments` | object with 9 fields |
 | ✅ | `FileUploadFolder_CreateFileUploadFolder` | object with 7 fields |
 | ✅ | `FileUploadFolder_DeleteFileUploadFolder` | object with 7 fields |
 | ✅ | `FileUploadFolder_UpdateFileUploadFolder` | object with 7 fields |
@@ -100,39 +99,39 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `Receipt_DeleteReceipt` | object with 29 fields |
 | ✅ | `Receipt_UpdateReceipt` | object with 31 fields |
 | ✅ | `remove_custom_field_from_schema` | object with 5 fields |
-| ✅ | `remove_field_service_job_assignment` | object with 16 fields |
+| ✅ | `remove_field_service_job_assignment` | object with 15 fields |
 | ✅ | `rotate_image` | object with 13 fields |
 | ✅ | `set_custom_field_value` | object with 4 fields |
-| ✅ | `submit_document_signature` | object with 13 fields |
-| ✅ | `transition_customer_document_status` | offer → WON: object with 21 fields |
+| ✅ | `submit_document_signature` | object with 12 fields |
+| ✅ | `transition_customer_document_status` | offer → WON: object with 20 fields |
 | ✅ | `unreadNotifications` | list of 0 |
-| ✅ | `update_absence` | object with 13 fields |
+| ✅ | `update_absence` | object with 12 fields |
 | ✅ | `update_calendar_event` | [deprecated by HERO] object with 14 fields |
-| ✅ | `update_company` | (same name, no change) object with 27 fields |
-| ✅ | `update_contact` | object with 22 fields |
-| ✅ | `update_contact → soft delete` | object with 22 fields |
+| ✅ | `update_company` | (same name, no change) object with 26 fields |
+| ✅ | `update_contact` | object with 11 fields |
+| ✅ | `update_contact → soft delete` | object with 11 fields |
 | ✅ | `update_contact_accounting` | object with 12 fields |
 | ✅ | `update_custom_fields_in_schema` | object with 5 fields |
-| ✅ | `update_customer_address` | object with 5 fields |
+| ✅ | `update_customer_address` | object with 4 fields |
 | ✅ | `update_document_note` | object with 5 fields |
 | ✅ | `update_email_template` | object with 10 fields |
-| ✅ | `update_field_service_checklist` | object with 10 fields |
+| ✅ | `update_field_service_checklist` | object with 9 fields |
 | ✅ | `update_field_service_checklist_template` | object with 5 fields |
-| ✅ | `update_field_service_job` | object with 16 fields |
+| ✅ | `update_field_service_job` | object with 15 fields |
 | ✅ | `update_file_upload` | object with 13 fields |
-| ✅ | `update_project_match` | object with 21 fields |
-| ✅ | `update_project_match → soft delete` | object with 21 fields |
-| ✅ | `update_project_match_assignments` | object with 21 fields |
+| ✅ | `update_project_match` | object with 9 fields |
+| ✅ | `update_project_match → soft delete` | object with 9 fields |
+| ✅ | `update_project_match_assignments` | object with 9 fields |
 | ✅ | `update_project_type` | (deactivated again) object with 7 fields |
 | ✅ | `update_supply_product_version` | object with 15 fields |
 | ✅ | `update_supply_product_version → soft delete` | object with 15 fields |
 | ✅ | `update_supply_service` | object with 11 fields |
 | ✅ | `update_task` | (no id: creates) object with 6 fields |
 | ✅ | `update_task → soft delete` | object with 9 fields |
-| ✅ | `update_tracking_time` | (no id: creates) object with 11 fields |
-| ✅ | `update_tracking_time → delete (status 500)` | object with 16 fields |
+| ✅ | `update_tracking_time` | (no id: creates) object with 10 fields |
+| ✅ | `update_tracking_time → delete (status 500)` | object with 15 fields |
 | ✅ | `update_user_data` | (same name, no change) object with 9 fields |
-| ✅ | `upload_document` | object with 21 fields |
+| ✅ | `upload_document` | object with 20 fields |
 | ✅ | `upload_image` | (a PDF as image) object with 13 fields |
 | ✅ | `upload_image (PNG)` | object with 13 fields |
 | ✅ | `WageGroup_DeleteWageGroup` | deletedId → string |
@@ -203,7 +202,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `project_leads` | project_leads → list of 0 |
 | ✅ | `project_match` | project_match → object with 24 fields |
 | ✅ | `project_match_checklists` | project_match_checklists → list of 0 |
-| ✅ | `project_matches` | project_matches → list of 1 |
+| ✅ | `project_matches` | project_matches → list of 3 |
 | ✅ | `project_types` | project_types → list of 3 |
 | ✅ | `ProjectSource_ProjectSources` | ProjectSource_ProjectSources → totalCount → number |
 | ✅ | `ProjectType_ProjectTypes` | ProjectType_ProjectTypes → totalCount → number |

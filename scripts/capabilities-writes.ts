@@ -341,14 +341,14 @@ export async function toolCases(readsOnly: boolean) {
   record("tool", "list_documents (all projects)", judge(await tool("list_documents", { limit: 5 }), (d) => Array.isArray(d?.dokumente)));
   await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.id === fx.receiptId));
   await check("list_calendar", range, (d) => found(d?.termine, (t) => t.id === fx.eventId));
-  await check("list_customers", { search_term: "MCP-Check", limit: 5 }, (d) => found(d?.kontakte, (k) => k.id === fx.contactId));
-  await check("list_articles", { search_term: "MCP-CHECK", limit: 5 }, (d) => found(d?.artikel, (a) => a.product_id === fx.productId));
+  await check("list_customers", { search: "MCP-Check", limit: 5 }, (d) => found(d?.kontakte, (k) => k.id === fx.contactId));
+  await check("list_articles", { search: "MCP-CHECK", limit: 5 }, (d) => found(d?.artikel, (a) => a.product_id === fx.productId));
   await check("list_jobs", { project_match_id: fx.projectId }, (d) => found(d?.auftraege, (j) => j.id === fx.jobId));
   if (fx.projectId) {
-    await check("get_project", { nr_or_id: String(fx.projectId) }, (d) => d?.id === fx.projectId, "(id as text)");
+    await check("get_project", { nr_or_id: String(fx.projectId) }, (d) => d?.project_match_id === fx.projectId && Array.isArray(d.logbuch), "(id as text)");
     await check("list_documents", { project_match_id: fx.projectId }, (d) => found(d?.dokumente, (x) => x.id === fx.invoiceId));
     await check("list_time", { project_match_id: fx.projectId }, (d) => found(d?.zeiten, (t) => t.id === fx.timeId));
-    await check("list_tasks", { project_id: fx.projectId }, (d) => found(d?.items, (t) => t.id === fx.taskId));
+    await check("list_tasks", { project_match_id: fx.projectId }, (d) => found(d?.items, (t) => t.id === fx.taskId));
   }
   if (fx.contactId) await check("get_customer", { customer_id: fx.contactId }, (d) => d?.id === fx.contactId);
   if (fx.jobId) await check("get_checklists", { job_id: fx.jobId }, (d) => found(d?.checklisten, (c) => c.id === fx.checklistId));
@@ -364,15 +364,18 @@ export async function toolCases(readsOnly: boolean) {
   if (!readsOnly) {
     const c = await check("create_customer", { email: "mcp-check-tool@example.com", first_name: "Tina", last_name: "Toolcheck", street: "Teststraße 3", zip_code: "20095", city: "Hamburg", company: "MCP-Check Tool GmbH" }, (d) => d?.id);
     const customerId = c.data?.id;
-    const p = customerId ? await check("create_project", { customer_id: customerId, name: "MCP-Check Tool-Projekt" }, (d) => d?.id) : undefined;
-    const pm = p?.data?.id ?? fx.projectId;
+    const p = customerId ? await check("create_project", { customer_id: customerId, name: "MCP-Check Tool-Projekt" }, (d) => d?.project_match_id) : undefined;
+    const pm = p?.data?.project_match_id ?? fx.projectId;
     const offer = await check("create_offer", { project_match_id: pm, positions: [{ name: "MCP-Check", unit: "Stk", quantity: "2", unit_price: "19,90" }] }, (d) => d?.document_id, "(numbers as text)");
     await sleep(2000);
     const inv = offer.data?.document_id ? await check("create_invoice_from_offer", { offer_document_id: offer.data.document_id, project_match_id: pm }, (d) => d?.document_id) : undefined;
-    if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id, amount: 47.36, date: day(0) }, (d) => d?.ist_offen === false || d?.restbetrag === 0);
+    if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id }, (d) => d?.restbetrag === 0, "(no amount: pays the rest)");
     if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id }, (d) => d?.storniert === inv.data.nr);
     const ls = await check("create_document", { project_match_id: pm, doc_type: "lieferschein", positions: [{ name: "MCP-Check", unit: "Stk", quantity: 1, unit_price: 1 }] }, (d) => d?.document_id);
-    await check("log_time", { project_match_id: pm, start: at(0, 7), end: at(0, 8), comment: "MCP-Check" }, (d) => d?.id);
+    await check("log_time", { project_match_id: pm, start: `${day(0)}T07:00`, hours: 1.5, comment: "MCP-Check" }, (d) => d?.stunden === 1.5, "(local time, hours)");
+    const rc = await check("create_receipt", { supplier: "MCP-Check Lieferant GmbH", number: "MCP-CHECK-ER-T", gross: "238", description: "MCP-Check" }, (d) => d?.netto === 200 && d?.brutto === 238);
+    if (rc.data?.receipt_id) await write("Receipt_DeleteReceipt", { id: rc.data.receipt_id });
+    if (rc.data?.lieferant_id) await write("update_contact", { contact: { id: rc.data.lieferant_id, is_deleted: true } });
     await check("create_timesheet", { project_match_id: pm }, (d) => d?.document_id);
     const job = await check("create_job", { customer_id: customerId ?? fx.contactId, project_match_id: pm, title: "MCP-Check Tool-Auftrag", start: at(5, 8), end: at(5, 9), job_type: "maintenance" }, (d) => d?.id);
     if (job.data?.id) await check("create_checklist", { name: "MCP-Check", job_id: job.data.id, items: [{ label: "Sichtprüfung" }] }, (d) => d?.id);
@@ -398,4 +401,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);

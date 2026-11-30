@@ -19,6 +19,42 @@ async function sha256hex(s) {
 }
 
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Times without an offset are meant as German local time: the offset of Europe/Berlin on that day is
+// added. A plain date gets the given time of day (or stays a date when none is given).
+function berlin(v, timeOfDay) {
+  let s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    if (!timeOfDay) return s;
+    s += `T${timeOfDay}`;
+  }
+  if (/(Z|[+-]\d{2}:?\d{2})$/.test(s) || !/T\d{2}:\d{2}/.test(s)) return s;
+  if (/T\d{2}:\d{2}$/.test(s)) s += ":00";
+  const part = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", timeZoneName: "longOffset" })
+    .formatToParts(new Date(`${s}Z`)).find((x) => x.type === "timeZoneName");
+  return s + (part?.value.replace("GMT", "") || "+00:00");
+}
+var TIME_HINT = "Uhrzeit als '2026-12-01T09:00' (deutsche Ortszeit) oder ISO mit Offset.";
+
+/** Invoices that a Stornorechnung refers to: invoice id -> number of the Stornorechnung. */
+async function cancelledInvoices(ctx) {
+  const types = ctx.cfg.reversalTypeIds ?? [];
+  const map = new Map();
+  if (!types.length) return map;
+  const stornos = await allPages(async (n, o) => (await ctx.hero.gql(
+    `query ($t: [Int], $n: Int, $o: Int) {
+       customer_documents(document_type_ids: $t, last: $n, offset: $o) {
+         nr status_code published_customer_document_draft { data } } }`,
+    { t: types, n, o }
+  )).customer_documents ?? []);
+  for (const st of stornos) {
+    if (st.status_code === DELETED_STATUS) continue;
+    const raw = st.published_customer_document_draft?.data;
+    const ref = (typeof raw === "string" ? JSON.parse(raw) : raw)?.reference_document?.document_id;
+    if (ref) map.set(ref, st.nr);
+  }
+  return map;
+}
+
 // HERO returns at most what one page asks for. Read on until a page comes back short, so that
 // old entries (the oldest open invoice, the first hours of a long project) are not silently missing.
 var PAGE = 200;
@@ -92,6 +128,7 @@ async function discoverConfig(hero) {
     measures,
     // Invoices by HERO's base_type, deleted types included (old invoices still get paid), cancellations excluded.
     documentTypeList: (d.document_types ?? []).filter((t) => t.is_active !== false).map((t) => ({ id: t.id, name: t.name, base_type: t.base_type })),
+    reversalTypeIds: (d.all_document_types ?? []).filter((t) => t.base_type === "reversal_invoice").map((t) => t.id),
     invoiceTypeIds: (d.all_document_types ?? []).filter((t) => t.base_type === "invoice").map((t) => t.id),
     partnerId: d.user?.partner?.id ?? null,
     partnerName: d.user?.partner?.full_name ?? d.user?.email ?? "unbekannt",
@@ -234,7 +271,8 @@ var readTools = [
         { s: `${start}T00:00:00Z`, e: `${end}T23:59:59Z` }
       );
       d.rechnungen = await invoiceDocs(ctx);
-      const offen = (d.rechnungen ?? []).filter((r) => r.status_code !== DELETED_STATUS).map((r) => {
+      const storniert = await cancelledInvoices(ctx);
+      const offen = (d.rechnungen ?? []).filter((r) => r.status_code !== DELETED_STATUS && !storniert.has(r.id)).map((r) => {
         const b = r.customer_document_booking;
         const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
@@ -323,7 +361,7 @@ var readTools = [
   {
     name: "get_project",
     title: "Projektakte",
-    description: "Projektakte: Stufe, Kunde, Adresse, Dokumente und Dateien. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id.",
+    description: "Projektakte: Stufe, Kunde, Adresse, Dokumente, Dateien und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id (das ist die 'id' aus list_projects und search).",
     inputSchema: {
       type: "object",
       properties: { nr_or_id: str("Projektnummer wie 'PRJ-153' oder die project_match_id.") },
@@ -335,33 +373,37 @@ var readTools = [
       const id = await resolveProject(ctx, req(args, "nr_or_id"));
       const d = await ctx.hero.gql(
         `query ($i: Int) { project_match(project_match_id: $i) {
-           id project_nr name project_id volume
-           current_project_match_status { step_id name }
+           id project_nr name volume is_deleted
+           current_project_match_status { name }
            customer { id full_name company_name email phone_mobile }
            address { street zipcode city }
            customer_documents(first: 30) { id nr type value vat date status_code status_name }
-           file_uploads(first: 30) { uuid filename type created } } }`,
+           file_uploads(first: 30) { uuid filename type created } }
+           project_histories(project_match_id: $i, last: 10) { created author_name custom_title custom_text } }`,
         { i: id }
       );
       const p = d.project_match;
       if (!p) throw new HeroError(`Projekt ${id} nicht gefunden.`);
+      const { customer_documents, current_project_match_status, is_deleted, ...rest } = p;
       return {
-        ...p,
-        stufe: p.current_project_match_status?.name ?? null,
-        dokumente_aktiv: (p.customer_documents ?? []).filter(
-          (x) => x.status_code !== DELETED_STATUS
-        )
+        project_match_id: p.id,
+        ...rest,
+        stufe: current_project_match_status?.name ?? null,
+        ...(is_deleted ? { archiviert: true } : {}),
+        dokumente: (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ document_id: x.id, nr: x.nr, type: x.type, netto: x.value, mwst: x.vat, date: x.date, status: x.status_name })),
+        logbuch: (d.project_histories ?? []).map((h) => ({ am: h.created, von: h.author_name, titel: h.custom_title, text: h.custom_text }))
       };
     }
   },
   {
     name: "list_customers",
     title: "Kontakte auflisten",
-    description: "Kontakte suchen oder auflisten (Name, Firma, E-Mail, Telefon, Adresse).",
+    description: "Kontakte suchen oder auflisten (Name, Firma, E-Mail, Telefon, Adresse), neueste zuerst. Findet Kunden und Lieferanten; die Kategorie steht je Treffer dabei.",
     inputSchema: {
       type: "object",
       properties: {
-        search_term: str("Freitextsuche \xFCber Name, Firma, E-Mail. Leer = die neuesten."),
+        search: str("Freitextsuche \xFCber Name, Firma, E-Mail. Leer = die neuesten."),
+        category: { type: "string", enum: ["customer", "supplier"], description: "Nur Kunden (customer) oder nur Lieferanten (supplier). Leer = alle." },
         limit: int("Maximale Trefferzahl (1\u2013200, Default 25).")
       },
       additionalProperties: false
@@ -369,15 +411,15 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
-        `query ($s: String, $n: Int) {
-           contacts(search: $s, last: $n, show_deleted: false) {
+        `query ($s: String, $n: Int, $c: CustomerCategoryEnum) {
+           contacts(search: $s, last: $n, category: $c, show_deleted: false) {
              id nr full_name first_name last_name company_name email
              phone_mobile phone_home category is_deleted
              address { street zipcode city } } }`,
         // HERO counts deleted contacts into "first" unless told not to; filtering afterwards left the page empty.
-        { s: args.search_term || null, n: clamp(args.limit, 25) }
+        { s: args.search || null, n: clamp(args.limit, 25), c: args.category || null }
       );
-      return { kontakte: (d.contacts ?? []).filter((c) => !c.is_deleted) };
+      return { kontakte: (d.contacts ?? []).filter((c) => !c.is_deleted).map(({ is_deleted, ...c }) => c) };
     }
   },
   {
@@ -405,6 +447,8 @@ var readTools = [
       );
       const c = d.contacts?.[0];
       if (!c) throw new HeroError(`Kontakt ${args.customer_id} nicht gefunden.`);
+      // HERO keeps a pseudo project per contact ("KONT-…"); it is not a project.
+      c.project_matches = (c.project_matches ?? []).filter((x) => !String(x.project_nr).startsWith("KONT-"));
       return c;
     }
   },
@@ -446,7 +490,7 @@ var readTools = [
     inputSchema: {
       type: "object",
       properties: {
-        search_term: str("Freitextsuche \xFCber Name, Nummer, Hersteller."),
+        search: str("Freitextsuche \xFCber Name, Nummer, Hersteller."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 25).")
       },
       additionalProperties: false
@@ -464,7 +508,7 @@ var readTools = [
                product_id nr base_price list_price vat_percent price_quantity is_deleted
                base_data { name description unit_type manufacturer ean category }
                stock_materials { id total_stock min_stock unit_type } } }`,
-          { s: args.search_term || null, n: PAGE, o: offset }
+          { s: args.search || null, n: PAGE, o: offset }
         );
         const page = d.supply_product_versions ?? [];
         live.push(...page.filter((a) => !a.is_deleted));
@@ -477,10 +521,10 @@ var readTools = [
           name: a.base_data?.name ?? null,
           einheit: a.base_data?.unit_type ?? null,
           hersteller: a.base_data?.manufacturer ?? null,
-          ek: a.base_price,
-          vk: a.list_price,
+          ek_netto: a.base_price,
+          vk_netto: a.list_price,
           mwst: a.vat_percent,
-          bestand: a.stock_materials?.[0]?.total_stock ?? null
+          ...(a.stock_materials?.length ? { bestand: a.stock_materials[0].total_stock } : { lagerartikel: false })
         }))
       };
     }
@@ -494,7 +538,7 @@ var readTools = [
       properties: {
         status: str("offen | zugewiesen | erledigt | <status_code als Zahl>"),
         project_match_id: int("Nur Auftr\xE4ge zu diesem Projekt."),
-        search_term: str("Freitext \xFCber den Auftragstitel."),
+        search: str("Freitext \xFCber den Auftragstitel."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 25).")
       },
       additionalProperties: false
@@ -514,7 +558,7 @@ var readTools = [
         {
           st: status,
           p: args.project_match_id ?? null,
-          s: args.search_term || null,
+          s: args.search || null,
           n: clamp(args.limit, 25)
         }
       );
@@ -568,8 +612,8 @@ var readTools = [
              project_match { id project_nr name }
              partners { id full_name } } }`,
         {
-          s: req(args, "start"),
-          e: req(args, "end"),
+          s: berlin(req(args, "start"), "00:00:00"),
+          e: berlin(req(args, "end"), "23:59:59"),
           p: args.project_match_id ?? null,
           n: clamp(args.limit, 100)
         }
@@ -619,7 +663,7 @@ var readTools = [
   {
     name: "list_open_invoices",
     title: "Offene Posten",
-    description: "Debitoren-Offene-Posten: wer schuldet was und h\xE4ngt wie weit hinterher. Restbetrag wird aus Rechnungswert minus erfassten Zahlungen gerechnet.",
+    description: "Offene Posten: wer schuldet was, am l\xE4ngsten \xFCberf\xE4llige zuerst. Alle Betr\xE4ge brutto. Stornierte, gel\xF6schte und bezahlte Rechnungen sind nicht dabei. Die Liste ist vollst\xE4ndig (alle Rechnungen werden gepr\xFCft).",
     inputSchema: {
       type: "object",
       properties: { overdue_only: bool("Nur \xFCberf\xE4llige Rechnungen. Default false.") },
@@ -628,9 +672,11 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       const d = { customer_documents: await invoiceDocs(ctx) };
+      const storniert = await cancelledInvoices(ctx);
       const now = Date.now();
       // HERO's own is_open wins, as in dashboard: an invoice set to "Bezahlt" without a recorded payment is not open.
-      const posten = (d.customer_documents ?? []).filter((r) => r.status_code !== DELETED_STATUS && r.customer_document_booking?.is_open !== false).map((r) => {
+      // HERO keeps a cancelled invoice "open"; the Stornorechnung referring to it is what settles it.
+      const posten = (d.customer_documents ?? []).filter((r) => r.status_code !== DELETED_STATUS && r.customer_document_booking?.is_open !== false && !storniert.has(r.id)).map((r) => {
         const b = r.customer_document_booking;
         const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
@@ -647,13 +693,17 @@ var readTools = [
           bezahlt,
           restbetrag: rest,
           faellig_am: b?.due_date ?? null,
-          tage_ueberfaellig: tage,
-          status: b?.status_name ?? r.status_name
+          ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {})
         };
-      }).filter((r) => r.restbetrag > 5e-3).filter((r) => !args.overdue_only || (r.tage_ueberfaellig ?? -1) > 0);
+      }).filter((r) => r.restbetrag > 5e-3).filter((r) => !args.overdue_only || r.tage_ueberfaellig > 0)
+        .sort((a, b) => (b.tage_ueberfaellig ?? -1e9) - (a.tage_ueberfaellig ?? -1e9) || (a.faellig_in_tagen ?? 0) - (b.faellig_in_tagen ?? 0));
+      const sum = (list) => Math.round(list.reduce((s, r) => s + r.restbetrag, 0) * 100) / 100;
+      const ueber = posten.filter((r) => r.tage_ueberfaellig > 0);
       return {
         anzahl: posten.length,
-        summe: Math.round(posten.reduce((s, r) => s + r.restbetrag, 0) * 100) / 100,
+        summe: sum(posten),
+        anzahl_ueberfaellig: ueber.length,
+        summe_ueberfaellig: sum(ueber),
         posten,
         ...(d.customer_documents.capped ? { hinweis: "Nur die neuesten 5000 Rechnungen wurden gepr\xFCft; \xE4ltere offene Posten k\xF6nnen fehlen." } : {})
       };
@@ -685,6 +735,9 @@ var readTools = [
       if (!doc) throw new HeroError(`Dokument ${args.document_id} nicht gefunden.`);
       const b = doc.customer_document_booking;
       const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
+      if (doc.type === "reversal_invoice") return { document_id: doc.id, nr: doc.nr, hinweis: "Das ist eine Stornorechnung: Sie hebt eine Rechnung auf und ist selbst keine Forderung." };
+      const stornoNr = (await cancelledInvoices(ctx)).get(doc.id);
+      if (stornoNr) return { document_id: doc.id, nr: doc.nr, betrag: gross(doc), bezahlt, ist_offen: false, storniert_durch: stornoNr, hinweis: `Storniert durch ${stornoNr}; es ist nichts mehr offen.` + (bezahlt > 0 ? ` Bereits gezahlte ${bezahlt} \u20AC sind zu erstatten.` : "") };
       return {
         document_id: doc.id,
         nr: doc.nr,
@@ -705,11 +758,11 @@ var readTools = [
   {
     name: "list_receipts",
     title: "Belege (Eingangsseite)",
-    description: "Eingangsbelege (Lieferantenrechnungen) inklusive Zahlungsstand, neueste zuerst. Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen geht \xFCber hero_write (Receipt_CreateReceipt).",
+    description: "Eingangsbelege (Lieferantenrechnungen) inklusive Zahlungsstand, neueste zuerst. Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen: create_receipt.",
     inputSchema: {
       type: "object",
       properties: {
-        search_term: str("Freitext: Belegnummer, Lieferant, Projekt."),
+        search: str("Freitext: Belegnummer, Lieferant, Projekt."),
         limit: int("Maximale Trefferzahl (1\u2013200, Default 50).")
       },
       additionalProperties: false
@@ -722,7 +775,7 @@ var readTools = [
            Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
              edges { node { id number internalNumber type category statusCode listStatus receiptDate dueDate paidDate
                netValue value paidSum openAmount customerCompanyName currency } } } }`,
-        { n: clamp(args.limit, 50), f: args.search_term ? { searchTerm: { contains: String(args.search_term) } } : null }
+        { n: clamp(args.limit, 50), f: args.search ? { searchTerm: { contains: String(args.search) } } : null }
       );
       const c = d.Receipt_Receipts;
       return {
@@ -845,7 +898,7 @@ var POSITION_SCHEMA = {
     type: "object",
     properties: {
       name: { type: "string", description: "Positionsbezeichnung." },
-      unit: { type: "string", description: `Einheit \u2014 eine aus: ${UNITS.join(" ")}` },
+      unit: { type: "string", description: `Einheit \u2014 eine aus: ${UNITS.join(" ")}. F\xFCr Pauschalen 'pauschal' (wird zu 'Satz').` },
       quantity: { type: "number", description: "Menge." },
       unit_price: { type: "number", description: "Netto-Einzelpreis." },
       description: { type: "string", description: "Optionaler Langtext." },
@@ -920,21 +973,109 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
   return {
     document_id: id,
     nr: doc?.nr ?? null,
-    wert: doc?.value ?? null,
+    netto: doc?.value ?? null,
     mwst: doc?.vat ?? null,
+    brutto: doc ? gross(doc) : null,
     status: doc?.status_name ?? null,
     pdf_bereit: Boolean(doc?.file_upload?.uuid),
-    hinweis: doc?.file_upload?.uuid ? "PDF-Link \xFCber download_document." : "Publishing l\xE4uft noch (asynchron). In ein paar Sekunden download_document aufrufen."
+    hinweis: (publish ? "Das Dokument ist fertig (ver\xF6ffentlicht), aber NICHT an den Kunden verschickt. " : "Entwurf. ") + (doc?.file_upload?.uuid ? "PDF-Link \xFCber download_document." : "Das PDF wird noch erzeugt; in ein paar Sekunden download_document aufrufen.")
   };
 }
 var writeTools = [
   {
-    name: "cancel_invoice",
-    title: "Rechnung stornieren",
-    description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Hinweis: HERO setzt die Rechnung selbst dabei nicht auf bezahlt/erledigt; ihr Status bleibt, wie er ist.",
+    name: "create_receipt",
+    title: "Eingangsbeleg erfassen",
+    description: "Eine Lieferantenrechnung als Eingangsbeleg erfassen. Den Lieferanten sucht das Werkzeug \xFCber den Namen und legt ihn an, falls es ihn noch nicht gibt. Der Beleg ist danach ein Entwurf ('zu pr\xFCfen'); die Freigabe braucht ein Buchungskonto je Position und l\xE4uft mit Admin-Rolle \xFCber hero_delete (Receipt_ApproveReceipt). Eine Belegnummer, die es f\xFCr diesen Lieferanten schon gibt, wird nicht doppelt angelegt.",
     inputSchema: {
       type: "object",
-      properties: { invoice_document_id: int("Die document_id der Rechnung (aus list_documents oder search).") },
+      properties: {
+        supplier: str("Name des Lieferanten, z. B. 'Holz M\xFCller GmbH'."),
+        number: str("Rechnungsnummer des Lieferanten."),
+        gross: num("Rechnungsbetrag brutto."),
+        vat_percent: num("MwSt.-Satz in Prozent. Default 19."),
+        date: str("Rechnungsdatum 'YYYY-MM-DD'. Default heute."),
+        due_date: str("F\xE4llig am 'YYYY-MM-DD'."),
+        description: str("Wof\xFCr die Rechnung ist, z. B. 'Eichenbohlen'."),
+        project_match_id: int("Optional: Projekt, dem die Kosten zugeordnet werden."),
+        book_account_id: int("Optional: Buchungskonto (ids \xFCber graphql_query: { bookaccounts { id name } })."),
+        file_upload_uuid: str("Optional: uuid der Beleg-PDF aus upload_file (ohne project_match_id hochgeladen).")
+      },
+      required: ["supplier", "number", "gross"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const name = String(req(args, "supplier")).trim();
+      const number = String(req(args, "number")).trim();
+      const gross2 = req(args, "gross");
+      const rate = args.vat_percent ?? 19;
+      const found = await ctx.hero.gql(
+        `query ($s: String) { contacts(search: $s, category: supplier, first: 25, show_deleted: false) { id company_name full_name } }`,
+        { s: name }
+      );
+      const same = (c) => norm(c.company_name || c.full_name) === norm(name);
+      let supplier = (found.contacts ?? []).find(same);
+      let neu = false;
+      if (!supplier) {
+        const c = await ctx.hero.gql(
+          `mutation ($c: CustomerInput) { create_contact(findExisting: true, contact: $c) { id company_name } }`,
+          { c: { company_name: name, category: "supplier", type: "commercial" } }
+        );
+        supplier = c.create_contact;
+        neu = true;
+      }
+      const fields = `id number internalNumber receiptDate dueDate netValue value openAmount listStatus customerCompanyName`;
+      const dup = await ctx.hero.gql(
+        `query ($f: Receipt_ReceiptFiltersInput) { Receipt_Receipts(filters: $f, first: 5) { edges { node { ${fields} } } } }`,
+        { f: { number: { equals: number }, customerId: { equals: supplier.id } } }
+      );
+      const existing = dup.Receipt_Receipts?.edges?.[0]?.node;
+      if (existing) return { ...existing, receipt_id: Number(existing.id), hinweis: `Den Beleg ${number} von ${name} gibt es schon; es wurde nichts angelegt.` };
+      const net = Math.round(gross2 / (1 + rate / 100) * 100) / 100;
+      const position = { value: gross2, vat: rate, vatIncl: true, description: args.description ?? "" };
+      if (args.project_match_id) position.projectMatchId = args.project_match_id;
+      if (args.book_account_id) position.bookAccountId = args.book_account_id;
+      const input = {
+        category: "INVOICE",
+        number,
+        customerId: supplier.id,
+        receiptDate: args.date || new Date().toISOString().slice(0, 10),
+        statedTotalGross: gross2,
+        statedTotalNet: net,
+        statedTotalVat: Math.round((gross2 - net) * 100) / 100,
+        currency: "EUR",
+        receiptPositions: [position]
+      };
+      if (args.due_date) input.dueDate = args.due_date;
+      if (args.file_upload_uuid) input.fileUploadUuid = args.file_upload_uuid;
+      const d = await ctx.hero.gql(
+        `mutation ($i: Receipt_CreateReceiptInput!) { Receipt_CreateReceipt(input: $i) { ${fields} } }`,
+        { i: input }
+      );
+      const r = d.Receipt_CreateReceipt;
+      return {
+        receipt_id: Number(r.id),
+        beleg_nr: r.internalNumber,
+        lieferant: name,
+        lieferant_id: supplier.id,
+        lieferant_neu_angelegt: neu,
+        nummer: r.number,
+        datum: r.receiptDate,
+        faellig_am: r.dueDate,
+        netto: r.netValue,
+        brutto: r.value,
+        status: "Entwurf (zu pr\xFCfen), noch nicht freigegeben",
+        hinweis: args.book_account_id ? "Freigabe: hero_delete mit Receipt_ApproveReceipt { input: { receiptId } }." : "F\xFCr die Freigabe fehlt noch ein Buchungskonto je Position."
+      };
+    }
+  },
+  {
+    name: "cancel_invoice",
+    title: "Rechnung stornieren",
+    description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Danach z\xE4hlt die Rechnung in list_open_invoices, dashboard und get_payment_status nicht mehr als offen. Verschickt wird nichts.",
+    inputSchema: {
+      type: "object",
+      properties: { invoice_document_id: int("Die document_id der Rechnung (aus get_project oder list_documents des Projekts).") },
       required: ["invoice_document_id"],
       additionalProperties: false
     },
@@ -949,6 +1090,8 @@ var writeTools = [
       const inv = d.customer_documents?.[0];
       if (!inv) throw new HeroError(`Dokument ${id} nicht gefunden.`);
       if (inv.type !== "invoice") throw new HeroError(`${inv.nr || id} ist keine Rechnung (Typ ${inv.type}); storniert werden k\xF6nnen nur Rechnungen.`);
+      const schon = (await cancelledInvoices(ctx)).get(inv.id);
+      if (schon) throw new HeroError(`${inv.nr} ist bereits storniert (durch ${schon}).`);
       // Positions are copied by their uids from the published invoice's document tree.
       const uids = [];
       const walk = (n) => {
@@ -970,13 +1113,13 @@ var writeTools = [
         { add_positions_from_document: { documentId: inv.id, selectedPositions: uids } }
       ];
       const res = await createDocument(ctx, storno.id, inv.project_match_id, actions, true);
-      return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}. ${res.hinweis}` };
+      return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}; ${inv.nr} ist damit kein offener Posten mehr. ${res.hinweis}` };
     }
   },
   {
     name: "create_customer",
     title: "Kontakt anlegen",
-    description: "Kontakt mit Adresse anlegen. Wird \xFCber die Stammdaten dedupliziert \u2014 ein bereits vorhandener Kontakt wird zur\xFCckgegeben statt doppelt angelegt. Liefert id UND address_id; die address_id braucht create_project zwingend.",
+    description: "Kontakt mit Adresse anlegen. Wird \xFCber die Stammdaten dedupliziert \u2014 ein bereits vorhandener Kontakt wird zur\xFCckgegeben statt doppelt angelegt. Die gelieferte id ist die customer_id f\xFCr create_project. Nur f\xFCr Kunden; einen Lieferanten legt create_receipt bei Bedarf selbst an.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1024,7 +1167,7 @@ var writeTools = [
   {
     name: "create_project",
     title: "Projekt anlegen",
-    description: "Projekt auf einen Kunden anlegen. Startet immer auf der ersten Stufe \u2014 eine beim Anlegen mitgegebene Stufe ignoriert HERO. Projekte sind bei HERO NICHT l\xF6schbar.",
+    description: "Projekt auf einen Kunden anlegen. Startet immer auf der ersten Stufe \u2014 eine beim Anlegen mitgegebene Stufe ignoriert HERO. Die gelieferte project_match_id brauchen alle anderen Werkzeuge. L\xF6schen (archivieren) geht nur mit Admin-Rolle \xFCber hero_delete.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1057,18 +1200,18 @@ var writeTools = [
       if (ctx.cfg.measureId) pm.measure_id = ctx.cfg.measureId;
       const d = await ctx.hero.gql(
         `mutation ($pm: ProjectMatchInput) { create_project_match(project_match: $pm) {
-           id project_nr project_id name
-           current_project_match_status { step_id name } } }`,
+           id project_nr name
+           current_project_match_status { name } } }`,
         { pm }
       );
       const p = d.create_project_match;
-      return { ...p, stufe: p?.current_project_match_status?.name ?? null, kunde: kunde.full_name };
+      return { project_match_id: p?.id, project_nr: p?.project_nr, name: p?.name, stufe: p?.current_project_match_status?.name ?? null, kunde: kunde.full_name };
     }
   },
   {
     name: "create_offer",
     title: "Angebot anlegen",
-    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. \u26A0 Ein ver\xF6ffentlichtes Angebot verschiebt das Projekt automatisch auf die Stufe 'Angebot verschickt'. H\xF6chstens EIN Titel: ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
+    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1281,8 +1424,8 @@ var writeTools = [
         title: req(args, "title"),
         type,
         description: args.description ?? "",
-        start: req(args, "start"),
-        end: req(args, "end")
+        start: berlin(req(args, "start")),
+        end: berlin(req(args, "end"))
       };
       if (args.project_match_id) job.project_match_id = args.project_match_id;
       if (ctx.cfg.partnerId) job.partners = [ctx.cfg.partnerId];
@@ -1423,17 +1566,17 @@ var writeTools = [
   {
     name: "schedule_appointment",
     title: "Termin anlegen",
-    description: "Termin am Projekt anlegen. start/end als ISO MIT Offset \u2014 ohne Offset antwortet HERO mit einem Serverfehler. category (Pflicht) ist der Name einer Terminkategorie dieses Mandanten.",
+    description: "Termin am Projekt anlegen, f\xFCr den Inhaber des HERO-Schl\xFCssels als Teilnehmer. category ist der Name einer Terminkategorie dieses Betriebs (z. B. 'Vor-Ort-Termin'); bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren. Die Antwort zeigt Zeiten in UTC.",
     inputSchema: {
       type: "object",
       properties: {
         project_match_id: int("Die Projekt-ID."),
         title: str("Titel des Termins."),
-        start: str("Beginn, ISO mit Offset ('2026-08-10T09:00:00+02:00')."),
-        end: str("Ende, ISO mit Offset."),
-        category: str("Name der Terminkategorie (siehe Fehlermeldung f\xFCr die verf\xFCgbaren).")
+        start: str(`Beginn. ${TIME_HINT}`),
+        end: str(`Ende. ${TIME_HINT}`),
+        category: str("Name der Terminkategorie.")
       },
-      required: ["project_match_id", "title", "start", "end"],
+      required: ["project_match_id", "title", "start", "end", "category"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1454,8 +1597,8 @@ var writeTools = [
       const event = {
         project_match_id: req(args, "project_match_id"),
         title: req(args, "title"),
-        start: req(args, "start"),
-        end: req(args, "end"),
+        start: berlin(req(args, "start")),
+        end: berlin(req(args, "end")),
         all_day: false
       };
       if (categoryId !== null) event.category_id = categoryId;
@@ -1471,13 +1614,13 @@ var writeTools = [
   {
     name: "add_task",
     title: "Aufgabe anlegen",
-    description: "Aufgabe an ein Projekt h\xE4ngen. HERO hat kein create_task \u2014 update_task ohne id legt an (Upsert). due als ISO mit Offset.",
+    description: "Aufgabe an ein Projekt h\xE4ngen (ohne zugewiesenen Mitarbeiter).",
     inputSchema: {
       type: "object",
       properties: {
         project_match_id: int("Die Projekt-ID."),
         title: str("Titel der Aufgabe."),
-        due: str("F\xE4llig am, ISO mit Offset."),
+        due: str("F\xE4llig am: Datum 'YYYY-MM-DD' (gilt dann bis 17 Uhr) oder Datum mit Uhrzeit."),
         comment: str("Kommentar / Details. (HERO nennt das Feld comment, nicht description.)")
       },
       required: ["project_match_id", "title", "due"],
@@ -1492,7 +1635,7 @@ var writeTools = [
           t: {
             title: req(args, "title"),
             comment: args.comment ?? "",
-            due_date: req(args, "due"),
+            due_date: berlin(req(args, "due"), "17:00:00"),
             target_project_match_id: req(args, "project_match_id")
           }
         }
@@ -1503,33 +1646,37 @@ var writeTools = [
   {
     name: "log_time",
     title: "Arbeitszeit buchen",
-    description: "Arbeitszeit auf ein Projekt buchen. Wie bei Aufgaben legt update_ ohne id an. start/end als ISO MIT Offset. Die Dauer rechnet HERO selbst (duration_in_seconds).",
+    description: "Arbeitszeit auf ein Projekt buchen, immer auf den Inhaber des HERO-Schl\xFCssels. Entweder end oder hours angeben.",
     inputSchema: {
       type: "object",
       properties: {
         project_match_id: int("Die Projekt-ID."),
-        start: str("Beginn, ISO mit Offset."),
-        end: str("Ende, ISO mit Offset."),
+        start: str(`Beginn. ${TIME_HINT}`),
+        end: str("Ende (gleiche Form). Alternative zu hours."),
+        hours: num("Dauer in Stunden, z. B. 3.5. Alternative zu end."),
         comment: str("Was wurde gemacht.")
       },
-      required: ["project_match_id", "start", "end"],
+      required: ["project_match_id", "start"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      const start = berlin(req(args, "start"));
+      if (Boolean(args.end) === Boolean(args.hours)) throw new HeroError("Genau eins angeben: end ODER hours.");
       const t = {
         project_match_id: req(args, "project_match_id"),
-        start: req(args, "start"),
-        end: req(args, "end"),
+        start,
+        end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + args.hours * 36e5).toISOString(),
         comment: args.comment ?? ""
       };
       if (ctx.cfg.partnerId) t.partner_id = ctx.cfg.partnerId;
       const d = await ctx.hero.gql(
         `mutation ($t: Employees_TrackingTimeInput) { update_tracking_time(tracking_time: $t) {
-           id start end duration_in_seconds comment partner { id full_name } } }`,
+           id start end duration_in_seconds comment partner { id full_name } tracking_times_category { name } } }`,
         { t }
       );
-      return d.update_tracking_time;
+      const r = d.update_tracking_time;
+      return { ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name };
     }
   },
   {
@@ -1564,25 +1711,35 @@ var writeTools = [
   {
     name: "record_payment",
     title: "Zahlung erfassen",
-    description: "Zahlung auf eine Rechnung erfassen und anschlie\xDFend zur\xFCcklesen, damit klar ist, ob sie wirklich verbucht wurde. date als 'YYYY-MM-DD'.",
+    description: "Zahlung auf eine Rechnung erfassen und zur\xFCcklesen. Ohne amount wird der gesamte offene Restbetrag (brutto) gebucht \u2014 das ist der Fall 'Kunde hat alles \xFCberwiesen'. Ohne date gilt heute.",
     inputSchema: {
       type: "object",
       properties: {
         document_id: int("Dokument-ID der Rechnung."),
-        amount: num("Betrag brutto."),
-        date: str("Zahlungsdatum 'YYYY-MM-DD'.")
+        amount: num("Betrag brutto. Leer = der gesamte offene Restbetrag."),
+        date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute.")
       },
-      required: ["document_id", "amount", "date"],
+      required: ["document_id"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
       const id = req(args, "document_id");
-      const amount = req(args, "amount");
+      let amount = args.amount;
+      if (amount === void 0 || amount === null) {
+        const o = await ctx.hero.gql(
+          `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr value vat customer_document_booking { payments { value } } } }`,
+          { i: [id] }
+        );
+        const doc0 = o.customer_documents?.[0];
+        if (!doc0) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+        amount = Math.round((gross(doc0) - (doc0.customer_document_booking?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0)) * 100) / 100;
+        if (amount <= 0) throw new HeroError(`${doc0.nr} ist bereits vollst\xE4ndig bezahlt.`);
+      }
       await ctx.hero.gql(
         `mutation ($d: Int!, $p: PaymentInput!) { create_payment(document_id: $d, payment: $p) {
            id nr } }`,
-        { d: id, p: { paid_date: req(args, "date"), value: amount } }
+        { d: id, p: { paid_date: args.date || new Date().toISOString().slice(0, 10), value: amount } }
       );
       await sleep(1e3);
       const d = await ctx.hero.gql(

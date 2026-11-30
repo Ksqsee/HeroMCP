@@ -48,7 +48,14 @@ const OFFSET_ARGS = ["offset", "skip"];
 const MAX_OUTPUT = 60_000;
 
 // Fields that only cost space, or (temporary_url) hand out a long-lived public link to a customer file.
-const NOISE = new Set(["temporary_url", "maps_link", "icon", "company_id"]);
+const NOISE = new Set([
+  "temporary_url", "maps_link", "icon", "company_id",
+  // Internal ids and duplicates of what is already there in readable form.
+  "measure_id", "address_id", "company_branch_id", "partner_id", "current_project_match_status_id", "previous_project_match_status_id",
+  "marked_company", "marked_later", "show_as_skipped", "user_id", "reachability", "reachability_string", "parent_customer_id", "contact_match_id",
+  "is_contact_person", "is_invoice_recipient", "initial_name", "category_name", "phone_home_formatted", "phone_mobile_formatted",
+  "state_id", "country_id", "latitude", "longitude", "basic_address", "project_type", "type_id", "relative_id", "display_id", "project_title", "step_id",
+]);
 
 // Some clients send nested arguments as JSON strings; accept both.
 const jsonArg = <T extends z.ZodType>(schema: T) =>
@@ -183,37 +190,36 @@ const LISTS: ListTool[] = [
     tool: "list_projects",
     field: "project_matches",
     description:
-      "Find projects (Projekte/Aufträge) with customer, address, trade (measure) and current status. Use search for a project number, name or street; use customer_id for all projects of one customer.",
-    spec: { measure: {}, customer: {}, address: {}, current_project_match_status: {} },
-    filters: { customer_id: { args: ["customer_id"], describe: "Only projects of this customer (id from list_customers or search)" } },
+      "Projekte auflisten oder suchen, mit Kunde, Adresse und Stufe. search für Projektnummer, Name oder Straße; customer_id für alle Projekte eines Kunden. Die 'id' je Treffer ist die project_match_id, die alle anderen Werkzeuge brauchen. Archivierte (gelöschte) Projekte fehlen.",
+    spec: { customer: {}, address: {}, current_project_match_status: {} },
+    filters: { customer_id: { args: ["customer_id"], describe: "Nur Projekte dieses Kunden (id aus list_customers oder search)" } },
   },
   {
     tool: "list_tasks",
     field: "tasks",
-    description:
-      "List tasks (Aufgaben) with due date and status. Use project_id for one project's tasks; arguments: { is_done: false } for open ones only.",
+    description: "Aufgaben mit Fälligkeit und Status. project_match_id für die Aufgaben eines Projekts; arguments: { is_done: false } für nur offene.",
     spec: {},
-    filters: { project_id: { args: ["project_match_id"], describe: "Only tasks of this project (id from list_projects or search)" } },
+    filters: { project_match_id: { args: ["project_match_id"], describe: "Nur Aufgaben dieses Projekts" } },
   },
   {
     tool: "list_services",
     field: "supply_services",
-    description: "Find services (Leistungen) with description, unit, time and net price. Use search for a name or number.",
+    description: "Leistungen aus dem Stamm mit Beschreibung, Einheit, Zeit und Netto-Preis. search durchsucht Name, Nummer und Beschreibung.",
     spec: {},
   },
 ];
 
 const pageInput = {
-  limit: z.coerce.number().int().min(1).max(200).default(25).describe("How many entries (1–200, default 25)"),
-  offset: z.coerce.number().int().min(0).max(100_000).default(0).describe("Skip this many entries; use next_offset from the previous answer"),
+  limit: z.coerce.number().int().min(1).max(200).default(25).describe("Wie viele Einträge (1–200, Default 25)"),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0).describe("So viele Einträge überspringen (next_offset der letzten Antwort)"),
   arguments: jsonArg(z.record(z.string(), z.unknown()))
     .optional()
-    .describe("Rarely needed: extra HERO query arguments. describe_schema shows which arguments this list accepts."),
+    .describe("Selten nötig: weitere HERO-Abfrageargumente; describe_schema zeigt, welche es gibt."),
 };
 
 function listInput(l: ListTool) {
   const input: Record<string, z.ZodType> = {
-    search: z.string().max(200).optional().describe("Free-text search, if HERO supports it for this list"),
+    search: z.string().max(200).optional().describe("Freitextsuche"),
   };
   for (const [name, f] of Object.entries(l.filters ?? {})) input[name] = idArg.optional().describe(f.describe);
   return { ...input, ...pageInput };
@@ -332,7 +338,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
 
   server.registerTool(
     "status",
-    { description: "Check the HERO connection: which company, who is signed in and what they may do.", annotations: readOnly },
+    { description: "Prüft die Verbindung zu HERO: welcher Betrieb, wer angemeldet ist und was diese Person darf.", annotations: readOnly },
     () =>
       run(async () => {
         await hero.query("query { __typename }");
@@ -349,7 +355,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     server.registerTool(
       l.tool,
       {
-        description: `${l.description} Read-only. Newest first. Results come in pages: when has_more is true, call again with offset = next_offset.`,
+        description: `${l.description} Neueste zuerst. Bei has_more: true mit offset = next_offset weiterlesen.`,
         inputSchema: listInput(l),
         annotations: readOnly,
       },
@@ -393,36 +399,44 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "describe_schema",
     {
       description:
-        "Explore the HERO data model. Without a type: all read queries and the write operations you may run. With a type name: its fields (or input fields / enum values). With a write operation's name (e.g. create_contact): its arguments with every input field spelled out — call this before hero_write or hero_delete.",
-      inputSchema: { type: z.string().max(200).optional().describe("Type name (e.g. ProjectMatch) or write operation (e.g. create_contact)") },
+        "HEROs Datenmodell nachschlagen; nur nötig vor graphql_query, hero_write und hero_delete. Mit search: alle Abfragen und Schreibbefehle, deren Name das Wort enthält (z. B. 'receipt'). Mit type: die Felder eines Typs, oder für einen Schreibbefehl (z. B. create_contact) seine Argumente mit allen Eingabefeldern. Ohne Angaben: die komplette (lange) Liste.",
+      inputSchema: {
+        type: z.string().max(200).optional().describe("Typname (z. B. ProjectMatch) oder Schreibbefehl (z. B. create_contact)"),
+        search: z.string().max(100).optional().describe("Wort, das im Namen vorkommen soll"),
+      },
       annotations: readOnly,
     },
-    ({ type }) =>
+    ({ type, search }) =>
       run(async () => {
         const schema = await hero.schema();
+        const has = (n: string) => !search || n.toLowerCase().includes(search.trim().toLowerCase());
         const writes = (schema.mutation?.fields ?? []).filter((f) => mayRun(f.name));
         if (!type)
           return {
-            queries: (schema.root.fields ?? []).map((f) => ({
+            queries: (schema.root.fields ?? []).filter((f) => has(f.name)).map((f) => ({
               name: f.name,
               returns: typeString(f.type),
               args: f.args.map((a) => `${a.name}: ${typeString(a.type)}`),
               description: f.description,
             })),
-            writes: writes.map((f) => ({ name: f.name, tool: tierOf(f.name), args: f.args.map((a) => `${a.name}: ${typeString(a.type)}`), description: f.description })),
+            writes: writes.filter((f) => has(f.name)).map((f) => ({ name: f.name, tool: tierOf(f.name), args: f.args.map((a) => `${a.name}: ${typeString(a.type)}`), description: f.description })),
           };
         const w = writes.find((f) => f.name === type.trim());
         if (w)
           return {
             write: w.name,
             tool: tierOf(w.name),
+            ...(w.name === "update_project_match" ? { note: "Löschen (is_deleted: true) oder die Stufe 'Archiviert' läuft über hero_delete." } : {}),
             description: w.description,
             returns: typeString(w.type),
             arguments: Object.fromEntries(w.args.map((a) => [a.name, inputShape(schema, a.type)])),
           };
         const t = schema.types.get(type.trim());
         if (!t || t.name === schema.root.name || t.name === schema.mutation?.name || t.name.startsWith("__"))
-          throw new InputError(`Unknown type "${type}". Call describe_schema without a type to see the queries and their return types.`);
+{
+          const near = [...schema.types.keys()].filter((n) => !n.startsWith("__") && n.toLowerCase().includes(type.trim().toLowerCase().replace(/input$/, "").slice(0, 12))).slice(0, 8);
+          throw new InputError(`Unknown type "${type}".${near.length ? ` Similar: ${near.join(", ")}.` : ""} describe_schema with search finds queries and write operations by name.`);
+        }
         return {
           name: t.name,
           kind: t.kind,
@@ -438,7 +452,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "graphql_query",
     {
       description:
-        "Run a read-only GraphQL query against HERO for anything the other tools don't cover (e.g. tasks, tracking_times, field_service_jobs). Mutations are rejected. Use describe_schema to find fields; pass values via variables.",
+        "Beliebige lesende GraphQL-Abfrage an HERO, für alles, was die anderen Werkzeuge nicht abdecken. Schreibbefehle werden abgelehnt. Felder über describe_schema nachschlagen; Werte über variables übergeben.",
       inputSchema: {
         query: z.string().max(20_000),
         variables: jsonArg(z.record(z.string(), z.unknown())).optional(),
@@ -510,17 +524,17 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
   }
 
   const writeInput = {
-    write: z.string().max(100).describe("Name of the HERO write operation, e.g. create_contact (describe_schema lists them)"),
+    write: z.string().max(100).describe("Name des HERO-Schreibbefehls, z. B. update_contact"),
     arguments: jsonArg(z.record(z.string(), z.unknown()))
       .default({})
-      .describe("Its arguments, exactly as describe_schema(<write>) shows them, e.g. { contact: { last_name: \"Muster\" } }"),
+      .describe("Seine Argumente, so wie describe_schema sie zeigt, z. B. { contact: { id: 1, last_name: \"Muster\" } }"),
   };
 
   server.registerTool(
     "hero_write",
     {
       description:
-        "Create or change something in HERO (contacts, projects, documents, articles, services, tasks, time tracking, absences, checklists, custom fields …). First call describe_schema with the operation's name to see its arguments; for changes, read the current entry first and pass its id. Deleting goes through hero_delete.",
+        "Notausgang für alles, wofür es kein eigenes Werkzeug gibt: einen beliebigen HERO-Schreibbefehl ausführen, der anlegt oder ändert (z. B. update_contact, update_project_match, create_supply_service). Vorher describe_schema mit dem Namen des Befehls aufrufen; bei Änderungen die id des Eintrags mitgeben. Löschen läuft über hero_delete.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -533,7 +547,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_delete",
     {
       description:
-        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true (a project: update_project_match with { project_match: { id, is_deleted: true } }, which archives it; it can be restored by giving it a normal status again), send_mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
+        "Löschen und alles, was sich nicht rückgängig machen lässt oder HERO verlässt. Immer zuerst genau sagen, was passiert, und ein klares Ja abwarten. Beispiele: ein Projekt löschen = update_project_match mit { project_match: { id, is_deleted: true } } (HERO archiviert es; es verschwindet aus den Listen); einen Kontakt löschen = update_contact mit { contact: { id, is_deleted: true } }; ein Dokument löschen = delete_document; außerdem send_mail, Projekt-Exporte (HERO verschickt sie per E-Mail), Belege freigeben (Receipt_ApproveReceipt), Statuswechsel von Dokumenten, Firmendaten und Logins. Für andere Befehle vorher describe_schema mit dem Namen aufrufen.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

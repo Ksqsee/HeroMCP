@@ -49,9 +49,9 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `create_job`, `create_checklist` |
 | `list_documents` (one project or all), `download_document` (PDF or any file) | `create_article` (with sales price) |
-| `list_open_invoices`, `get_payment_status`, `list_receipts` (incoming invoices) | `record_payment` (reads it back) |
+| `list_open_invoices` (most overdue first, cancelled ones left out), `get_payment_status`, `list_receipts` | `record_payment` (without an amount: the whole rest), `create_receipt` (supplier invoice; finds or creates the supplier) |
 | `list_articles` (with stock) | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
-| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `upload_file` (loose file or as a document) |
+| `list_jobs`, `get_checklists`, `list_calendar`, `list_time`, `list_tasks` | `upload_file` (loose file or as a document) |
 | | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
 
 **Everything else:**
@@ -60,7 +60,6 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | --- | --- |
 | `status` | The HERO connection, company, who is signed in and their role |
 | `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`), newest first |
-| `list_tasks` | Tasks (`project_id`), newest first |
 | `list_services` | Services (Leistungen) with description and price |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
