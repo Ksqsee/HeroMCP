@@ -45,29 +45,28 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 
 ## Tools
 
-**Everyday work** (`src/domain.ts`):
+**Everyday work** (`src/domain.ts`), by area. *Read* tools are for every role, *write* tools for
+`write` and `admin`; tools marked *admin* only for `admin`.
 
-| Read (all roles) | Write (`write` and `admin`) |
-| --- | --- |
-| `dashboard` – open invoices, next 7 days' appointments, open tasks and jobs | `create_customer`, `create_project` |
-| `search` – contacts, projects, documents and jobs at once | `create_lead` (customer, project, request text and photos in one step) |
-| `get_document` (positions of an offer or invoice), `list_offers` (open offers to follow up, by age) | `create_offer` (positions from the catalogue by number, or free), `copy_offer` (new version of an offer), `set_offer_status`, `create_document` |
-| | `create_order_confirmation` (from an offer, marks it accepted), `create_partial_invoice` (Abschlag), `create_invoice_from_offer` (full, or final invoice with the partials deducted), `create_reminder` (Mahnung from the company's template) |
-| | `set_project_stage` (pipeline), `create_service` (catalogue, number checked for duplicates) |
-| `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
-| `list_customers`, `get_customer` | `update_customer` (data, note, address; a project's own address only on request) |
-| | `create_job`, `create_checklist` |
-| `list_documents` (one project, one customer or all, with sums), `download_document` (PDF or any file) | `create_article` (with sales price) |
-| `list_open_invoices` (most overdue first, cancelled ones left out), `get_payment_status`, `list_receipts` | `record_payment` (without an amount: the whole rest), `create_receipt` (supplier invoice; finds or creates the supplier) |
-| `list_articles` (with stock) | `schedule_appointment`, `update_appointment` (move, cancel), `add_task`, `update_task` (done, reassign, remove), `log_time`, `add_logbook_note` |
-| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` (sums per project and employee), `list_tasks` | `upload_file` (loose file or as a document) |
-| | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
+| Area | Read | Write |
+| --- | --- | --- |
+| Start | `status` (role, employees, categories, document types, stages), `dashboard`, `search` | |
+| Contacts | `list_customers`, `get_customer` (file: data, projects, open items, files) | `create_customer` (customer or supplier, checked for duplicates), `update_customer` (data, note, address), `create_lead` (customer, project, request text, photos) |
+| Projects | `list_projects`, `get_project` (file: documents, open invoices, tasks, appointments, hours, logbook) | `create_project`, `update_project` (name, note, people), `set_project_stage`, `add_logbook_note` |
+| Documents | `list_documents` (project, customer, with sums), `get_document` (positions), `list_offers` (follow-up), `download_document` | `create_offer` (catalogue positions by number, or free; net or gross), `copy_offer`, `set_offer_status`, `create_order_confirmation` (or delivery note from an offer), `create_document` (invoice, §13b, delivery note …), `create_partial_invoice`, `create_invoice_from_offer` (full, or final with partials deducted), `create_reminder`, `create_timesheet`, `upload_file` (to project, contact, job; or as document) |
+| Jobs | `list_jobs` (status, period, employee), `get_job`, `get_checklists` | `create_job`, `update_job` (status, time, people), `create_checklist` |
+| Catalogue | `list_articles`, `list_services` | `create_article`, `update_article`, `create_service`, `update_service` (numbers checked for duplicates) |
+| Planning | `get_schedule` (appointments, jobs, absences, holidays, due tasks per day), `find_free_slots`, `list_calendar`, `list_tasks`, `list_time` | `schedule_appointment` (people, resources), `update_appointment` (move, cancel), `add_task`, `update_task`, `log_time` |
+| Accounting | `list_open_invoices` (with reminders sent), `get_payment_status`, `list_payments`, `revenue_report` (by month, customer, project), `list_receipts` (by status, with open sum) | `record_payment` (rest, part, Skonto), `create_receipt` |
+| *admin* | `list_changes` (who changed what through Claude) | `delete_record` (customer, project, document, article, file, time entry, receipt, appointment, task; with checks), `cancel_invoice`, `approve_receipt` |
 
-Offers and documents take `prices_are_gross` (the gross total is then exact to the cent, or the
-answer says why it cannot be). Appointments, jobs, times and tasks take an employee by name.
-All times in answers are German local time. The server tells every model the house rules for
-its role (`INSTRUCTIONS` in `src/tools.ts`); the guide for colleagues is
-[`docs/ANLEITUNG.md`](docs/ANLEITUNG.md).
+Documents get the company's own standard texts for their type (salutation, introduction, closing
+text with payment terms), as when created in HERO itself. Offers and documents take
+`prices_are_gross` (the gross total is then exact to the cent, or the answer says why it cannot
+be). Appointments, jobs, times and tasks take an employee by name, or `ich` when the access code
+names the person's HERO employee. All times in answers are German local time. The server tells
+every model the house rules for its role (`INSTRUCTIONS` in `src/tools.ts`); the guide for
+colleagues is [`docs/ANLEITUNG.md`](docs/ANLEITUNG.md).
 
 **No duplicates.** The same request twice (a retry after a timeout, a second "mach die Rechnung")
 does not create a second record: a second invoice for the same offer, the same payment on the same
@@ -84,7 +83,6 @@ against the source's amount.
 | `status` | The HERO connection, company, who is signed in and what they may do, plus the names of employees, appointment categories and document types |
 | `list_projects` | Projects with customer, address, trade and status (`search`, `customer_id`), newest first |
 | `list_services` | Services (Leistungen) with description and price |
-| `list_changes` | *admin:* who changed what through Claude and when (tool and record numbers, never content), 90 days back. In HERO itself all of it shows as the owner of the HERO key |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
 | `hero_write` | *write:* the HERO create/change operations on an allowlist (`WRITE_OK` in `src/tools.ts`): contacts, projects, documents, appointments, tasks, times, jobs, articles, receipts |
@@ -167,18 +165,23 @@ public tool catalog the mcp-hub overview reads; `GET /` explains how to connect.
 
 ## Managing colleagues
 
-```bash
-npm run user -- add "Anna Muster"                 # read only; prints the access code once
-npm run user -- add "Ben Bau" --role write        # may also create and change
-npm run user -- add "Chefin" --role admin         # may also delete
-npm run user -- list                              # names with their roles
-npm run user -- remove "Anna Muster"   # access ends within about a minute
+```
+npm run user -- add "Anna Muster" --role write --employee "Anna Muster"
+npm run user -- add "Chef" --role admin
+npm run user -- list
+npm run user -- remove "Anna Muster"
 ```
 
-If someone loses their code, or should get another role, run `add` with the same
-name again (and the new `--role`). This prints a new code, and the old one stops
-working. For a deployment with its own wrangler config, prefix the commands with
-`HERO_MCP_CONFIG=<file>`.
+`add` prints the access code once; send it privately. `--role` is `read` (default), `write` or
+`admin`. `--employee` is the person's name in HERO (default: the name itself): "ich" and "meine
+Termine" then mean them, and new appointments, jobs and time entries go to their name. Adding a
+person again gives them a new code and ends the old one; `remove` ends the access within a minute.
+
+**Several companies on one server (optional).** Usually each company runs its own Worker with its
+own `HERO_API_KEY`. One Worker can also serve several: give a code a company
+(`--company "Werner Bau"`) and put that company's HERO key on the Worker as the secret
+`HERO_API_KEY_WERNER_BAU` (`npx wrangler secret put HERO_API_KEY_WERNER_BAU`). A code only ever
+uses its own company's key, and the change log is kept per company.
 
 ## Development
 

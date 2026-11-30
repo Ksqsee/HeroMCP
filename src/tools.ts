@@ -404,7 +404,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "3.5.0" }, { instructions: INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", version: "4.0.0" }, { instructions: INSTRUCTIONS(role, me) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };

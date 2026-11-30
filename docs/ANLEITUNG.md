@@ -1,76 +1,153 @@
 # HERO in Claude: Anleitung für den Büroalltag
 
 Claude kann in HERO nachschlagen und für dich arbeiten. Du schreibst, was du brauchst, so wie
-du es einer Kollegin sagen würdest.
+du es einer Kollegin sagen würdest. Diese Anleitung zeigt je Bereich, was geht.
 
 ## Einrichten (einmalig)
 
 1. In Claude: **Einstellungen → Connectors → HERO → Verbinden**.
-2. Deinen **Zugangscode** eingeben (bekommst du von der Verwaltung), oder deinen eigenen
-   HERO-API-Schlüssel.
+2. Deinen **Zugangscode** eingeben (bekommst du von der Verwaltung).
 
-Was du darfst, hängt an deinem Code: nur lesen, auch anlegen und ändern, oder (Admin) auch
-löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
+Was du darfst, hängt an deinem Code:
 
-## Was du sagen kannst
+| Rolle | Darf |
+|---|---|
+| Lesen | alles nachschlagen, nichts ändern |
+| Schreiben | zusätzlich anlegen und ändern, Termine absagen, Aufgaben entfernen |
+| Admin | zusätzlich löschen, Rechnungen stornieren, Belege freigeben, Protokoll lesen |
+
+„Was darf ich in HERO?“ beantwortet Claude dir. Ist dein Code einem Mitarbeiter zugeordnet,
+versteht Claude „ich“ und „meine Termine“.
+
+## Kontakte
 
 | Du sagst | Claude macht |
 |---|---|
-| „Was ist heute los?“ | offene Posten, Termine der nächsten 7 Tage, offene Aufträge |
-| „Such mir alles zu Müller.“ | Kunden, Projekte, Dokumente und Aufträge mit dem Namen |
-| „Frau Lindner, Gartenweg 5, 22359 Hamburg hat angerufen, Haustür klemmt. Leg sie an, mit Projekt, und notier den Anruf.“ | Kundin, Projekt, Logbucheintrag |
-| „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext und Fotos in einem Schritt |
-| „Schreib ein Angebot für Projekt Fenster Seeblick: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot mit PDF; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
+| „Such mir alles zu Müller.“ | Kunden, Projekte, Dokumente, Aufträge mit dem Namen |
+| „Zeig mir die Akte von Frau Lindner.“ | Stammdaten, Adressen, Notiz, Projekte, offene Rechnungen, Dateien |
+| „Leg Frau Lindner an: Gartenweg 5, 22359 Hamburg, 0171 …“ | Kundin; gibt es sie schon, wird nichts doppelt angelegt |
+| „Leg den Lieferanten Holz Müller GmbH an.“ | Lieferant |
+| „Frau Lindner ist umgezogen / hat eine neue Nummer / ist nur nachmittags erreichbar.“ | Kontakt geändert; Baustellen-Adressen der Projekte bleiben, außer du sagst es |
+| „Häng diese Datei an den Kontakt.“ | Datei in der Kontaktakte |
+| „Lösch den Kontakt.“ (Admin) | nur ohne offene Rechnungen; aktive Projekte werden auf Wunsch mit archiviert |
+
+## Projekte
+
+| Du sagst | Claude macht |
+|---|---|
+| „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext im Logbuch, Fotos, in einem Schritt |
+| „Wie ist der Stand beim Projekt Wintergarten?“ | Stufe, Dokumente, offene Rechnungen, Aufgaben, Termine, Stunden, Logbuch |
+| „Setz das Projekt auf ‚In Umsetzung‘.“ | Stufe in eurer Pipeline |
+| „Benenn das Projekt um / Zuständig ist Max / Notiz: Schlüssel beim Nachbarn.“ | Projekt geändert |
+| „Notier im Projekt: Kunde wünscht Dreifachverglasung.“ | Logbucheintrag mit deinem Namen |
+| „Das Projekt kann weg.“ (Admin) | archiviert, lässt sich zurückholen; nicht bei offenen Rechnungen |
+
+## Dokumente
+
+| Du sagst | Claude macht |
+|---|---|
+| „Angebot: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
+| „Das sind Endpreise inklusive Mehrwertsteuer.“ | Brutto-Angebot, auf den Cent |
 | „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
-| „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung aus dem Angebot, Angebot als angenommen markiert |
-| „Angebot ist raus.“ / „Kunde hat zugesagt.“ / „Kunde hat abgesagt, zu teuer.“ | Status am Angebot, Stufe am Projekt |
-| „Welche Angebote sind seit zwei Wochen offen?“ | Liste zum Nachfassen, älteste zuerst |
-| „Stell 30 % Abschlag in Rechnung.“ … später: „Jetzt die Schlussrechnung.“ | Abschlagsrechnung; die Schlussrechnung zieht sie ab |
-| „Mahne die Rechnung RE-123 an.“ | Mahnung mit eurer Mahnvorlage als PDF |
-| „Das Angebot wurde angenommen, mach die Rechnung.“ | Rechnung mit denselben Positionen |
-| „Die Kita hat alles überwiesen.“ | Zahlung über den offenen Betrag |
-| „Wer schuldet uns noch Geld?“ | offene Posten, am längsten überfällige zuerst |
-| „Termin morgen 9 bis 11 Uhr beim Projekt Wintergarten, Vor-Ort-Termin, für Max.“ | Termin im Kalender |
-| „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung |
-| „Aufgabe für Anna: Material bestellen bis Freitag, Projekt Wintergarten.“ | Aufgabe mit Fälligkeit |
-| „Rechnung HM-4711 von Holz Müller, 238 € brutto, ist gekommen.“ | Eingangsbeleg als Entwurf |
-| „Frau Lindner hat eine neue Handynummer / ist umgezogen.“ | Kontakt geändert |
-| „Verschieb den Termin am Freitag auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin verschoben oder abgesagt |
-| „Material ist bestellt, Aufgabe erledigt.“ | Aufgabe abgehakt |
+| „Angebot ist raus.“ / „Kunde hat abgesagt.“ | Status am Angebot |
+| „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung, Angebot angenommen |
+| „Lieferschein aus dem Angebot.“ | Lieferschein mit denselben Positionen |
+| „Stell 30 % Abschlag in Rechnung.“ … „Jetzt die Schlussrechnung.“ | Abschlagsrechnung; die Schlussrechnung zieht sie ab |
+| „Mach die Rechnung aus dem Angebot.“ | Rechnung mit Positionen und Rabatt des Angebots |
+| „Rechnung §13b an den Generalunternehmer.“ | Rechnung ohne Mehrwertsteuer, mit eurem §13b-Dokumenttyp |
+| „Gib mir den PDF-Link.“ | Link zum PDF, ohne Login zu öffnen, zeitlich begrenzt |
 | „Häng diese PDF ans Projekt.“ | Datei oder Dokument am Projekt |
+| „Welche Angebote sind seit zwei Wochen offen?“ | Liste zum Nachfassen, älteste zuerst |
+| „Lösch das Angebot.“ (Admin) | gelöscht; Rechnungen lassen sich nur stornieren |
+
+Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) kommen aus euren Vorlagen in HERO.
+
+## Aufträge
+
+| Du sagst | Claude macht |
+|---|---|
+| „Leg einen Wartungsauftrag an: Therme bei Frau Lindner, Mittwoch 8 bis 10 Uhr, für Max.“ | Auftrag mit Mitarbeiter |
+| „Welche Aufträge hat Max diese Woche?“ / „Was ist offen?“ | Aufträge mit Kunde, Ort, Zeit, Status |
+| „Verschieb den Auftrag auf Freitag.“ / „Der Auftrag ist erledigt.“ | Auftrag geändert |
+| „Zeig mir den Auftrag.“ | Details mit Checklisten, Dateien, Stunden |
+| „Häng das Protokoll an den Auftrag.“ | Datei am Auftrag |
+
+Aufträge lassen sich über HEROs Schnittstelle nicht löschen, nur ändern oder abschließen.
+
+## Artikelstamm
+
+| Du sagst | Claude macht |
+|---|---|
+| „Was kostet der Türdrücker Edelstahl?“ / „Haben wir eine Leistung für Decken?“ | Artikel und Leistungen mit Preis |
+| „Leg die Leistung MAL-006 an: Decke streichen, m², 11,50 €.“ | Leistung; die Nummer wird auf Dubletten geprüft |
+| „Leg den Artikel TD-100 an, Einkauf 19,50, Verkauf 34,90.“ | Artikel |
+| „Wände streichen kostet ab sofort 50 Cent mehr.“ | Preis geändert; bestehende Dokumente bleiben |
+| „Lösch den Artikel.“ (Admin) | gelöscht; Leistungen lassen sich nur in HERO löschen |
+
+## Planung
+
+| Du sagst | Claude macht |
+|---|---|
+| „Was ist diese Woche los?“ / „Was steht bei mir an?“ | Einsatzplan je Tag: Termine, Aufträge, Abwesenheiten, Feiertage, fällige Aufgaben |
+| „Wann hat Max diese Woche zwei Stunden Zeit?“ | freie Zeitfenster (Mo–Fr 7 bis 16 Uhr, änderbar) |
+| „Termin morgen 9 bis 11 beim Wintergarten, Vor-Ort-Termin, für Max, mit dem Transporter.“ | Termin; Überschneidungen werden gemeldet |
+| „Verschieb den Termin auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin geändert oder abgesagt |
+| „Aufgabe für Anna: Material bestellen bis Freitag.“ / „Ist erledigt.“ | Aufgabe angelegt oder abgehakt |
+| „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung; überlappende Zeiten werden abgelehnt |
+| „Wie viele Stunden im November, auf welche Projekte?“ | Summen je Projekt und Mitarbeiter |
+| „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten |
+
+Warum jemand abwesend ist (Urlaub, krank), sieht nur ein Admin.
+
+## Buchhaltung
+
+| Du sagst | Claude macht |
+|---|---|
+| „Wer schuldet uns noch Geld?“ | offene Posten, älteste zuerst, mit Mahnstand |
+| „Die Kita hat alles überwiesen.“ / „1.000 € sind eingegangen.“ | Zahlung; Überzahlung und Doppelbuchung werden abgelehnt |
+| „Sie haben 2 % Skonto abgezogen.“ | Zahlung mit Skonto, Rechnung gilt als bezahlt |
+| „Mahne die Rechnung RE-123 an.“ | Mahnung mit eurer Vorlage, Frist, PDF |
+| „Was ist diese Woche reingekommen?“ | Zahlungseingänge mit Summe |
+| „Umsatz dieses Jahr je Monat?“ / „Mit wem machen wir den meisten Umsatz?“ | Auswertung der Rechnungen |
+| „Rechnung HM-4711 von Holz Müller, 238 € brutto, ist gekommen.“ | Eingangsbeleg als Entwurf |
+| „Was müssen wir noch bezahlen?“ | offene Eingangsbelege mit Summe |
+| „Gib den Beleg frei, Konto Wareneingang.“ (Admin) | Beleg freigegeben |
 | „Storniere die Rechnung RE-123.“ (Admin) | Stornorechnung mit Bezug |
+| „Wer hat heute was geändert?“ (Admin) | Protokoll: wer über Claude was angelegt oder geändert hat |
+
+Die Umsatzzahlen sind eine Auswertung der Rechnungen in HERO, keine Buchführung.
 
 ## Gut zu wissen
 
-- **Netto oder brutto:** Claude rechnet Angebotspreise netto, wenn du nichts sagst. Sag „brutto“
-  dazu, wenn du Endpreise meinst.
-- **Nichts wird verschickt.** Angebote und Rechnungen werden in HERO erzeugt. Verschicken
-  machst du wie gewohnt in HERO, oder du lässt dir den PDF-Link geben.
-- **Claude fragt nach**, bevor etwas gelöscht, storniert oder freigegeben wird. Lies die Rückfrage.
-- **Rechnungen kann man nicht löschen,** nur stornieren. Projekte werden beim Löschen
-  archiviert und lassen sich zurückholen.
-- **Belege** legt Claude als Entwurf an. Die Freigabe braucht ein Buchungskonto und macht
-  die Buchhaltung.
-- **Nichts doppelt:** Sagst du etwas zweimal (oder Claude hakt), entsteht keine zweite Rechnung,
-  Zahlung oder Zeitbuchung. Claude meldet, was es schon gibt, und fragt nach.
+- **Netto oder brutto:** Claude rechnet netto, wenn du nichts sagst. Sag „brutto“ oder
+  „Endpreis“ dazu, wenn du das meinst.
+- **Nichts wird verschickt.** Dokumente entstehen in HERO. Verschicken machst du selbst, oder
+  du lässt dir den PDF-Link geben.
+- **Nichts doppelt:** Sagst du etwas zweimal, entsteht keine zweite Rechnung, Zahlung oder
+  Zeitbuchung. Claude meldet, was es schon gibt, und fragt nach.
 - **Rechnungen sind endgültig:** Eine Rechnung bekommt sofort ihre Nummer. Claude nennt vorher
   Kunde und Summe; lies das, bevor du Ja sagst. Ein Fehler lässt sich nur stornieren (Admin).
-- **Kontrolle:** Claude nennt nach jeder Änderung die Nummer (Angebot, Rechnung, Projekt). Wirf
-  bei Geld-Dokumenten einen Blick ins PDF, bevor es zum Kunden geht.
+- **Claude fragt nach**, bevor etwas gelöscht, storniert oder freigegeben wird.
+- **Kontrolle:** Claude nennt nach jeder Änderung die Nummer. Wirf bei Geld-Dokumenten einen
+  Blick ins PDF, bevor es zum Kunden geht.
 - **Wenn etwas hakt:** „Prüf die Verbindung zu HERO.“ Meldet Claude, dass unklar ist, ob eine
   Änderung ankam, erst in HERO nachsehen, bevor du es wiederholen lässt.
 
 ## Für die Verwaltung (einmal einrichten)
 
-- **Leistungen im Stamm pflegen** (mit Nummer): Dann baut Claude Angebote aus dem Stamm statt frei
-  zu tippen. Neue Leistungen kann Claude anlegen („Leg die Leistung MAL-006 an: Decke streichen,
-  m², 11,50 €"); die Kalkulation dahinter (Zeit, Material) pflegt ihr in HERO.
-- **Mahnstufen in HERO einrichten** (Einstellungen): Ohne sie bleibt in HEROs Mahntext das
-  Fristdatum leer. Claude schreibt die Frist zusätzlich in einen eigenen Satz.
+- **Zugangscodes** je Person anlegen, mit Rolle und dem Namen des Mitarbeiters in HERO.
+- **Leistungen im Stamm pflegen** (mit Nummer): Dann baut Claude Angebote aus dem Stamm. Die
+  Kalkulation dahinter (Zeit, Material) pflegt ihr in HERO.
+- **Textvorlagen in HERO pflegen** (Einleitung, Schlusstext je Dokumenttyp): Claude übernimmt sie.
+- **Mahnstufen in HERO einrichten:** Ohne sie bleibt in HEROs Mahntext das Fristdatum leer.
+  Claude schreibt die Frist zusätzlich in einen eigenen Satz.
+- **Ressourcen in HERO anlegen** (Fahrzeuge, Gerüstsätze, Maschinen), wenn sie an Terminen
+  hängen sollen.
 
-## Was (noch) nicht geht
+## Was nicht geht
 
 - E-Mails aus HERO verschicken: Claude gibt dir den PDF-Link, verschicken machst du selbst.
-- „Meine Termine“: Claude weiß nicht, welcher Mitarbeiter du in HERO bist. Sag deinen Namen dazu.
-- Leistungen aus dem Stamm löschen, Serviceobjekte anlegen, Kalender importieren (kann HEROs
+- Aufträge und Leistungen löschen, Serviceobjekte anlegen, Lager führen (kann HEROs
   Schnittstelle nicht).
+- Einheiten außerhalb von HEROs Liste (z. B. Liter, Tonne, Monat): Claude nennt die erlaubten.
+- Eingangsbelege als bezahlt markieren und Urlaub beantragen: bitte in HERO.

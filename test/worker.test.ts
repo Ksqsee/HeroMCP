@@ -579,7 +579,7 @@ describe("mcp-hub", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res.json()) as any;
-    expect(body.server).toMatchObject({ name: "hero", version: "3.5.0" });
+    expect(body.server).toMatchObject({ name: "hero", version: "4.0.0" });
     const names = body.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["dashboard", "create_offer", "hero_write", "hero_delete"]));
     expect(body.tools.find((t: any) => t.name === "create_offer").inputSchema.properties).toHaveProperty("positions");
