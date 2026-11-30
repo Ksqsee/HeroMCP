@@ -101,3 +101,33 @@ Werkzeugwahl; Prüfung des in Runde 1 und 2 schnell geänderten Codes auf Folgef
 - Rückwärts-Kompatibilität der Firmen-Kürzel: Mehr-Firmen-Betrieb ist noch nirgends im Einsatz.
 
 **Offen:** Materialkosten in der Projektakte lesen nur die neuesten 200 Belege des Betriebs.
+
+## Runde 4 (01.12.2026, Version 4.0.3)
+
+**Blickwinkel:** ein Tag in der Nur-Lesen-Rolle (alle Zahlen zwischen den Werkzeugen
+verglichen, Versuche, mehr zu sehen als erlaubt); eine Woche Service- und Wartungsbetrieb
+(Aufträge, Checklisten, Notdienst, Stundenzettel); 45 automatische Tests dafür, was die
+Werkzeuge melden, wenn HERO mitten im Vorgang ausfällt.
+
+**Service-Woche:** alle Aufträge, Zeiten und Beträge stimmten; Baustellen-Adressen wurden richtig
+vom Projekt übernommen. **Lese-Tag:** Geldbeträge überall gleich, bis auf die Zahlungseingänge.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Zahlungseingänge zählten Geld auf später stornierte Rechnungen mit (im Test 2,8-fach zu hoch) | zählen nicht mehr in die Summe, werden getrennt genannt |
+| hoch | Sechs Stellen, an denen der Vorgang in HERO schon passiert war, ein Lesefehler danach aber "fehlgeschlagen" oder eine falsche Zahl meldete (Schlussrechnung, Zahlung, Kunde löschen, Kontakt ändern, Mahnung, Auftrag) | Antwort sagt, was angelegt ist, und warnt vor Wiederholung |
+| mittel | Nur-Leser konnte über die freie Abfrage das firmenweite Änderungsprotokoll, Berechtigungen und gelöschte Datensätze lesen; Einkaufspreise standen in der Artikelliste | für Nicht-Admins gesperrt; Einkaufspreis für Nur-Leser ausgeblendet |
+| mittel | Auftrag oder Termin am Feiertag, bei Abwesenheit oder mit Überschneidung ohne jeden Hinweis | die Antwort nennt die Konflikte |
+| mittel | "Storniert" hieß "erledigt"; ein stornierter Auftrag blockierte weiter die Planung | update_job mit cancel |
+| mittel | Zeiten ließen sich nicht auf einen Auftrag buchen | log_time mit job_id |
+| niedrig | "offen" bei Aufträgen heißt in HERO "nicht zugewiesen" | Filter "unerledigt"; Beschreibung |
+| niedrig | Rechnungsstatus überall "Erstellt"; "bezahlt" ohne Hinweis auf Skonto; Nur-Leser bekam Schreib-Anweisungen; Stufe "Archiviert" in status | Bezahlt / Teilzahlung / Offen; davon_skonto; eigene Anweisungen; entfernt |
+
+**Bewusst nicht gemacht:**
+- Abwesenheit eintragen als eigenes Werkzeug: HERO könnte dabei E-Mails an Genehmiger senden;
+  das wurde nicht getestet. Geht weiter über hero_write, Genehmigen nur als Admin in HERO.
+- Wartungsintervalle, Serviceobjekte, Zahlungsart, Rechnungsdatum: kann HEROs Schnittstelle nicht.
+- Checklisten abhaken: nur in der HERO-App.
+
+**Offen:** Suche nach einem Kundennamen findet dessen Dokumente nicht (HEROs Suche findet
+Dokumente nur über ihre Nummer); dafür list_documents mit customer_id.

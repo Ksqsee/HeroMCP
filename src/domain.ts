@@ -2116,11 +2116,17 @@ var writeTools = [
         if (open.length) throw new HeroError(`${name} hat offene Rechnungen (${open.join(", ")}). Nichts wurde gel\xF6scht. Erst die Rechnungen kl\xE4ren (Zahlung oder Storno).`);
         if (projects.length && args.with_projects !== true) throw new HeroError(`${name} hat ${projects.length} aktive(s) Projekt(e): ${projects.map((x) => `${x.project_nr} ${x.name ?? ""}`.trim()).join(", ")}. Nichts wurde gel\xF6scht. Der Person sagen; sollen die Projekte mit archiviert werden, mit with_projects: true wiederholen.`);
         const left = { termine: [], aufgaben: [] };
-        for (const pm of projects) {
-          await archiveProject(pm.id);
-          const rest = await planning(pm.id, true);
-          left.termine.push(...rest.termine);
-          left.aufgaben.push(...rest.aufgaben);
+        const archived = [];
+        try {
+          for (const pm of projects) {
+            await archiveProject(pm.id);
+            archived.push(pm.project_nr);
+            const rest = await planning(pm.id, true);
+            left.termine.push(...rest.termine);
+            left.aufgaben.push(...rest.aufgaben);
+          }
+        } catch (e) {
+          throw new HeroError(`Das L\xF6schen ist mittendrin abgebrochen: ${e.message}. ${archived.length ? `Schon archiviert: ${archived.join(", ")} (samt ihren k\xFCnftigen Terminen und offenen Aufgaben). ` : ""}Der Kontakt ${name} besteht noch. Der Person sagen; ein neuer Versuch macht dort weiter.`);
         }
         const jobs = ((await ctx.hero.gql(`query ($c: Int) { field_service_jobs(contact_id: $c, status: [0, 100], first: 100) { display_nr title start } }`, { c: id }).catch(() => ({}))).field_service_jobs ?? []).map((x) => `${x.display_nr} '${x.title}'${x.start ? ` am ${local(x.start)}` : ""}`);
         await ctx.hero.gql(`mutation ($c: CustomerInput) { update_contact(contact: $c) { id } }`, { c: { id, is_deleted: true } });
@@ -2436,7 +2442,8 @@ var writeTools = [
         const address_id = await siteAddress(ctx, id, { street: main?.street, zip_code: main?.zipcode, city: main?.city });
         await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p: { id: pid, address_id } });
       }
-      const after = await read();
+      const after = await read().catch(() => null);
+      if (!after) return { id, geaendert: Object.keys(contact).filter((k) => k !== "id"), hinweis: "Die \xC4nderung ist GESPEICHERT, der Kontakt lie\xDF sich danach aber gerade nicht lesen. Nicht wiederholen; mit get_customer nachsehen." };
       const line = (a) => (a ? `${a.street ?? ""}, ${a.zipcode ?? ""} ${a.city ?? ""}`.trim() : null);
       const projects = (after.project_matches ?? []).filter((x) => !x.is_deleted && !String(x.project_nr).startsWith("KONT-")).map((x) => ({ projekt: projectLabel(x), project_match_id: x.id, adresse: line(x.address) }));
       const stale = addr || fix.length ? projects.filter((x) => x.adresse !== line(after.address)) : [];
@@ -2716,6 +2723,7 @@ var writeTools = [
       ];
       const res = sameAmount(await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true), { nr: doc.nr, value: Math.round((doc.value - deducted) * 100) / 100 }, partials.length ? "Angebot abz\xFCglich Abschl\xE4ge" : "Angebot");
       if (!partials.length) return res;
+      if (res.brutto == null) return { ...res, schlussrechnung: true, abgezogene_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`), hinweis: `Schlussrechnung: ${partials.length} Abschlagsrechnung(en) \xFCber zusammen ${deducted} \u20AC netto sind abgezogen. ${res.hinweis}` };
       const billedGross = Math.round((partials.reduce((sum, x) => sum + gross(x), 0) + (res.brutto ?? 0)) * 100) / 100;
       const drift = Math.round((billedGross - gross(doc)) * 100) / 100;
       return {
@@ -3124,7 +3132,15 @@ var writeTools = [
         { i: { document_type_id: type.id, project_match_id: inv.project_match_id, publish: true, with_defaults: true }, a: actions }
       ).catch((e) => { problem = e.message; });
       await sleep(2500);
-      const made = (await projectDocs(ctx, inv.project_match_id)).filter(isFor).find((x) => !earlier.some((y) => y.id === x.id));
+      let after;
+      try {
+        after = await projectDocs(ctx, inv.project_match_id);
+      } catch {
+        await sleep(2000);
+        after = await projectDocs(ctx, inv.project_match_id).catch(() => null);
+      }
+      if (!after) throw new HeroError(`Ob die Mahnung zu ${inv.nr} angelegt wurde, lie\xDF sich nicht pr\xFCfen (HERO antwortet gerade nicht)${problem ? `; beim Anlegen meldete HERO: ${problem}` : "; das Anlegen selbst meldete keinen Fehler, sie ist also vermutlich angelegt"}. NICHT einfach wiederholen: erst mit list_documents im Projekt nachsehen.`);
+      const made = after.filter(isFor).find((x) => !earlier.some((y) => y.id === x.id));
       if (!made) throw new HeroError(`Die Mahnung wurde nicht angelegt${problem ? `: ${problem}` : "."}`);
       return {
         document_id: made.id,
@@ -3369,7 +3385,8 @@ var writeTools = [
         `mutation ($j: FieldService_JobInput) { create_field_service_job(job: $j) { id } }`,
         { j: job }
       );
-      const made = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: d.create_field_service_job?.id })).field_service_job;
+      const made = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: d.create_field_service_job?.id }).catch(() => ({}))).field_service_job;
+      if (!made) return { id: d.create_field_service_job?.id, titel: job.title, start: local(job.start), ende: local(job.end), hinweis: "Der Auftrag ist ANGELEGT, lie\xDF sich danach aber gerade nicht lesen. Nicht noch einmal anlegen (Auftr\xE4ge lassen sich nicht l\xF6schen); mit get_job nachsehen." };
       return { ...jobOut(made), ...conflictNote(await conflicts(ctx, job.partners, job.start, job.end, { art: "Auftrag", id: made?.id })), hinweis: "Auftr\xE4ge lassen sich \xFCber die Schnittstelle nicht l\xF6schen, nur \xE4ndern oder als erledigt markieren (update_job)." };
     }
   },
@@ -3900,6 +3917,7 @@ var writeTools = [
       ).catch(() => null);
       if (!d) return { document_id: id, nr: doc0.nr, erfasst: amount, hinweis: "Die Zahlung ist GEBUCHT, der Stand lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal buchen; mit get_payment_status nachsehen." };
       const doc = d.customer_documents?.[0];
+      if (!doc) return { document_id: id, nr: doc0.nr, erfasst: amount, hinweis: "Die Zahlung ist GEBUCHT, der Stand lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal buchen; mit get_payment_status nachsehen." };
       const b = doc?.customer_document_booking;
       const bezahlt = settled(b?.payments);
       return {

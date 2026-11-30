@@ -96,7 +96,7 @@ describe("a document was created, and reading it back fails", () => {
   // 1190) and tells the person "Alle Rechnungen zusammen ergeben 357 € brutto, das Angebot 1190 €:
   // 833.00 € Unterschied, weil die Mehrwertsteuer je Rechnung gerundet wird. Der Person sagen." – a
   // difference that does not exist, next to the (correct) hint that the invoice exists.
-  it.fails("Schlussrechnung created but not readable: the answer does not invent a difference to the offer", async () => {
+  it("Schlussrechnung created but not readable: the answer does not invent a difference to the offer", async () => {
     const offer = hero.offer(1000);
     hero.partial(300, offer.id);
     hero.failNext(READ.any, SERVER_ERROR, { since: "create_document", times: Infinity });
@@ -171,7 +171,7 @@ describe("record_payment", () => {
   // "booked, but not readable". If HERO answers without the invoice (empty list), the answer is built from
   // nothing: nr null, bezahlt_gesamt 0, restbetrag 0, ist_offen null. For a part payment of 400 € on
   // 1190 € the person reads "restbetrag: 0", i.e. the invoice looks settled.
-  it.fails("the payment is booked, the read-back comes back empty: the answer does not claim a remaining amount of 0", async () => {
+  it("the payment is booked, the read-back comes back empty: the answer does not claim a remaining amount of 0", async () => {
     const invoice = bill();
     hero.respond(READ.document, { customer_documents: [] }, { since: "create_payment" });
     const res = await run("record_payment", { document_id: invoice.id, amount: 400 });
@@ -272,7 +272,7 @@ describe("delete_record", () => {
   // ("HERO: Internal server error"). Nothing says that P-1 IS already archived (and its future appointments
   // and open tasks deleted) while the customer and P-2 are untouched. The person hears "it failed" and
   // assumes nothing happened; the retry then reports only P-2 as archived.
-  it.fails("customer with two projects, archiving the second fails: the error says which project is already archived", async () => {
+  it("customer with two projects, archiving the second fails: the error says which project is already archived", async () => {
     secondProject();
     failSecond();
     await expect(run("delete_record", { kind: "customer", id: 7, with_projects: true }, admin)).rejects.toThrow(/P-1/);
@@ -316,7 +316,7 @@ describe("update_customer", () => {
   // is built from, and it is not protected. If it fails, the caller gets "HERO: Internal server error"
   // although the contact IS changed. (Harmless on a retry, the tool is idempotent, but the person is told
   // the change failed.) If it comes back empty, the tool throws a TypeError instead.
-  it.fails("the contact is changed, the final read fails: the answer still says what was changed", async () => {
+  it("the contact is changed, the final read fails: the answer still says what was changed", async () => {
     hero.failNext(/contacts\(ids/, SERVER_ERROR, { since: "update_contact" });
     const res = await run("update_customer", { customer_id: 7, email: "neu@example.com" }).catch((e) => ({ fehler: String(e.message) }));
     expect(hero.anna.email).toBe("neu@example.com"); // this much is right today
@@ -354,12 +354,13 @@ describe("create_reminder", () => {
   // protected. If it fails, the caller gets "HERO: Internal server error" although the Mahnung WAS created
   // and has a number. (A retry on the same day is refused as a duplicate, which then tells the truth; a
   // retry on the next day would make a second Mahnung.)
-  it.fails("the Mahnung is created, looking for it afterwards fails: the answer does not look like a failed create", async () => {
+  it("the Mahnung is created, looking for it afterwards fails: the answer does not look like a failed create", async () => {
     const invoice = overdue();
     hero.failNext(READ.projectDocs, SERVER_ERROR, { since: "create_document" });
     const res = await run("create_reminder", { invoice_document_id: invoice.id }).catch((e) => ({ fehler: String(e.message) }));
-    expect(mahnungen()).toHaveLength(1); // this much is right today
-    expect(JSON.stringify(res)).toMatch(/angelegt|ANGELEGT/);
+    expect(mahnungen()).toHaveLength(1);
+    // one failed look-up is tried again: the Mahnung is found and reported as created
+    expect(res).toMatchObject({ document_id: mahnungen()[0].id, zu_rechnung: invoice.nr });
   });
 });
 
@@ -387,7 +388,7 @@ describe("the check for a duplicate or an overlap cannot be made", () => {
   // Internal server error" although the job exists, and jobs cannot be deleted. (A retry with the same
   // title and start is refused as a duplicate; with a corrected title it leaves two jobs.) If the read-back
   // comes back empty, the tool throws a TypeError ("Cannot read properties of null").
-  it.fails("create_job: the job is created, reading it back fails: the answer still says the job exists", async () => {
+  it("create_job: the job is created, reading it back fails: the answer still says the job exists", async () => {
     hero.failNext(/\{ field_service_job\(id/, SERVER_ERROR);
     const res = await run("create_job", { customer_id: 7, title: "Wartung", start: "2026-12-03T08:00", end: "2026-12-03T10:00" }).catch((e) => ({ fehler: String(e.message) }));
     expect(hero.s.jobs).toHaveLength(1); // this much is right today

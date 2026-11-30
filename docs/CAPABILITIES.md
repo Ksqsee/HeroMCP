@@ -22,7 +22,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_document` | object with 9 fields |
 | ✅ | `create_invoice_from_offer` | (final invoice, partial deducted) object with 13 fields |
 | ✅ | `create_invoice_from_offer` | object with 9 fields |
-| ✅ | `create_job` | object with 15 fields |
+| ✅ | `create_job` | object with 17 fields |
 | ✅ | `create_lead` | object with 8 fields |
 | ✅ | `create_offer` | (numbers as text) object with 9 fields |
 | ✅ | `create_offer` | (gross prices) object with 9 fields |
@@ -60,7 +60,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_jobs` | object with 2 fields |
 | ✅ | `list_offers` | object with 3 fields |
 | ✅ | `list_open_invoices` | object with 5 fields |
-| ✅ | `list_payments` | object with 4 fields |
+| ✅ | `list_payments` | object with 6 fields |
 | ✅ | `list_projects` | object with 4 fields |
 | ✅ | `list_receipts` | object with 4 fields |
 | ✅ | `list_services` | object with 5 fields |
@@ -70,12 +70,12 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `log_time` | (local time, hours, employee) object with 10 fields |
 | ✅ | `record_payment` | (no amount: pays the rest) object with 7 fields |
 | ✅ | `revenue_report` | object with 3 fields |
-| ✅ | `schedule_appointment` | (employee by name) object with 6 fields |
+| ✅ | `schedule_appointment` | (employee by name) object with 8 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `set_offer_status` | object with 5 fields |
 | ✅ | `set_project_stage` | object with 5 fields |
 | ✅ | `status` | object with 10 fields |
-| ✅ | `update_appointment` | object with 2 fields |
+| ✅ | `update_appointment` | object with 4 fields |
 | ✅ | `update_article` | object with 3 fields |
 | ✅ | `update_customer` | object with 11 fields |
 | ✅ | `update_job` | object with 2 fields |
