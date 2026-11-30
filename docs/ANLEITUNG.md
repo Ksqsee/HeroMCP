@@ -19,7 +19,13 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
 | „Was ist heute los?“ | offene Posten, Termine der nächsten 7 Tage, offene Aufträge |
 | „Such mir alles zu Müller.“ | Kunden, Projekte, Dokumente und Aufträge mit dem Namen |
 | „Frau Lindner, Gartenweg 5, 22359 Hamburg hat angerufen, Haustür klemmt. Leg sie an, mit Projekt, und notier den Anruf.“ | Kundin, Projekt, Logbucheintrag |
-| „Schreib ein Angebot für Projekt Fenster Seeblick: 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot mit PDF |
+| „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext und Fotos in einem Schritt |
+| „Schreib ein Angebot für Projekt Fenster Seeblick: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot mit PDF; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
+| „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
+| „Angebot ist raus.“ / „Kunde hat zugesagt.“ / „Kunde hat abgesagt, zu teuer.“ | Status am Angebot, Stufe am Projekt |
+| „Welche Angebote sind seit zwei Wochen offen?“ | Liste zum Nachfassen, älteste zuerst |
+| „Stell 30 % Abschlag in Rechnung.“ … später: „Jetzt die Schlussrechnung.“ | Abschlagsrechnung; die Schlussrechnung zieht sie ab |
+| „Mahne die Rechnung RE-123 an.“ | Mahnung mit eurer Mahnvorlage als PDF |
 | „Das Angebot wurde angenommen, mach die Rechnung.“ | Rechnung mit denselben Positionen |
 | „Die Kita hat alles überwiesen.“ | Zahlung über den offenen Betrag |
 | „Wer schuldet uns noch Geld?“ | offene Posten, am längsten überfällige zuerst |
@@ -52,6 +58,14 @@ löschen und stornieren. „Was darf ich in HERO?“ beantwortet Claude dir.
   bei Geld-Dokumenten einen Blick ins PDF, bevor es zum Kunden geht.
 - **Wenn etwas hakt:** „Prüf die Verbindung zu HERO.“ Meldet Claude, dass unklar ist, ob eine
   Änderung ankam, erst in HERO nachsehen, bevor du es wiederholen lässt.
+
+## Für die Verwaltung (einmal einrichten)
+
+- **Leistungen im Stamm pflegen** (mit Nummer): Dann baut Claude Angebote aus dem Stamm statt frei
+  zu tippen. Neue Leistungen kann Claude anlegen („Leg die Leistung MAL-006 an: Decke streichen,
+  m², 11,50 €"); die Kalkulation dahinter (Zeit, Material) pflegt ihr in HERO.
+- **Mahnstufen in HERO einrichten** (Einstellungen): Ohne sie bleibt in HEROs Mahntext das
+  Fristdatum leer. Claude schreibt die Frist zusätzlich in einen eigenen Satz.
 
 ## Was (noch) nicht geht
 

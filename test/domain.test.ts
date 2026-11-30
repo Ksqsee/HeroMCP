@@ -42,6 +42,7 @@ describe("what needs the admin role", () => {
     expect(() => assertAllowedFields("{ a: webhooks { token } }", true)).toThrow();
     expect(() => assertAllowedFields("{ absences(show_all_partners: true) { type } }", false)).toThrow("admin role");
     expect(() => assertAllowedFields("{ absences { type } }", true)).not.toThrow();
+    expect(() => assertAllowedFields("{ absence_balance(year: 2026, partner_id: 1) { budget } }", false)).toThrow("admin role");
     expect(() => assertAllowedFields("{ contacts { id full_name } }", false)).not.toThrow();
   });
 });

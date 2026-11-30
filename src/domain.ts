@@ -296,6 +296,34 @@ async function resolveJobStatus(ctx, wanted) {
     `Status '${wanted}' unbekannt. Verifiziert: offen, zugewiesen, erledigt. Bei diesem Mandanten kommen au\xDFerdem vor: ${[...seen.keys()].join(", ") || "(keine Auftr\xE4ge)"}. Ein status_code als Zahl geht auch.`
   );
 }
+/** The positions of a published document, in order. */
+function docPositions(data) {
+  const out = [];
+  (function walk(o) {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (!o || typeof o !== "object") return;
+    if (["product", "service"].includes(o.type) && o.uid) {
+      const price = o.net_price_per_unit ?? o.net_price ?? 0;
+      out.push({ pos: out.length + 1, uid: o.uid, nr: o.nr || null, name: o.name, ...(o.description ? { beschreibung: String(o.description).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}), menge: o.quantity, einheit: o.unit_type, einzelpreis_netto: price, mwst_prozent: o.vat_percent, summe_netto: Math.round((o.quantity ?? 0) * price * 100) / 100 });
+      return;
+    }
+    Object.values(o).forEach(walk);
+  })(data?.items);
+  return out;
+}
+var PARTIAL_NR = "ABSCHLAG";
+var isPartial = (doc) => docPositions(draftData(doc)).some((x) => x.nr === PARTIAL_NR);
+var OFFER_STATUS = { erstellt: "PUBLISHED", versendet: "SENT", angenommen: "WON", abgelehnt: "REJECTED" };
+var OFFER_CODES = { offen: [100, 200], erstellt: [100], versendet: [200], angenommen: [300], abgelehnt: [400] };
+/** May this session fetch that address? Admins any; others only hosts the operator listed (UPLOAD_HOSTS). */
+function urlAllowed(ctx, url) {
+  if (!/^https:\/\//i.test(String(url))) throw new HeroError("url muss mit https:// beginnen.");
+  if (ctx.role === "admin") return;
+  let host = "";
+  try { host = new URL(String(url)).hostname.toLowerCase(); } catch { throw new HeroError(`'${url}' ist keine g\xFCltige Adresse.`); }
+  const ok = (ctx.uploadHosts ?? []).some((h) => host === h || host.endsWith(`.${h}`));
+  if (!ok) throw new HeroError(`Dateien von '${host}' zu laden geht nur mit Admin-Zugang${(ctx.uploadHosts ?? []).length ? ` (ohne Admin erlaubt: ${ctx.uploadHosts.join(", ")})` : ""}. Den Inhalt als content_base64 \xFCbergeben, oder die Datei direkt in HERO hochladen.`);
+}
 var projectLabel = (pm) => (pm ? `${pm.project_nr ?? ""} ${pm.name ?? ""}`.trim() : null);
 var eventOut = (t) => ({
   id: t.id,
@@ -797,6 +825,7 @@ var readTools = [
         mitarbeiter: t.partner?.full_name ?? null,
         projekt: projectLabel(t.project_match),
         project_match_id: t.project_match?.id ?? null,
+        ...(t.project_match?.is_deleted ? { projekt_archiviert: true } : {}),
         kategorie: t.tracking_times_category?.name ?? null,
         ...(t.comment ? { kommentar: t.comment } : {})
       }));
@@ -808,6 +837,102 @@ var readTools = [
         // The sums cover everything; the single entries are cut to keep the answer readable.
         zeiten: zeiten.slice(-100),
         ...(zeiten.length > 100 ? { hinweis: `Nur die letzten 100 von ${zeiten.length} Eintr\xE4gen einzeln; die Summen z\xE4hlen alle.` } : {})
+      };
+    }
+  },
+  {
+    name: "get_document",
+    title: "Dokument mit Positionen",
+    description: "Ein Angebot, eine Rechnung oder ein anderes Dokument mit seinen Positionen (Nummer, Name, Menge, Einheit, Einzelpreis, Summe), Summen, Status und Bezug. Vor einer Rechnung aus einem Angebot und vor copy_offer hiermit die Positionen ansehen und der Person nennen.",
+    inputSchema: {
+      type: "object",
+      properties: { document_id: int("Die Dokument-ID (aus search, list_documents, get_project).") },
+      required: ["document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const id = req(args, "document_id");
+      const d = await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
+           id nr type value vat date status_code status_name
+           project_match { id project_nr name }
+           contact { full_name company_name }
+           document_type { name }
+           file_upload { uuid }
+           customer_document_booking { is_open due_date payments { value paid_date } }
+           published_customer_document_draft { data } } }`,
+        { i: [id] }
+      );
+      const doc = d.customer_documents?.[0];
+      if (!doc) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+      const data = draftData(doc);
+      const b = doc.customer_document_booking;
+      const paid = Math.round((b?.payments ?? []).reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
+      const storno = doc.type === "invoice" ? (await cancelledInvoices(ctx)).get(doc.id) : void 0;
+      const positions = docPositions(data);
+      const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
+      return {
+        ...docOut(doc),
+        ...(storno ? { status: "Storniert", storniert_durch: storno } : {}),
+        ...(data?.reference_document?.document_nr ? { bezug_auf: data.reference_document.document_nr, bezug_document_id: data.reference_document.document_id } : {}),
+        positionen: positions.map(({ uid, ...x }) => x),
+        ...(rabatt > 0.004 ? { rabatt_netto: rabatt } : {}),
+        ...(doc.type === "invoice" && b ? { bezahlt: paid, restbetrag: Math.round((gross(doc) - paid) * 100) / 100, faellig_am: b.due_date } : {}),
+        ...(data ? {} : { hinweis: "Entwurf oder hochgeladenes Dokument: Positionen sind nicht lesbar." })
+      };
+    }
+  },
+  {
+    name: "list_offers",
+    title: "Angebote nachfassen",
+    description: "Angebote mit Status und Alter, \xE4lteste zuerst: zum Nachfassen ('welche Angebote sind seit zwei Wochen offen?'). status: offen (Default: erstellt oder versendet, noch nicht entschieden und noch nicht berechnet), versendet, angenommen, abgelehnt, alle. older_than_days f\xFCr 'seit mindestens X Tagen'. Den Status setzt set_offer_status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["offen", "erstellt", "versendet", "angenommen", "abgelehnt", "alle"], description: "Default 'offen'." },
+        older_than_days: int("Nur Angebote, die mindestens so viele Tage alt sind."),
+        customer_id: int("Nur Angebote dieses Kunden."),
+        limit: int("Maximale Trefferzahl (1\u2013200, Default 50).")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const types = (ctx.cfg.documentTypeList ?? []).filter((t) => t.base_type === "offer").map((t) => t.id);
+      if (!types.length) throw new HeroError("In diesem HERO-Konto wurde kein Dokumenttyp f\xFCr Angebote gefunden.");
+      const want = args.status ?? "offen";
+      const all = await allPages(async (n, o) => (await ctx.hero.gql(
+        `query ($t: [Int], $c: [Int], $n: Int, $o: Int) {
+           customer_documents(document_type_ids: $t, status_codes: $c, last: $n, offset: $o, orderBy: "date") {
+             id nr type value vat date status_code status_name
+             project_match { id project_nr name is_deleted customer_id current_project_match_status { name } }
+             contact { full_name company_name }
+             document_type { name } } }`,
+        { t: types, c: want === "alle" ? null : OFFER_CODES[want], n, o }
+      )).customer_documents ?? []);
+      // An offer that already has an invoice is no longer "open", whatever its status says.
+      let billed = new Set();
+      if (want === "offen") {
+        const invoices = await allPages(async (n, o) => (await ctx.hero.gql(
+          `query ($t: [Int], $n: Int, $o: Int) { customer_documents(document_type_ids: $t, last: $n, offset: $o) { status_code published_customer_document_draft { data } } }`,
+          { t: invoiceTypeIds(ctx.cfg), n, o }
+        )).customer_documents ?? []);
+        billed = new Set(invoices.filter((x) => x.status_code !== DELETED_STATUS).map((x) => draftData(x)?.reference_document?.document_id).filter(Boolean));
+      }
+      const now = new Date(`${today()}T00:00:00Z`).getTime();
+      const rows = all
+        .filter((x) => x.status_code !== DELETED_STATUS && x.status_code !== 0 && !x.project_match?.is_deleted && !billed.has(x.id))
+        .filter((x) => !args.customer_id || x.project_match?.customer_id === Number(args.customer_id))
+        .map((x) => ({ ...docOut(x), tage_alt: Math.floor((now - new Date(`${x.date}T00:00:00Z`).getTime()) / 864e5), projektstufe: x.project_match?.current_project_match_status?.name ?? null }))
+        .filter((x) => !args.older_than_days || x.tage_alt >= Number(args.older_than_days))
+        .sort((a, b) => b.tage_alt - a.tage_alt);
+      const shown = rows.slice(0, clamp(args.limit, 50));
+      return {
+        anzahl: rows.length,
+        summe_netto: Math.round(rows.reduce((sum, x) => sum + (x.netto ?? 0), 0) * 100) / 100,
+        angebote: shown,
+        ...(shown.length < rows.length ? { hinweis: `Gezeigt sind die \xE4ltesten ${shown.length} von ${rows.length}; Anzahl und Summe z\xE4hlen alle.` } : {})
       };
     }
   },
@@ -983,7 +1108,8 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const seconds = Math.max(60, Math.min(60 * 60 * 24, (Number(args.minutes) || 60) * 60));
+      // A link opens without a login: longer than an hour only for those who may change things anyway.
+      const seconds = Math.max(60, Math.min(ctx.role === "read" ? 60 * 60 : 60 * 60 * 24, (Number(args.minutes) || 60) * 60));
       if (Boolean(args.document_id) === Boolean(args.file_upload_uuid)) throw new HeroError("Genau eins angeben: document_id ODER file_upload_uuid.");
       if (args.file_upload_uuid) {
         const d = await ctx.hero.gql(
@@ -1077,21 +1203,82 @@ var JOB_TYPES = ["maintenance", "repair", "emergency", "other"];
 var CHECKLIST_TYPES = ["checkbox", "text", "image", "signature", "select"];
 var POSITION_SCHEMA = {
   type: "array",
-  description: "Positionen als Objekte. Betr\xE4ge sind Netto-Einzelpreise (brutto nur mit prices_are_gross: true). Negative Betr\xE4ge sind erlaubt (Rabattzeile, Abschlag).",
+  description: "Positionen. ZWEI Formen: (1) aus dem Stamm: { nr, quantity } mit der Nummer einer Leistung oder eines Artikels (list_services, list_articles); Name, Langtext, Einheit, Preis und Kalkulation kommen dann aus HERO, und das ist der Normalfall, wenn es die Leistung im Stamm gibt. (2) frei: { name, unit, quantity, unit_price }. Betr\xE4ge freier Positionen sind Netto-Einzelpreise (brutto nur mit prices_are_gross: true); negative Betr\xE4ge sind erlaubt (Rabattzeile).",
   items: {
     type: "object",
     properties: {
-      name: { type: "string", description: "Positionsbezeichnung." },
+      nr: { type: "string", description: "Nummer einer Leistung oder eines Artikels aus dem Stamm. Dann nur noch quantity angeben." },
+      name: { type: "string", description: "Positionsbezeichnung (freie Position)." },
       unit: { type: "string", description: `Einheit \u2014 eine aus: ${UNITS.join(" ")}. F\xFCr Pauschalen 'pauschal' (wird zu 'Satz').` },
       quantity: { type: "number", description: "Menge." },
       unit_price: { type: "number", description: "Einzelpreis, netto (oder brutto, wenn prices_are_gross: true)." },
       description: { type: "string", description: "Optionaler Langtext." },
       vat_percent: { type: "number", description: "MwSt.-Satz, Default 19 (bei Rechnung \xA713b: 0)." }
     },
-    required: ["name", "unit", "quantity", "unit_price"],
+    required: ["quantity"],
     additionalProperties: false
   }
 };
+/** A service or article of the company's catalogue by its number. */
+async function catalogItem(ctx, nr) {
+  const want = norm(String(nr));
+  const d = await ctx.hero.gql(
+    `query ($s: String) {
+       supply_services(search: $s, last: 50) { id nr name unit_type net_price_per_unit vat_percent }
+       supply_product_versions(search: $s, first: 50) { product_id nr list_price vat_percent is_deleted base_data { name unit_type } } }`,
+    { s: String(nr) }
+  );
+  // HERO does not keep numbers unique: of several services with one number the newest counts.
+  const services = (d.supply_services ?? []).filter((x) => norm(x.nr ?? "") === want);
+  const articles = (d.supply_product_versions ?? []).filter((x) => !x.is_deleted && norm(x.nr ?? "") === want);
+  if (services.length && articles.length) throw new HeroError(`Die Nummer '${nr}' gibt es als Leistung ('${services[0].name}') und als Artikel ('${articles[0].base_data?.name}'). Als freie Position mit name, unit, quantity, unit_price angeben.`);
+  if (services.length) {
+    const x = services[0];
+    return { action: (q) => ({ add_existing_service: { supplyServiceId: x.id, quantity: q } }), name: x.name, unit: x.unit_type, price: x.net_price_per_unit ?? 0, vat: x.vat_percent ?? 19, art: "Leistung", mehrfach: services.length > 1 };
+  }
+  if (articles.length) {
+    const x = articles[0];
+    return { action: (q) => ({ add_product_position_by_id: { product_id: x.product_id, quantity: q } }), name: x.base_data?.name, unit: x.base_data?.unit_type, price: x.list_price ?? 0, vat: x.vat_percent ?? 19, art: "Artikel", mehrfach: false };
+  }
+  const near = [...(d.supply_services ?? []), ...(d.supply_product_versions ?? []).filter((x) => !x.is_deleted)].slice(0, 8).map((x) => `${x.nr} '${x.name ?? x.base_data?.name}'`);
+  throw new HeroError(`Im Stamm gibt es keine Leistung und keinen Artikel mit der Nummer '${nr}'.${near.length ? ` \xC4hnlich: ${near.join(", ")}.` : ""} Mit list_services / list_articles suchen, oder als freie Position anlegen.`);
+}
+/**
+ * The builder actions for a list of positions, catalogue ones ({ nr, quantity }) and free ones mixed, in
+ * the given order. Carries .net (the expected net total), .expectedGross, .inexact and .stamm (what came
+ * from the catalogue, for the answer).
+ */
+async function positionActions(ctx, positions, pricesAreGross) {
+  if (!Array.isArray(positions) || positions.length === 0) throw new HeroError("positions darf nicht leer sein.");
+  const fromCatalog = (p) => p && typeof p === "object" && p.nr && !p.name;
+  const free = positions.filter((p) => !fromCatalog(p));
+  if (pricesAreGross && free.length !== positions.length) throw new HeroError("prices_are_gross geht nur mit freien Positionen: Stammleistungen haben ihren Nettopreis aus HERO. Entweder alles frei mit Bruttopreisen, oder ohne prices_are_gross.");
+  const built = free.length ? buildPositions(free, pricesAreGross) : [];
+  const actions = [];
+  const stamm = [];
+  let net = 0;
+  let k = 0;
+  for (const [i, p] of positions.entries()) {
+    if (!fromCatalog(p)) {
+      const a = built[k++];
+      net += Math.round(a.add_product_position.quantity * a.add_product_position.net_price * 100);
+      actions.push(a);
+      continue;
+    }
+    if (typeof p.quantity !== "number" || !(p.quantity > 0)) throw new HeroError(`Position ${i + 1} (${p.nr}): 'quantity' muss eine Zahl gr\xF6\xDFer 0 sein.`);
+    if (p.unit_price != null) throw new HeroError(`Position ${i + 1} (${p.nr}): Eine Stammleistung hat ihren Preis aus HERO. F\xFCr einen abweichenden Preis als freie Position mit name, unit, quantity, unit_price angeben.`);
+    const item = await catalogItem(ctx, p.nr);
+    actions.push(item.action(p.quantity));
+    net += Math.round(p.quantity * item.price * 100);
+    stamm.push({ nr: p.nr, art: item.art, name: item.name, einheit: item.unit, menge: p.quantity, einzelpreis_netto: item.price, ...(item.price ? {} : { hinweis: "Preis im Stamm ist 0" }), ...(item.mehrfach ? { hinweis: "Diese Nummer gibt es mehrfach im Stamm; genommen wurde die neueste." } : {}) });
+  }
+  actions.net = net / 100;
+  actions.expectedGross = built.expectedGross ?? null;
+  actions.inexact = Boolean(built.inexact);
+  actions.stamm = stamm;
+  return actions;
+}
+var withStamm = (pos, doc) => (pos.stamm?.length ? { ...doc, aus_dem_stamm: pos.stamm } : doc);
 function buildPositions(positions, pricesAreGross) {
   if (!Array.isArray(positions) || positions.length === 0) {
     throw new HeroError("positions darf nicht leer sein.");
@@ -1103,6 +1290,9 @@ function buildPositions(positions, pricesAreGross) {
     if (!p.name) throw new HeroError(`Position ${i + 1}: 'name' fehlt.`);
     if (typeof p.quantity !== "number") throw new HeroError(`Position ${i + 1}: 'quantity' muss eine Zahl sein.`);
     if (typeof p.unit_price !== "number") throw new HeroError(`Position ${i + 1}: 'unit_price' muss eine Zahl sein.`);
+    if (!p.unit) throw new HeroError(`Position ${i + 1}: 'unit' fehlt (z. B. Stk, Std, m\xB2, pauschal).`);
+    // HERO cuts amounts above its column size silently and then shows a wrong total.
+    if (!Number.isFinite(p.quantity * p.unit_price) || Math.abs(p.quantity * p.unit_price) > 1e7 || p.quantity === 0) throw new HeroError(`Position ${i + 1}: Menge ${p.quantity} \xD7 Preis ${p.unit_price} ist kein plausibler Betrag (0 oder mehr als 10 Mio. \u20AC). Bitte pr\xFCfen.`);
     return {
       add_product_position: {
         name: p.name,
@@ -1186,7 +1376,7 @@ function exactGross(args, pos) {
 /** Refuses a second document of the same type and net total in the same project on the same day. */
 async function sameDocToday(ctx, args, typeId, pm, positions) {
   if (args.confirm_duplicate === true || args.discount_percent) return;
-  const net = Math.round(positions.reduce((sum, a) => sum + Math.round(a.add_product_position.quantity * a.add_product_position.net_price * 100), 0)) / 100;
+  const net = positions.net;
   const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
   if (twin) duplicate(args, `${twin.nr} von heute in diesem Projekt mit derselben Summe (${twin.value} \u20AC netto)`);
 }
@@ -1690,7 +1880,7 @@ var writeTools = [
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
       if (args.intro) actions.push({ add_text: { text: args.intro } });
-      const pos = buildPositions(args.positions, args.prices_are_gross);
+      const pos = await positionActions(ctx, args.positions, args.prices_are_gross);
       if (args.discount_percent) pos.expectedGross = null;
       actions.push(...pos);
       if (args.discount_percent) {
@@ -1704,7 +1894,7 @@ var writeTools = [
       }
       exactGross(args, pos);
       await sameDocToday(ctx, args, resolveDocumentType(ctx.cfg, "angebot"), pm, pos);
-      return grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true));
+      return withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)));
     }
   },
   {
@@ -1749,8 +1939,12 @@ var writeTools = [
       if (!uids.length) throw new HeroError(`Angebot ${doc.nr ?? offerId} enth\xE4lt keine Positionen.`);
       if (doc.type && doc.type !== "offer") throw new HeroError(`${doc.nr} ist kein Angebot (${doc.type}).`);
       if (doc.project_match_id && doc.project_match_id !== pm) throw new HeroError(`Angebot ${doc.nr} geh\xF6rt zu einem anderen Projekt (project_match_id ${doc.project_match_id}), nicht zu ${pm}.`);
-      const already = (await projectDocs(ctx, pm)).find((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
+      const billed = (await projectDocs(ctx, pm)).filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
+      const already = billed.find((x) => !isPartial(x));
       if (already) duplicate(args, `Rechnung ${already.nr} vom ${already.date} zu Angebot ${doc.nr} (${gross(already)} \u20AC brutto)`);
+      // Abschlagsrechnungen to this offer are deducted: this becomes the Schlussrechnung.
+      const partials = billed.filter(isPartial);
+      const deducted = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
       const actions = [
         { set_recipient: await recipientFor(ctx, pm) },
         {
@@ -1767,9 +1961,11 @@ var writeTools = [
             referenceDocuments: doc.nr
           }
         },
-        ...carriedDiscount(data, doc)
+        ...carriedDiscount(data, doc),
+        ...partials.map((x) => ({ add_product_position: { nr: "ABSCHLAG-ABZUG", name: `abz\xFCglich Abschlagsrechnung ${x.nr} vom ${String(x.date).split("-").reverse().join(".")}`, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: -(x.value ?? 0), vat_percent: x.value ? Math.round(((x.vat ?? 0) / x.value) * 100) : 19 } }))
       ];
-      return sameAmount(await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true), doc, "Angebot");
+      const res = sameAmount(await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true), { nr: doc.nr, value: Math.round((doc.value - deducted) * 100) / 100 }, partials.length ? "Angebot abz\xFCglich Abschl\xE4ge" : "Angebot");
+      return partials.length ? { ...res, schlussrechnung: true, abgezogene_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`), hinweis: `Schlussrechnung: ${partials.length} Abschlagsrechnung(en) \xFCber zusammen ${deducted} \u20AC netto sind abgezogen. ${res.hinweis}` } : res;
     }
   },
   {
@@ -1803,11 +1999,371 @@ var writeTools = [
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
       const positions = reverseCharge ? args.positions.map((p) => ({ vat_percent: 0, ...p })) : args.positions;
-      const pos = buildPositions(positions, args.prices_are_gross);
+      const pos = await positionActions(ctx, positions, args.prices_are_gross);
       actions.push(...pos);
       exactGross(args, pos);
       await sameDocToday(ctx, args, typeId, pm, pos);
-      return grossNote(pos, await createDocument(ctx, typeId, pm, actions, true));
+      return withStamm(pos, grossNote(pos, await createDocument(ctx, typeId, pm, actions, true)));
+    }
+  },
+  {
+    name: "set_offer_status",
+    title: "Angebotsstatus setzen",
+    description: "Ein Angebot als versendet, angenommen oder abgelehnt markieren (oder zur\xFCck auf erstellt). So stimmt in HERO die \xDCbersicht, und list_offers zeigt nur noch, was wirklich offen ist. Verschickt nichts. note schreibt zus\xE4tzlich einen Logbucheintrag ans Projekt (z. B. den Grund einer Absage).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        offer_document_id: int("Dokument-ID des Angebots."),
+        status: { type: "string", enum: ["erstellt", "versendet", "angenommen", "abgelehnt"], description: "Neuer Status." },
+        note: str("Optionaler Logbucheintrag am Projekt.")
+      },
+      required: ["offer_document_id", "status"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      const id = req(args, "offer_document_id");
+      const target = OFFER_STATUS[req(args, "status")];
+      if (!target) throw new HeroError("status muss erstellt, versendet, angenommen oder abgelehnt sein.");
+      const cur = (await ctx.hero.gql(`query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type status_code status_name project_match_id } }`, { i: [id] })).customer_documents?.[0];
+      if (!cur) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+      if (cur.type !== "offer") throw new HeroError(`${cur.nr} ist kein Angebot (${cur.type}).`);
+      if (cur.status_code === DELETED_STATUS || cur.status_code === 0) throw new HeroError(`${cur.nr} ist ${cur.status_name}; der Status l\xE4sst sich so nicht setzen.`);
+      const d = await ctx.hero.gql(
+        `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { id nr status_name } }`,
+        { d: id, t: target }
+      );
+      if (args.note && cur.project_match_id) {
+        await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: cur.project_match_id, custom_text: `${cur.nr} ${args.status}: ${args.note}` } }).catch(() => {});
+      }
+      return { document_id: id, nr: cur.nr, vorher: cur.status_name, status: d.transition_customer_document_status?.status_name, project_match_id: cur.project_match_id };
+    }
+  },
+  {
+    name: "set_project_stage",
+    title: "Projektstufe setzen",
+    description: "Ein Projekt auf eine Stufe seiner Pipeline setzen, z. B. 'Angebotserstellung', 'Auftragsbest\xE4tigung', 'In Umsetzung', 'Abgeschlossen'. Die Stufen h\xE4ngen vom Betrieb ab; bei unbekanntem Namen nennt die Fehlermeldung die verf\xFCgbaren. Nach Angebot, Auftrag, Rechnung die Stufe mitziehen, sonst bleibt jedes Projekt auf der ersten stehen. Archivieren (l\xF6schen) geht hier nicht.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_match_id: int("Die Projekt-ID."),
+        stage: str("Name der Stufe (ein eindeutiger Teil gen\xFCgt).")
+      },
+      required: ["project_match_id", "stage"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      const pm = req(args, "project_match_id");
+      const d = await ctx.hero.gql(
+        `query ($i: Int) { project_match(project_match_id: $i) { id project_nr name type_id is_deleted current_project_match_status { step_id name } }
+           project_types { id project_status_steps(is_active: true, orderBy: "status_code") { id name status_code is_archiving } } }`,
+        { i: pm }
+      );
+      const p = d.project_match;
+      if (!p) throw new HeroError(`Projekt ${pm} nicht gefunden.`);
+      const steps = ((d.project_types ?? []).find((t) => t.id === p.type_id)?.project_status_steps ?? []).filter((x) => !x.is_archiving).sort((a, b) => (a.status_code ?? 0) - (b.status_code ?? 0));
+      if (!steps.length) throw new HeroError(`F\xFCr Projekt ${p.project_nr} wurden keine Stufen gefunden.`);
+      // Names may carry an emoji in front ("✉️ Angebot verschickt"); compare letters only.
+      const clean = (x) => norm(x).replace(/[^a-z0-9]/g, "");
+      const want = clean(req(args, "stage"));
+      const exact = steps.filter((x) => clean(x.name) === want);
+      const hits = exact.length ? exact : steps.filter((x) => clean(x.name).includes(want));
+      if (hits.length !== 1) throw new HeroError(`Stufe '${args.stage}' ${hits.length ? "ist nicht eindeutig" : "gibt es nicht"}. Stufen dieses Projekts, in Reihenfolge: ${steps.map((x) => x.name).join(", ")}.`);
+      const step = hits[0];
+      if (p.current_project_match_status?.step_id === step.id && !p.is_deleted) return { project_match_id: pm, project_nr: p.project_nr, stufe: step.name, hinweis: "Das Projekt steht schon auf dieser Stufe." };
+      await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p: { id: pm, current_project_match_status: { step_id: step.id } } });
+      const after = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { step_id name } } }`, { i: pm })).project_match?.current_project_match_status;
+      if (after?.step_id !== step.id) throw new HeroError(`HERO hat die Stufe nicht \xFCbernommen; das Projekt steht auf '${after?.name}'.`);
+      return { project_match_id: pm, project_nr: p.project_nr, name: p.name, vorher: p.current_project_match_status?.name ?? null, stufe: after.name, ...(p.is_deleted ? { hinweis: "Das Projekt war archiviert und ist damit wieder aktiv." } : {}) };
+    }
+  },
+  {
+    name: "copy_offer",
+    title: "Angebot \xE4ndern (neue Version)",
+    description: "Ein Angebot l\xE4sst sich nicht \xE4ndern; dies legt eine neue Version an: alle Positionen des alten (aus dem ver\xF6ffentlichten Dokument kopiert, nicht neu getippt), ohne die in remove_positions genannten, plus add_positions, mit dem alten Rabatt oder einem neuen (discount_percent; 0 = keiner). Das alte Angebot wird als abgelehnt markiert (old_offer: 'behalten' l\xE4sst es stehen), und das Logbuch bekommt den Hinweis, welches Angebot welches ersetzt. Positionsnummern zeigt get_document. Soll sich eine Menge oder ein Preis \xE4ndern: die Position entfernen und ge\xE4ndert neu hinzuf\xFCgen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        offer_document_id: int("Dokument-ID des bisherigen Angebots."),
+        remove_positions: { type: "array", items: { type: "integer" }, description: "Positionsnummern (pos aus get_document), die wegfallen." },
+        add_positions: POSITION_SCHEMA,
+        discount_percent: num("Rabatt in % auf die neue Version. Leer = Rabatt des alten Angebots \xFCbernehmen; 0 = kein Rabatt."),
+        old_offer: { type: "string", enum: ["ablehnen", "behalten"], description: "Was mit dem alten Angebot geschieht. Default 'ablehnen' (Status Abgelehnt)." },
+        confirm_duplicate: DUP
+      },
+      required: ["offer_document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const id = req(args, "offer_document_id");
+      const old = (await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type value status_code document_type_id project_match_id published_customer_document_draft { data } } }`,
+        { i: [id] }
+      )).customer_documents?.[0];
+      if (!old) throw new HeroError(`Angebot ${id} nicht gefunden.`);
+      if (old.type !== "offer") throw new HeroError(`${old.nr} ist kein Angebot (${old.type}).`);
+      const data = draftData(old);
+      const all = docPositions(data);
+      if (!all.length) throw new HeroError(`${old.nr} hat keine ver\xF6ffentlichten Positionen.`);
+      const drop = new Set((args.remove_positions ?? []).map(Number));
+      const unknown = [...drop].filter((n) => !all.some((x) => x.pos === n));
+      if (unknown.length) throw new HeroError(`${old.nr} hat keine Position ${unknown.join(", ")}. Vorhanden: ${all.map((x) => `${x.pos} '${x.name}'`).join(", ")}.`);
+      const keep = all.filter((x) => !drop.has(x.pos));
+      const extra = args.add_positions?.length ? await positionActions(ctx, args.add_positions, false) : [];
+      if (!keep.length && !extra.length) throw new HeroError("Die neue Version h\xE4tte keine Positionen.");
+      const pm = old.project_match_id;
+      const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
+      if (keep.length) actions.push({ add_positions_from_document: { documentId: id, selectedPositions: keep.map((x) => x.uid), flowType: "copy", fixedItemNumbers: false } });
+      actions.push(...extra);
+      const unchanged = !drop.size && !extra.length;
+      if (args.discount_percent != null) {
+        if (args.discount_percent > 0) actions.push({ set_document_discount: { valueType: "PERCENT", value: args.discount_percent, label: "Nachlass" } });
+      } else if (unchanged) actions.push(...carriedDiscount(data, old));
+      else {
+        // the old discount as a percentage of the old positions, applied to the new ones
+        const net = data?.totals?.net;
+        const pct = typeof net === "number" && net > 0 && old.value != null ? Math.round(((net - old.value) / net) * 10000) / 100 : 0;
+        if (pct > 0.004) actions.push({ set_document_discount: { valueType: "PERCENT", value: pct, label: "Nachlass" } });
+      }
+      if (unchanged && args.discount_percent == null) duplicate(args, `${old.nr} unver\xE4ndert (es wurde keine \xC4nderung angegeben)`);
+      const res = await createDocument(ctx, old.document_type_id, pm, actions, true);
+      let alt = "bleibt bestehen";
+      if ((args.old_offer ?? "ablehnen") === "ablehnen" && old.status_code !== DELETED_STATUS) {
+        alt = await ctx.hero.gql(
+          `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
+          { d: id, t: "REJECTED" }
+        ).then((d) => d.transition_customer_document_status?.status_name ?? "Abgelehnt", () => "konnte nicht als abgelehnt markiert werden");
+      }
+      await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: pm, custom_text: `Angebot ${old.nr} wurde durch ${res.nr ?? `Dokument ${res.document_id}`} ersetzt.` } }).catch(() => {});
+      return { ...res, ersetzt: old.nr, altes_angebot: alt, positionen_uebernommen: keep.length, positionen_neu: extra.length, ...(extra.stamm?.length ? { aus_dem_stamm: extra.stamm } : {}) };
+    }
+  },
+  {
+    name: "create_service",
+    title: "Leistung im Stamm anlegen",
+    description: "Eine Leistung (z. B. 'Wand streichen, m\xB2') mit Nummer, Einheit und Netto-Preis im Stamm anlegen, damit Angebote sie per Nummer verwenden (create_offer mit { nr, quantity }). Gibt es die Nummer schon, wird nichts angelegt: HERO selbst w\xFCrde sie beliebig oft doppelt speichern.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nr: str("Leistungsnummer, z. B. 'MAL-005'."),
+        name: str("Kurzbezeichnung."),
+        unit: str(`Einheit — eine aus: ${UNITS.join(" ")}`),
+        price: num("Netto-Preis je Einheit."),
+        description: str("Langtext f\xFCrs Angebot."),
+        vat_percent: num("MwSt.-Satz, Default 19."),
+        confirm_duplicate: DUP
+      },
+      required: ["nr", "name", "unit", "price"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const nr = String(req(args, "nr")).trim();
+      const name = req(args, "name");
+      const price = req(args, "price");
+      if (typeof price !== "number" || price < 0) throw new HeroError("price muss eine Zahl ab 0 sein.");
+      const found = (await ctx.hero.gql(`query ($s: String) { supply_services(search: $s, last: 50) { id nr name unit_type net_price_per_unit } }`, { s: nr })).supply_services ?? [];
+      const same = found.filter((x) => norm(x.nr ?? "") === norm(nr));
+      if (same.length) duplicate(args, `die Leistung ${same[0].nr} '${same[0].name}' (${same[0].net_price_per_unit} € je ${same[0].unit_type})${same.length > 1 ? `, sogar ${same.length}-mal` : ""}`);
+      const d = await ctx.hero.gql(
+        // is_fixed_net_price: without it HERO drops the price and still reports success
+        `mutation ($s: Documents_SupplyServiceInput!) { create_supply_service(supply_service: $s) { id nr name unit_type net_price_per_unit vat_percent } }`,
+        { s: { nr, name, description: args.description ?? "", unit_type: unit(req(args, "unit")), net_price_per_unit: price, is_fixed_net_price: true, vat_percent: args.vat_percent ?? 19, quantity: 1 } }
+      );
+      const x = d.create_supply_service;
+      if (Math.abs((x?.net_price_per_unit ?? 0) - price) > 0.005) throw new HeroError(`Die Leistung ${nr} wurde angelegt (id ${x?.id}), HERO hat aber den Preis ${x?.net_price_per_unit} statt ${price} gespeichert. In HERO pr\xFCfen.`, x);
+      return { id: x.id, nr: x.nr, name: x.name, einheit: x.unit_type, preis_netto: x.net_price_per_unit, mwst_prozent: x.vat_percent, hinweis: "Im Angebot verwenden: positions [{ nr, quantity }]. Eine Kalkulation (Zeit, Material) l\xE4sst sich nur in HERO hinterlegen." };
+    }
+  },
+  {
+    name: "create_lead",
+    title: "Anfrage aufnehmen",
+    description: "Eine neue Anfrage in EINEM Schritt: Kunde (vorhandener wird wiederverwendet), Projekt, der Anfragetext als Logbucheintrag und Fotos/Dateien am Projekt. F\xFCr Anrufe, E-Mails und Formular-Anfragen. photo_urls sind https-Adressen der Bilder; welche Adressen ohne Admin-Zugang erlaubt sind, legt der Betreiber fest. Die Antwort nennt genau, was angelegt wurde und was nicht geklappt hat.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        salutation: str("Anrede: 'Herr' oder 'Frau'. Weglassen, wenn unbekannt."),
+        first_name: str("Vorname."),
+        last_name: str("Nachname."),
+        company: str("Firmenname."),
+        email: str("E-Mail, falls bekannt."),
+        phone: str("Telefonnummer."),
+        street: str("Stra\xDFe und Hausnummer."),
+        zip_code: str("PLZ."),
+        city: str("Ort."),
+        project_name: str("Name des Projekts, z. B. 'Fassade streichen Klee'."),
+        request_text: str("Was der Kunde will, im Wortlaut oder zusammengefasst. Kommt ins Logbuch."),
+        photo_urls: { type: "array", items: { type: "string" }, description: "https-Adressen von Fotos oder Dateien (h\xF6chstens 10)." }
+      },
+      required: ["last_name", "street", "zip_code", "city", "project_name", "request_text"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const urls = (args.photo_urls ?? []).slice(0, 10);
+      for (const u of urls) urlAllowed(ctx, u); // before anything is created
+      const tool = (name) => writeTools.find((t) => t.name === name);
+      const { project_name, request_text, photo_urls, ...person } = args;
+      const kunde = await tool("create_customer").handler(person, ctx);
+      const other = kunde.bereits_vorhanden && /ANDEREN Kontakt/.test(kunde.hinweis ?? "");
+      if (other) throw new HeroError(`${kunde.hinweis} (Es wurde auch kein Projekt angelegt.)`);
+      let projekt;
+      try {
+        projekt = await tool("create_project").handler({ customer_id: kunde.id, name: project_name }, ctx);
+      } catch (e) {
+        throw new HeroError(`Kunde ${kunde.full_name} (id ${kunde.id}) ${kunde.bereits_vorhanden ? "war schon vorhanden" : "wurde angelegt"}, das Projekt aber nicht: ${e.message}`);
+      }
+      const pm = projekt.project_match_id;
+      const fehler = [];
+      await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: pm, custom_text: `Anfrage: ${request_text}` } }).catch((e) => fehler.push(`Logbucheintrag: ${e.message}`));
+      let fotos = 0;
+      for (const [i, u] of urls.entries()) {
+        try {
+          const raw = decodeURIComponent(new URL(u).pathname.split("/").pop() || "");
+          const filename = /\.[a-z0-9]{2,5}$/i.test(raw) ? raw.slice(-80) : `anfrage-foto-${i + 1}.jpg`;
+          const { blob } = await loadFile({ filename, url: u });
+          const uuid = await ctx.hero.upload(blob, filename);
+          await ctx.hero.gql(`mutation ($u: String!, $t: Int!) { upload_image(file_upload_uuid: $u, target: project_match, target_id: $t) { id } }`, { u: uuid, t: pm });
+          fotos++;
+        } catch (e) {
+          fehler.push(`Foto ${i + 1}: ${e.message}`);
+        }
+      }
+      return {
+        customer_id: kunde.id,
+        kunde: kunde.full_name,
+        kunde_bereits_vorhanden: Boolean(kunde.bereits_vorhanden),
+        project_match_id: pm,
+        project_nr: projekt.project_nr,
+        projekt: projekt.name,
+        logbuch: !fehler.some((x) => x.startsWith("Logbuch")),
+        fotos_hochgeladen: fotos,
+        ...(fehler.length ? { nicht_geklappt: fehler, hinweis: "Kunde und Projekt sind angelegt. Der Person sagen, was fehlt; nicht alles noch einmal anlegen." } : {})
+      };
+    }
+  },
+  {
+    name: "create_reminder",
+    title: "Mahnung erstellen",
+    description: "Eine Mahnung (Zahlungserinnerung) zu einer offenen Rechnung erzeugen, mit der Mahnvorlage des Betriebs und Bezug auf die Rechnung. level 1 = Zahlungserinnerung, 2 = Mahnung, 3 = letzte Mahnung; pay_until ist die neue Frist (Default: heute + 7 Tage). Verschickt nichts: die Person bekommt den PDF-Link. Nur f\xFCr Rechnungen, die offen und f\xE4llig sind.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        invoice_document_id: int("Dokument-ID der Rechnung (aus list_open_invoices)."),
+        level: { type: "integer", enum: [1, 2, 3], description: "Mahnstufe 1–3. Default 1." },
+        pay_until: str("Neue Zahlungsfrist 'YYYY-MM-DD'. Default: heute + 7 Tage."),
+        confirm_duplicate: DUP
+      },
+      required: ["invoice_document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const id = req(args, "invoice_document_id");
+      const type = (ctx.cfg.documentTypeList ?? []).find((t) => t.base_type === "dunning");
+      if (!type) throw new HeroError("In diesem HERO-Konto gibt es keinen Dokumenttyp f\xFCr Mahnungen (Einstellungen → Dokumente).");
+      const inv = (await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type date value vat status_code project_match_id customer_document_booking { is_open due_date payments { value } } } }`,
+        { i: [id] }
+      )).customer_documents?.[0];
+      if (!inv) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+      if (inv.type !== "invoice") throw new HeroError(`${inv.nr} ist keine Rechnung (${inv.type}).`);
+      if (!isBilled(inv)) throw new HeroError(`${inv.nr} ist nicht ver\xF6ffentlicht oder gel\xF6scht; daf\xFCr gibt es keine Mahnung.`);
+      const storno = (await cancelledInvoices(ctx)).get(id);
+      if (storno) throw new HeroError(`${inv.nr} ist storniert (${storno}).`);
+      const b = inv.customer_document_booking;
+      const rest = Math.round((gross(inv) - (b.payments ?? []).reduce((sum, x) => sum + (x.value ?? 0), 0)) * 100) / 100;
+      if (b.is_open === false || rest <= 0.005) throw new HeroError(`${inv.nr} ist bezahlt; es gibt nichts zu mahnen.`);
+      if (b.due_date && b.due_date >= today() && args.confirm_duplicate !== true) throw new HeroError(`${inv.nr} ist noch nicht \xFCberf\xE4llig (f\xE4llig am ${b.due_date}). Nichts wurde angelegt. Soll trotzdem gemahnt werden, mit confirm_duplicate: true wiederholen.`);
+      const before = await projectDocs(ctx, inv.project_match_id);
+      const isFor = (x) => x.type === "dunning" && draftData(x)?.reference_document?.document_id === id;
+      const earlier = before.filter(isFor);
+      const sameDay = earlier.find((x) => x.date === today());
+      if (sameDay) duplicate(args, `die Mahnung ${sameDay.nr} von heute zu ${inv.nr}`);
+      const level = Number(args.level ?? 1);
+      const until = args.pay_until || new Date(Date.now() + 7 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HeroError("pay_until muss 'YYYY-MM-DD' sein.");
+      const de = (iso) => iso.split("-").reverse().join(".");
+      const eur = (n) => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const title = ["Zahlungserinnerung", "2. Mahnung", "Letzte Mahnung"][level - 1] ?? "Mahnung";
+      const actions = [
+        { set_recipient: await recipientFor(ctx, inv.project_match_id) },
+        { set_reference_documents: { referenceDocumentIds: [id], referenceDocuments: inv.nr } },
+        { add_text: { text: `<p><strong>${title}</strong>: Bitte \xFCberweisen Sie den offenen Betrag von ${eur(rest)} € zur Rechnung ${inv.nr} bis zum ${de(until)}.</p>` } }
+      ];
+      // HERO creates the Mahnung and then reports an error when the company has no "Mahnstufen" set up.
+      // So: look afterwards whether it is there, instead of believing the error.
+      let problem = null;
+      await ctx.hero.gql(
+        `mutation ($i: Documents_CreateDocumentInput!, $a: [Documents_DocumentBuilderActionInput!]!) { create_document(input: $i, actions: $a) { customer_document_id } }`,
+        { i: { document_type_id: type.id, project_match_id: inv.project_match_id, publish: true, with_defaults: true }, a: actions }
+      ).catch((e) => { problem = e.message; });
+      await sleep(2500);
+      const made = (await projectDocs(ctx, inv.project_match_id)).filter(isFor).find((x) => !earlier.some((y) => y.id === x.id));
+      if (!made) throw new HeroError(`Die Mahnung wurde nicht angelegt${problem ? `: ${problem}` : "."}`);
+      return {
+        document_id: made.id,
+        nr: made.nr,
+        zu_rechnung: inv.nr,
+        stufe: title,
+        offener_betrag: rest,
+        frist: until,
+        fruehere_mahnungen: earlier.map((x) => `${x.nr} vom ${x.date}`),
+        hinweis: "Die Mahnung ist erzeugt, aber NICHT verschickt. PDF-Link \xFCber download_document (das PDF braucht ein paar Sekunden); vor dem Versand ansehen."
+      };
+    }
+  },
+  {
+    name: "create_partial_invoice",
+    title: "Abschlagsrechnung",
+    description: "Abschlagsrechnung zu einem Angebot: ein Teilbetrag vorab, als Prozentsatz des Angebots (percent) oder fester Netto-Betrag (amount). Bezieht sich auf das Angebot. Die Schlussrechnung macht danach create_invoice_from_offer: sie enth\xE4lt alle Positionen und zieht die Abschlagsrechnungen ab. Eine Rechnung bekommt sofort eine Rechnungsnummer: vorher Kunde und Betrag nennen und best\xE4tigen lassen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        offer_document_id: int("Dokument-ID des Angebots."),
+        percent: num("Anteil am Angebot in %, z. B. 30."),
+        amount: num("Alternativ: fester Betrag netto."),
+        confirm_duplicate: DUP
+      },
+      required: ["offer_document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async handler(args, ctx) {
+      const offerId = req(args, "offer_document_id");
+      if ((args.percent == null) === (args.amount == null)) throw new HeroError("Genau eins angeben: percent ODER amount.");
+      const offer = (await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type value status_code project_match_id published_customer_document_draft { data } } }`,
+        { i: [offerId] }
+      )).customer_documents?.[0];
+      if (!offer) throw new HeroError(`Angebot ${offerId} nicht gefunden.`);
+      if (offer.type !== "offer") throw new HeroError(`${offer.nr} ist kein Angebot (${offer.type}).`);
+      const data = draftData(offer);
+      if (!data || !(offer.value > 0)) throw new HeroError(`${offer.nr} ist nicht ver\xF6ffentlicht oder hat keine Summe.`);
+      const rates = (data.totals?.byVat ?? []).filter((x) => Math.abs(x.net ?? 0) > 0.004);
+      if (rates.length !== 1) throw new HeroError(`${offer.nr} enth\xE4lt mehrere MwSt.-S\xE4tze; daf\xFCr l\xE4sst sich ein Abschlag hier nicht sauber ausweisen. Bitte in HERO anlegen.`);
+      const net = args.amount != null ? Math.round(args.amount * 100) / 100 : Math.round(offer.value * args.percent) / 100;
+      if (!(net > 0)) throw new HeroError("Der Abschlag muss gr\xF6\xDFer als 0 sein.");
+      const pm = offer.project_match_id;
+      const docs = await projectDocs(ctx, pm);
+      const invoices = docs.filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
+      const final = invoices.find((x) => !isPartial(x));
+      if (final) throw new HeroError(`Zu ${offer.nr} gibt es schon die Rechnung ${final.nr} \xFCber alles; ein Abschlag danach ergibt keinen Sinn.`);
+      const partials = invoices.filter(isPartial);
+      const sofar = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
+      if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot. Nichts wurde angelegt.`);
+      const twin = partials.find((x) => x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
+      if (twin) duplicate(args, `die Abschlagsrechnung ${twin.nr} von heute \xFCber ${twin.value} € netto zu ${offer.nr}`);
+      const label = `${partials.length + 1}. Abschlagsrechnung zum Angebot ${offer.nr}${args.percent != null ? ` (${args.percent} %)` : ""}`;
+      const actions = [
+        { set_recipient: await recipientFor(ctx, pm) },
+        { set_reference_documents: { referenceDocumentIds: [offerId], referenceDocuments: offer.nr } },
+        { add_product_position: { nr: PARTIAL_NR, name: label, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: net, vat_percent: rates[0].vat } }
+      ];
+      const res = await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true);
+      return { ...res, abschlag_nr: partials.length + 1, zu_angebot: offer.nr, angebot_netto: offer.value, bisher_berechnet_netto: Math.round((sofar + net) * 100) / 100, hinweis: `Abschlagsrechnung. Die Schlussrechnung erzeugt create_invoice_from_offer; sie zieht diesen Abschlag ab. ${res.hinweis}` };
     }
   },
   {
@@ -2181,11 +2737,12 @@ var writeTools = [
       const day = local(t.start).slice(0, 10);
       const there = (await ctx.hero.gql(
         `query ($s: Date, $e: Date, $u: [Int], $all: Boolean) { tracking_times(start: $s, end: $e, partner_ids: $u, show_all_partners: $all, first: 200) {
-           id start end status_code project_match { project_nr name } } }`,
+           id start end status_code project_match { project_nr name is_deleted } } }`,
         { s: day, e: day, u: t.partner_id ? [t.partner_id] : null, all: false }
       )).tracking_times ?? [];
-      const clash = there.find((x) => x.status_code !== 500 && new Date(x.start) < new Date(t.end) && new Date(x.end) > new Date(t.start));
-      if (clash) duplicate(args, `eine Zeitbuchung dieser Person ${local(clash.start)}\u2013${local(clash.end).slice(11)} auf ${projectLabel(clash.project_match) ?? "ein anderes Projekt"} (id ${clash.id}), die sich \xFCberschneidet`);
+      const clashes = there.filter((x) => x.status_code !== 500 && new Date(x.start) < new Date(t.end) && new Date(x.end) > new Date(t.start));
+      if (clashes.length && args.confirm_duplicate !== true)
+        throw new HeroError(`\xDCberschneidung: Diese Person hat in dieser Zeit schon ${clashes.length} Zeitbuchung(en): ${clashes.slice(0, 8).map((x) => `${local(x.start)}\u2013${local(x.end).slice(11)} auf ${projectLabel(x.project_match) ?? "ohne Projekt"}${x.project_match?.is_deleted ? " (archiviert)" : ""} (id ${x.id})`).join("; ")}. Nichts wurde gebucht. Der Person sagen und nachfragen, welche Zeit stimmt; nur wenn wirklich beides gelten soll, mit confirm_duplicate: true wiederholen.`);
       const d = await ctx.hero.gql(
         `mutation ($t: Employees_TrackingTimeInput) { update_tracking_time(tracking_time: $t) {
            id start end duration_in_seconds comment partner { id full_name } tracking_times_category { name } } }`,
@@ -2311,7 +2868,7 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     async handler(args, ctx) {
       // Fetching an address is a way out of HERO (data in the address itself): only for admins.
-      if (args.url && ctx.role !== "admin") throw new HeroError("Dateien von einer Internetadresse zu laden geht nur mit Admin-Zugang. Den Inhalt als content_base64 \xFCbergeben, oder die Datei direkt in HERO hochladen.");
+      if (args.url) urlAllowed(ctx, args.url);
       const { blob, filename } = await loadFile(args);
       const uuid = await ctx.hero.upload(blob, filename);
       if (args.doc_type) {

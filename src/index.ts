@@ -13,6 +13,7 @@ export interface Env {
   LOGIN_LIMIT: RateLimit;
   REGISTER_LIMIT: RateLimit;
   MCP_LIMIT: RateLimit;
+  UPLOAD_HOSTS?: string;
 }
 
 // Only Claude may receive sign-ins, so nobody can register a look-alike app
@@ -38,7 +39,7 @@ async function userFor(env: Env, codeHash: string): Promise<{ name: string; role
   return { name: value, role };
 }
 
-const VERSION = "3.4.0";
+const VERSION = "3.5.0";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -178,6 +179,9 @@ const landing = (origin: string) =>
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
 
+/** Hosts files may be fetched from without the admin role (UPLOAD_HOSTS, comma separated). */
+const hosts = (env: Env) => (env.UPLOAD_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+
 const mcp = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: Props }) {
     const { apiKey } = ctx.props;
@@ -185,12 +189,12 @@ const mcp = {
     if (!(await env.MCP_LIMIT.limit({ key: ctx.props.codeHash })).success)
       return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten." }, id: null }, { status: 429 });
     // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
-    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV))(request, env, ctx);
+    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, hosts(env)))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.
     // The role is read on every request too, so a changed role applies at once.
     const user = await userFor(env, ctx.props.codeHash);
     if (!user) return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
-    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV))(request, env, ctx);
+    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV, hosts(env)))(request, env, ctx);
   },
 };
 

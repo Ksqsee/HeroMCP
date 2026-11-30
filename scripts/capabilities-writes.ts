@@ -375,6 +375,32 @@ export async function toolCases(readsOnly: boolean) {
     const offer = await check("create_offer", { project_match_id: pm, positions: [{ name: "MCP-Check", unit: "Stk", quantity: "2", unit_price: "19,90" }] }, (d) => d?.document_id, "(numbers as text)");
     await check("create_offer", { project_match_id: pm, prices_are_gross: true, positions: [{ name: "MCP-Check brutto", unit: "pauschal", quantity: 1, unit_price: 150 }, { name: "MCP-Check brutto", unit: "Stk", quantity: 3, unit_price: 41.53 }] }, (d) => d?.brutto === 274.59, "(gross prices)");
     await sleep(2000);
+    // catalogue positions, a new version of an offer, its status, partial and final invoice, reminder
+    const svcNr = `MCP-CHK-${Date.now().toString(36).toUpperCase()}`;
+    const svc = await check("create_service", { nr: svcNr, name: "MCP-Check Stammleistung", unit: "m²", price: 12.5 }, (d) => d?.preis_netto === 12.5);
+    if (svc.data?.id) {
+      const so = await check("create_offer", { project_match_id: pm, positions: [{ nr: svcNr, quantity: 10 }, { name: "MCP-Check frei", unit: "Stk", quantity: 1, unit_price: 75 }] }, (d) => d?.netto === 200 && d?.aus_dem_stamm?.length === 1, "(from the catalogue)");
+      await sleep(2000);
+      if (so.data?.document_id) {
+        await check("get_document", { document_id: so.data.document_id }, (d) => d?.positionen?.length === 2 && d.positionen[0].nr === svcNr);
+        const v2 = await check("copy_offer", { offer_document_id: so.data.document_id, remove_positions: [2], discount_percent: 10 }, (d) => d?.netto === 112.5 && d?.altes_angebot === "Abgelehnt");
+        await sleep(2000);
+        if (v2.data?.document_id) {
+          await check("set_offer_status", { offer_document_id: v2.data.document_id, status: "versendet" }, (d) => d?.status === "Versendet");
+          await check("list_offers", { status: "versendet" }, (d) => d?.angebote?.some((x: any) => x.document_id === v2.data.document_id));
+          const part = await check("create_partial_invoice", { offer_document_id: v2.data.document_id, percent: 40 }, (d) => d?.netto === 45);
+          await sleep(2000);
+          const fin = await check("create_invoice_from_offer", { offer_document_id: v2.data.document_id, project_match_id: pm }, (d) => d?.netto === 67.5 && d?.schlussrechnung === true, "(final invoice, partial deducted)");
+          if (part.data?.document_id) await check("create_reminder", { invoice_document_id: part.data.document_id, confirm_duplicate: true }, (d) => d?.zu_rechnung === part.data.nr && d?.offener_betrag > 0);
+          for (const x of [part, fin]) if (x?.data?.document_id) await check("cancel_invoice", { invoice_document_id: x.data.document_id }, (d) => d?.storniert === x.data.nr, "(clean-up)");
+        }
+      }
+      await write("update_supply_service", { supply_service: { id: svc.data.id, is_deleted: true } }).catch(() => {});
+    }
+    await check("set_project_stage", { project_match_id: pm, stage: "Angebotserstellung" }, (d) => /Angebotserstellung/.test(d?.stufe ?? ""));
+    const lead = await check("create_lead", { last_name: "Leadcheck", first_name: "Lea", email: "mcp-check-lead@example.com", street: "Teststraße 5", zip_code: "20095", city: "Hamburg", project_name: "MCP-Check Anfrage", request_text: "MCP-Check" }, (d) => d?.project_match_id && d?.logbuch === true);
+    if (lead.data?.project_match_id) await write("update_project_match", { project_match: { id: lead.data.project_match_id, is_deleted: true } }).catch(() => {});
+    if (lead.data?.customer_id) await write("update_contact", { contact: { id: lead.data.customer_id, is_deleted: true } }).catch(() => {});
     const inv = offer.data?.document_id ? await check("create_invoice_from_offer", { offer_document_id: offer.data.document_id, project_match_id: pm }, (d) => d?.document_id) : undefined;
     if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id }, (d) => d?.restbetrag === 0, "(no amount: pays the rest)");
     if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id }, (d) => d?.storniert === inv.data.nr);
@@ -411,4 +437,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["create_receipt", "cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "create_service", "copy_offer", "set_offer_status", "set_project_stage", "create_partial_invoice", "create_reminder", "create_lead", "schedule_appointment", "update_appointment", "update_customer", "update_task", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);

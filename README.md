@@ -29,7 +29,8 @@ People connect with **either**
 
 Reading tools reject any GraphQL that is not a `query` before it leaves the Worker;
 `graphql_query` also refuses fields that hand out public file links or tokens, and (below
-admin) absences and wages. Uploading from a URL is admin only. Each person is limited to
+admin) absences and wages. Fetching files from a URL is admin only, except from the hosts in `UPLOAD_HOSTS` (photos of
+web-form requests). Each person is limited to
 120 requests a minute.
 Writes run exactly one HERO operation per call. Two operations are blocked for
 everyone: `delete_company_account` (deletes the whole HERO account) and
@@ -49,7 +50,10 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | Read (all roles) | Write (`write` and `admin`) |
 | --- | --- |
 | `dashboard` – open invoices, next 7 days' appointments, open tasks and jobs | `create_customer`, `create_project` |
-| `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
+| `search` – contacts, projects, documents and jobs at once | `create_lead` (customer, project, request text and photos in one step) |
+| `get_document` (positions of an offer or invoice), `list_offers` (open offers to follow up, by age) | `create_offer` (positions from the catalogue by number, or free), `copy_offer` (new version of an offer), `set_offer_status`, `create_document` |
+| | `create_partial_invoice` (Abschlag), `create_invoice_from_offer` (full, or final invoice with the partials deducted), `create_reminder` (Mahnung from the company's template) |
+| | `set_project_stage` (pipeline), `create_service` (catalogue, number checked for duplicates) |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `update_customer` (data, note, address; a project's own address only on request) |
 | | `create_job`, `create_checklist` |
