@@ -1,7 +1,7 @@
 import OAuthProvider, { type AuthRequest, type OAuthHelpers, OAuthError } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { env as globalEnv } from "cloudflare:workers";
-import { buildServer, type Props } from "./tools";
+import { buildServer, type Props, type Role } from "./tools";
 
 export interface Env {
   OAUTH_KV: KVNamespace;
@@ -20,13 +20,21 @@ export const ALLOWED_REDIRECTS = new Set([
   "https://claude.com/api/mcp/auth_callback",
 ]);
 
-/** Access codes are stored only as SHA-256 hashes: KV key "user:<hash>" holds the person's name. */
+/**
+ * Access codes are stored only as SHA-256 hashes: KV key "user:<hash>" holds the person's name,
+ * and its metadata.role says what they may do (read, write or admin; anything else means read).
+ */
 export async function hashCode(code: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code.trim()));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const userFor = (env: Env, codeHash: string) => env.OAUTH_KV.get(`user:${codeHash}`);
+async function userFor(env: Env, codeHash: string): Promise<{ name: string; role: Role } | null> {
+  const { value, metadata } = await env.OAUTH_KV.getWithMetadata<{ role?: string }>(`user:${codeHash}`);
+  if (!value) return null;
+  const role = metadata?.role === "write" || metadata?.role === "admin" ? metadata.role : "read";
+  return { name: value, role };
+}
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -46,7 +54,7 @@ button{width:100%;padding:.7rem;font-size:1rem;background:#1d4ed8;color:#fff;bor
 </style></head><body>
 <form method="post">
 <h1>HERO für Claude</h1>
-<p>Geben Sie Ihren persönlichen Zugangscode ein. Claude kann danach Kontakte, Projekte und Dokumente in HERO lesen, aber nichts ändern oder löschen.</p>
+<p>Geben Sie Ihren persönlichen Zugangscode ein. Claude arbeitet danach in HERO mit Ihren Rechten: lesen, und wenn freigegeben auch ändern oder löschen.</p>
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <input type="hidden" name="handle" value="${esc(handle)}">
 <label for="c">Zugangscode</label>
@@ -82,7 +90,7 @@ async function authorize(request: Request, env: Env): Promise<Response> {
   const form = await request.formData();
   const handle = String(form.get("handle") ?? "");
   const codeHash = await hashCode(String(form.get("code") ?? ""));
-  const user = await userFor(env, codeHash);
+  const user = (await userFor(env, codeHash))?.name;
   if (!user) {
     await new Promise((r) => setTimeout(r, 1000)); // slows guessing; codes are 128-bit anyway
     const headers = new Headers({ "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'", "Cache-Control": "no-store" });
@@ -109,9 +117,10 @@ async function authorize(request: Request, env: Env): Promise<Response> {
 const mcp = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: Props }) {
     // Removing a person's code ends their access, even for tokens already issued.
-    if (!(await userFor(env, ctx.props.codeHash)))
-      return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
-    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, ctx.props))(request, env, ctx);
+    // The role is read on every request too, so a changed role applies at once.
+    const user = await userFor(env, ctx.props.codeHash);
+    if (!user) return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
+    return createMcpHandler(() => buildServer(env.HERO_URL, env.HERO_API_KEY, { ...ctx.props, user: user.name }, user.role))(request, env, ctx);
   },
 };
 

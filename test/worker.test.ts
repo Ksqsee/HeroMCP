@@ -165,8 +165,8 @@ describe("sign-in", () => {
 
   it("rate-limits code guessing per IP", { timeout: 30_000 }, async () => {
     const login = await openLogin();
-    const statuses = [];
-    for (let i = 0; i < 12; i++) statuses.push((await submit(login, "falsch", "9.9.9.9")).status);
+    // In parallel, so the attempts cannot straddle the limiter's one-minute window.
+    const statuses = await Promise.all(Array.from({ length: 12 }, async () => (await submit(login, "falsch", "9.9.9.9")).status));
     expect(statuses).toContain(429);
   });
 });
@@ -202,7 +202,7 @@ describe("tools", () => {
   it("status uses the API key and reports the person", async () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "status", {});
-    expect(data).toEqual({ connected: true, company: "Muster Bau GmbH", user: "Anna Muster" });
+    expect(data).toEqual({ connected: true, company: "Muster Bau GmbH", user: "Anna Muster", role: "read", can: "read only" });
     expect(hero.calls.every((c) => c.auth === "Bearer hero-key")).toBe(true);
   });
 
@@ -335,5 +335,94 @@ describe("tools", () => {
     const r = await tool(access_token, "get_contact", { id: "7) { id } } mutation { delete_contact(id: 7" });
     expect(r.isError).toBe(true);
     expect(hero.mutated).toBe(false);
+  });
+});
+
+describe("writes", () => {
+  const asRole = async (role: string) => kv.put(`user:${await hashCode(CODE)}`, "Anna Muster", { metadata: { name: "Anna Muster", role } });
+  const toolNames = async (token: string) => (await mcp(token, "tools/list")).body.result.tools.map((t: any) => t.name);
+
+  it("people without a role only read; roles add write tools, and a changed role applies at once", async () => {
+    const { access_token } = await signIn();
+    expect(await toolNames(access_token)).not.toContain("hero_write");
+    await asRole("write");
+    expect(await toolNames(access_token)).toEqual(expect.arrayContaining(["hero_write", "add_logbook_entry"]));
+    expect(await toolNames(access_token)).not.toContain("hero_delete");
+    await asRole("admin");
+    const tools = (await mcp(access_token, "tools/list")).body.result.tools;
+    expect(tools.find((t: any) => t.name === "hero_delete").annotations.destructiveHint).toBe(true);
+    expect(tools.find((t: any) => t.name === "hero_write").annotations.readOnlyHint).toBe(false);
+  });
+
+  it("write creates and changes, with nested input checked and coerced", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu", address: { city: "Hamburg" } } } });
+    expect(r.data).toMatchObject({ done: true, result: { id: 99, last_name: "Neu" } });
+    expect(lastQuery().query).toMatch(/^mutation\(\$contact: ContactInput\)/);
+    expect(lastQuery().variables).toEqual({ contact: { last_name: "Neu", address: { city: "Hamburg" } } });
+    await tool(access_token, "hero_write", { write: "update_contact", arguments: '{"contact": {"id": "7", "last_name": "Neu"}}' });
+    expect(lastQuery().variables).toEqual({ contact: { id: 7, last_name: "Neu" } });
+    const typo = await tool(access_token, "hero_write", { write: "create_contact", arguments: { contact: { lastname: "x" } } });
+    expect(typo.text).toContain('ContactInput has no field "lastname"');
+    const missing = await tool(access_token, "hero_write", { write: "delete_company_account" });
+    expect(missing.isError).toBe(true);
+  });
+
+  it("add_logbook_entry writes on the project", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "add_logbook_entry", { project_id: 3, text: "Kunde angerufen" });
+    expect(r.data.result.custom_text).toBe("Kunde angerufen");
+    expect(lastQuery().variables).toEqual({ logbook_entry: { target: "project_match", target_id: 3, custom_text: "Kunde angerufen" } });
+  });
+
+  it("deleting needs admin and hero_delete, including soft deletes inside an update", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    for (const args of [
+      { write: "delete_contact", arguments: { id: 7 } },
+      { write: "update_contact", arguments: { contact: { id: 7, is_deleted: true } } },
+    ]) {
+      const r = await tool(access_token, "hero_write", args);
+      expect(r.text).toContain("needs the admin role");
+    }
+    expect(hero.mutated).toBe(false);
+    await asRole("admin");
+    expect((await tool(access_token, "hero_write", { write: "delete_contact", arguments: { id: 7 } })).text).toContain("use hero_delete");
+    expect((await tool(access_token, "hero_delete", { write: "create_contact", arguments: {} })).text).toContain("use hero_write");
+    const del = await tool(access_token, "hero_delete", { write: "delete_contact", arguments: { id: 7 } });
+    expect(del.data).toMatchObject({ done: true, result: true });
+  });
+
+  it("a delete HERO ignores is reported as not done", async () => {
+    await asRole("admin");
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "hero_delete", { write: "update_project", arguments: { id: 2, is_deleted: true } });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("HERO did not delete it");
+  });
+
+  it("deleting the HERO account is blocked for everyone, and writes cannot be smuggled", async () => {
+    await asRole("admin");
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "hero_delete", { write: "delete_company_account", arguments: { password: "x" } });
+    expect(r.text).toContain("blocked");
+    const writes = (await tool(access_token, "describe_schema", {})).data.writes.map((w: any) => w.name);
+    expect(writes).toContain("delete_contact");
+    expect(writes).not.toContain("delete_company_account");
+    const smuggle = await tool(access_token, "hero_write", { write: "create_contact) { id } delete_company_account(password: \"x\"", arguments: {} });
+    expect(smuggle.isError).toBe(true);
+    expect(hero.mutated).toBe(false);
+  });
+
+  it("describe_schema spells out a write's input fields", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const { data } = await tool(access_token, "describe_schema", { type: "add_logbook_entry" });
+    expect(data).toMatchObject({
+      tool: "hero_write",
+      arguments: { logbook_entry: { custom_text: "String!", target: "HistoryTargetEnum (one of: project_match, field_service_job)" } },
+    });
   });
 });

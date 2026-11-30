@@ -1,11 +1,27 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { argName, buildQuery, Hero, HeroError, InputError, type Spec, typeString } from "./hero";
+import { argName, buildQuery, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
 
 export interface Props {
   user: string;
   codeHash: string;
 }
+
+/** read: the read tools. write: also create and change. admin: also delete and everything final. */
+export type Role = "read" | "write" | "admin";
+
+// Never offered to anyone: these end the whole HERO account or lock a person out.
+const BLOCKED = new Set(["delete_company_account", "set_user_password"]);
+// Final or outward-facing: deleting, sending e-mail, sharing data with other systems, approving, status transitions.
+const FINAL_NAME = /delete|remove|send_mail|webhook|share_link|transition_|approve/i;
+
+/** Also final: a normal update that sets delete / is_deleted (HERO's soft delete), at any depth. */
+const setsDelete = (v: unknown): boolean =>
+  !!v &&
+  typeof v === "object" &&
+  Object.entries(v).some(([k, x]) => ((k === "delete" || k === "is_deleted") && (x === true || x === "true")) || setsDelete(x));
+
+export const isFinal = (name: string, args: Record<string, unknown>) => FINAL_NAME.test(name) || setsDelete(args);
 
 // Argument names HERO might use for search and paging; the live schema decides which exist.
 const SEARCH_ARGS = ["search", "search_term", "searchTerm", "query", "q", "term"];
@@ -44,8 +60,9 @@ const plain = (s: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+// Empty lists stay: an empty "items" or "histories" is an answer, not noise.
 const isEmpty = (v: unknown) =>
-  v === null || v === undefined || v === "" || (typeof v === "object" && Object.keys(v as object).length === 0);
+  v === null || v === undefined || v === "" || (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0);
 
 /** Drop empty values and noise, and put each object's id first, so answers stay small and readable. */
 export function compact(v: unknown): unknown {
@@ -230,6 +247,9 @@ async function list(hero: Hero, l: ListTool, input: Record<string, any>) {
     // List-typed arguments get wrapped and numbers coerced by buildQuery.
     args[arg] = f.date ? toTimestamp(input[name], f.date) : input[name];
   }
+  // HERO lists deleted entries unless told not to; hide them unless the caller asks via arguments.
+  const deleted = argName(schema, l.field, ["show_deleted", "showDeleted"]);
+  if (deleted && args[deleted] === undefined) args[deleted] = false;
   const first = argName(schema, l.field, LIMIT_ARGS);
   const skip = argName(schema, l.field, OFFSET_ARGS);
   // Page on the server where HERO allows it, asking for one extra item to know whether more exist.
@@ -258,14 +278,26 @@ async function getOne(hero: Hero, field: string, id: string, spec: Spec) {
   return item;
 }
 
-export function buildServer(url: string, apiKey: string, props: Props): McpServer {
+/** An input type's fields, with nested input types spelled out (two levels), so Claude can fill a write correctly. */
+function inputShape(schema: Schema, ref: TypeRef, depth = 2): unknown {
+  const t = schema.types.get(namedType(ref));
+  if (t?.kind === "ENUM") return `${typeString(ref)} (one of: ${t.enumValues?.map((v) => v.name).join(", ")})`;
+  if (t?.kind !== "INPUT_OBJECT" || depth === 0) return typeString(ref);
+  return Object.fromEntries((t.inputFields ?? []).map((f) => [f.name, inputShape(schema, f.type, depth - 1)]));
+}
+
+const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_write");
+
+export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read"): McpServer {
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "1.1.0" });
+  const server = new McpServer({ name: "hero", version: "2.0.0" });
+  // Which HERO write operations this person may see and run.
+  const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   server.registerTool(
     "status",
-    { description: "Check the HERO connection: which company it reads from and who is signed in.", annotations: readOnly },
+    { description: "Check the HERO connection: which company, who is signed in and what they may do.", annotations: readOnly },
     () =>
       run(async () => {
         await hero.query("query { __typename }");
@@ -273,7 +305,8 @@ export function buildServer(url: string, apiKey: string, props: Props): McpServe
           (d) => d.company?.name as string | undefined,
           () => undefined,
         );
-        return { connected: true, company, user: props.user };
+        const can = { read: "read only", write: "read, create and change", admin: "read, create, change and delete" }[role];
+        return { connected: true, company, user: props.user, role, can };
       }),
   );
 
@@ -325,13 +358,14 @@ export function buildServer(url: string, apiKey: string, props: Props): McpServe
     "describe_schema",
     {
       description:
-        "Explore the HERO data model, only needed before graphql_query. Without a type: all read queries and their arguments. With a type name: its fields (or input fields / enum values).",
-      inputSchema: { type: z.string().max(200).optional().describe("Type name, e.g. ProjectMatch") },
+        "Explore the HERO data model. Without a type: all read queries and the write operations you may run. With a type name: its fields (or input fields / enum values). With a write operation's name (e.g. create_contact): its arguments with every input field spelled out — call this before hero_write or hero_delete.",
+      inputSchema: { type: z.string().max(200).optional().describe("Type name (e.g. ProjectMatch) or write operation (e.g. create_contact)") },
       annotations: readOnly,
     },
     ({ type }) =>
       run(async () => {
         const schema = await hero.schema();
+        const writes = (schema.mutation?.fields ?? []).filter((f) => mayRun(f.name));
         if (!type)
           return {
             queries: (schema.root.fields ?? []).map((f) => ({
@@ -340,9 +374,19 @@ export function buildServer(url: string, apiKey: string, props: Props): McpServe
               args: f.args.map((a) => `${a.name}: ${typeString(a.type)}`),
               description: f.description,
             })),
+            writes: writes.map((f) => ({ name: f.name, tool: tierOf(f.name), args: f.args.map((a) => `${a.name}: ${typeString(a.type)}`), description: f.description })),
+          };
+        const w = writes.find((f) => f.name === type.trim());
+        if (w)
+          return {
+            write: w.name,
+            tool: tierOf(w.name),
+            description: w.description,
+            returns: typeString(w.type),
+            arguments: Object.fromEntries(w.args.map((a) => [a.name, inputShape(schema, a.type)])),
           };
         const t = schema.types.get(type.trim());
-        if (!t || t.name === schema.root.name || t.name.startsWith("__"))
+        if (!t || t.name === schema.root.name || t.name === schema.mutation?.name || t.name.startsWith("__"))
           throw new InputError(`Unknown type "${type}". Call describe_schema without a type to see the queries and their return types.`);
         return {
           name: t.name,
@@ -367,6 +411,73 @@ export function buildServer(url: string, apiKey: string, props: Props): McpServe
       annotations: readOnly,
     },
     ({ query, variables }) => run(() => hero.query(query, variables ?? {}), true),
+  );
+
+  if (role === "read") return server;
+
+  async function write(name: string, args: Record<string, unknown>, final: boolean) {
+    name = name.trim();
+    if (BLOCKED.has(name)) throw new InputError(`"${name}" is blocked by this server: it would delete the whole HERO account or lock someone out.`);
+    const schema = await hero.schema();
+    const fin = isFinal(name, args);
+    if (fin && !final)
+      throw new InputError(
+        role === "admin" ? `"${name}" deletes something or cannot be undone: use hero_delete.` : `"${name}" deletes something or cannot be undone, which needs the admin role.`,
+      );
+    if (!fin && final) throw new InputError(`"${name}" is not a delete: use hero_write.`);
+    const { query, variables } = buildQuery(schema, name, args, {}, "mutation");
+    const data = await hero.mutate(query, variables);
+    console.log(`write by ${props.user}: ${name}`); // who changed what, never the data itself
+    const result = data[name];
+    // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
+    if (setsDelete(args) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)
+      throw new InputError(`HERO did not delete it: "${name}" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself.`);
+    return { done: true, write: name, result };
+  }
+
+  const writeInput = {
+    write: z.string().max(100).describe("Name of the HERO write operation, e.g. create_contact (describe_schema lists them)"),
+    arguments: jsonArg(z.record(z.string(), z.unknown()))
+      .default({})
+      .describe("Its arguments, exactly as describe_schema(<write>) shows them, e.g. { contact: { last_name: \"Muster\" } }"),
+  };
+
+  server.registerTool(
+    "hero_write",
+    {
+      description:
+        "Create or change something in HERO (contacts, projects, documents, articles, services, tasks, time tracking, absences, checklists, custom fields …). First call describe_schema with the operation's name to see its arguments; for changes, read the current entry first and pass its id. Deleting goes through hero_delete.",
+      inputSchema: writeInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ write: name, arguments: args }) => run(() => write(name, args, false)),
+  );
+
+  server.registerTool(
+    "add_logbook_entry",
+    {
+      description: "Write a logbook (Logbuch) entry on a project, e.g. a note about a phone call or a site visit.",
+      inputSchema: {
+        project_id: idArg.describe("Project id from list_projects"),
+        text: z.string().min(1).max(20_000).describe("The entry text"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ project_id, text }) =>
+      run(() => write("add_logbook_entry", { logbook_entry: { target: "project_match", target_id: project_id, custom_text: text } }, false)),
+  );
+
+  if (role !== "admin") return server;
+
+  server.registerTool(
+    "hero_delete",
+    {
+      description:
+        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true, send_mail, webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
+      inputSchema: writeInput,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    },
+    ({ write: name, arguments: args }) => run(() => write(name, args, true)),
   );
 
   return server;

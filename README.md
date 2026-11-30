@@ -1,17 +1,27 @@
 # hero-mcp
 
-A **read-only** MCP server that lets Claude look things up in
-[HERO Software](https://hero-software.de) (Handwerkersoftware): contacts, projects,
-documents, appointments and articles. It runs as a Cloudflare Worker, and colleagues
-connect it in Claude as a connector. It is built the same way as
+An MCP server that lets Claude work in [HERO Software](https://hero-software.de)
+(Handwerkersoftware): look up contacts, projects, documents, appointments and
+articles, and, for people allowed to, create, change and delete anything HERO's API
+offers. It runs as a Cloudflare Worker, and colleagues connect it in Claude as a
+connector. It is built the same way as
 [DocuwareMCP](https://github.com/Ksqsee/DocuwareMCP)'s Worker.
 
-**Nothing can be changed or deleted.** The server has no tools that write. Every
-request it sends to HERO is checked first, and anything that is not a GraphQL
-`query` (any `mutation` or `subscription`) is rejected before it leaves the Worker.
+**Each person gets a role** with their access code:
+
+| Role | May |
+| --- | --- |
+| `read` (default) | look everything up; nothing can be changed |
+| `write` | also create and change (`hero_write`, `add_logbook_entry`) |
+| `admin` | also delete and everything that cannot be undone or leaves HERO (`hero_delete`) |
+
+Reading tools reject any GraphQL that is not a `query` before it leaves the Worker.
+Writes run exactly one HERO operation per call. Two operations are blocked for
+everyone: `delete_company_account` (deletes the whole HERO account) and
+`set_user_password`.
 
 ```
-Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (login + read-only tools)
+Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (login + tools by role)
                                                      │  company HERO API key (secret)
                                                      ▼
                                      login.hero-software.de/api/external/v7/graphql
@@ -32,6 +42,19 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `list_services` | Services (Leistungen) with description and price (`search`) |
 | `describe_schema` | Shows the HERO data model: the read queries, their arguments and each type's fields |
 | `graphql_query` | Any read-only GraphQL query, for things the tools above don't cover |
+| `add_logbook_entry` | *write:* a logbook entry on a project |
+| `hero_write` | *write:* any HERO operation that creates or changes (85 operations: contacts, projects, documents, payments, articles, services, tasks, time tracking, absences, checklists, custom fields, …) |
+| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, webhooks, calendar share links, document status transitions, approving receipts |
+
+`describe_schema` with an operation's name (e.g. `create_contact`) shows its
+arguments with every input field, so Claude can fill a write correctly. Writes are
+checked against HERO's schema before they are sent: a misspelt field or a missing
+required argument comes back as a clear message, and numbers sent as text are
+fixed. `hero_delete` is marked destructive, so Claude asks before it runs. Where
+HERO quietly ignores a delete (projects cannot be deleted through the API), the
+tool says so instead of reporting success. Lists hide deleted entries unless
+`arguments: { show_deleted: true }` is given. The Worker log records who ran which
+write, never the data.
 
 Every list takes `limit` (default 25, at most 200) and `offset`, and says
 `has_more` and `next_offset` when there is more. The tools read HERO's schema at
@@ -53,8 +76,9 @@ returns exactly what HERO sends.
 
 ## Access
 
-HERO gives out **one API key per company**, and that key can also write. The key
-therefore only exists as a Worker secret, and colleagues never see it. Each
+HERO gives out **one API key per company**, and that key can do everything. The key
+therefore only exists as a Worker secret, and colleagues never see it; what each
+person may do is set by their role, which is checked on every request. Each
 colleague signs in with a **personal access code** instead:
 
 - Codes are stored only as SHA-256 hashes in Workers KV.
@@ -89,13 +113,17 @@ custom connector with the URL `https://<your-worker>/mcp`. Each colleague clicks
 ## Managing colleagues
 
 ```bash
-npm run user -- add "Anna Muster"      # prints the access code once; send it privately
-npm run user -- list
+npm run user -- add "Anna Muster"                 # read only; prints the access code once
+npm run user -- add "Ben Bau" --role write        # may also create and change
+npm run user -- add "Chefin" --role admin         # may also delete
+npm run user -- list                              # names with their roles
 npm run user -- remove "Anna Muster"   # access ends within about a minute
 ```
 
-If someone loses their code, run `add` with the same name again. This prints a new
-code, and the old one stops working.
+If someone loses their code, or should get another role, run `add` with the same
+name again (and the new `--role`). This prints a new code, and the old one stops
+working. For a deployment with its own wrangler config, prefix the commands with
+`HERO_MCP_CONFIG=<file>`.
 
 ## Development
 

@@ -40,6 +40,8 @@ export interface TypeDef {
 
 export interface Schema {
   root: TypeDef;
+  /** HERO's write operations; only the write tools look at these. */
+  mutation?: TypeDef;
   types: Map<string, TypeDef>;
 }
 
@@ -47,10 +49,10 @@ export interface Schema {
 export type Spec = { [field: string]: Spec };
 
 const TYPE_REF = "kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } }";
-// Only the query side of the schema: mutations are never looked at.
 const INTROSPECTION = `query {
   __schema {
     queryType { name }
+    mutationType { name }
     types {
       name kind description
       fields { name description args { name description type { ${TYPE_REF} } } type { ${TYPE_REF} } }
@@ -64,22 +66,32 @@ const SCHEMA_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 30_000;
 let schemaCache: { url: string; at: number; schema: Schema } | undefined;
 
-/**
- * Throw unless the document only reads. Every request this server sends to HERO
- * passes through here, so no tool can change or delete anything.
- */
-export function assertReadOnly(source: string): void {
+function operations(source: string) {
   let doc;
   try {
     doc = parse(source);
   } catch (e) {
     throw new InputError(`Invalid GraphQL: ${(e as Error).message}`);
   }
-  for (const def of doc.definitions) {
-    if (def.kind === Kind.FRAGMENT_DEFINITION) continue;
-    if (def.kind === Kind.OPERATION_DEFINITION && def.operation === "query") continue;
-    throw new InputError("Only read queries are allowed. Mutations and subscriptions are blocked by this server.");
-  }
+  return doc.definitions.filter((d) => d.kind !== Kind.FRAGMENT_DEFINITION);
+}
+
+/**
+ * Throw unless the document only reads. Every read request passes through here, so reading
+ * tools (graphql_query included) can never change anything; writes go through Hero.mutate.
+ */
+export function assertReadOnly(source: string): void {
+  for (const def of operations(source))
+    if (!(def.kind === Kind.OPERATION_DEFINITION && def.operation === "query"))
+      throw new InputError("Only read queries are allowed here. Changes go through hero_write or hero_delete.");
+}
+
+/** Throw unless the document is exactly one mutation calling exactly one HERO operation. */
+function assertSingleMutation(source: string): void {
+  const ops = operations(source);
+  const op = ops[0];
+  if (ops.length !== 1 || op.kind !== Kind.OPERATION_DEFINITION || op.operation !== "mutation" || op.selectionSet.selections.length !== 1)
+    throw new InputError("A write must be exactly one mutation.");
 }
 
 export function namedType(ref: TypeRef): string {
@@ -101,8 +113,18 @@ export class Hero {
     private apiKey: string,
   ) {}
 
-  async query(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
+  query(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
     assertReadOnly(query);
+    return this.send(query, variables);
+  }
+
+  /** Writes: callers decide which mutations a person may run; this only enforces one at a time. */
+  mutate(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
+    assertSingleMutation(query);
+    return this.send(query, variables);
+  }
+
+  private async send(query: string, variables: Record<string, unknown>): Promise<Record<string, any>> {
     let resp: Response;
     try {
       resp = await fetch(this.url, {
@@ -130,15 +152,18 @@ export class Hero {
     const types = new Map<string, TypeDef>((data.__schema.types as TypeDef[]).map((t) => [t.name, t]));
     const root = types.get(data.__schema.queryType.name);
     if (!root) throw new HeroError("HERO schema has no query type.");
-    const schema = { root, types };
+    const mutation = data.__schema.mutationType ? types.get(data.__schema.mutationType.name) : undefined;
+    const schema = { root, mutation, types };
     schemaCache = { url: this.url, at: Date.now(), schema };
     return schema;
   }
 }
 
-export function rootField(schema: Schema, name: string): FieldDef {
-  const field = schema.root.fields?.find((f) => f.name === name);
-  if (!field) throw new HeroError(`This HERO account has no "${name}" query. Call describe_schema to see what exists.`);
+export type Op = "query" | "mutation";
+
+export function rootField(schema: Schema, name: string, op: Op = "query"): FieldDef {
+  const field = (op === "query" ? schema.root : schema.mutation)?.fields?.find((f) => f.name === name);
+  if (!field) throw new InputError(`HERO has no ${op} "${name}". Call describe_schema to see what exists.`);
   return field;
 }
 
@@ -161,19 +186,30 @@ export function selection(schema: Schema, typeName: string, spec: Spec = {}): st
   return parts.join(" ");
 }
 
-// Models often send numbers as strings; GraphQL is strict about Int and Float.
-function coerce(ref: TypeRef, value: unknown): unknown {
+// Models often send numbers as strings or one item instead of a list; GraphQL is strict about both.
+// Input objects are followed field by field, so this also holds inside nested write inputs.
+function coerce(schema: Schema, ref: TypeRef, value: unknown): unknown {
   if (value === null || value === undefined) return value;
-  if (ref.kind === "NON_NULL") return coerce(ref.ofType!, value);
-  if (ref.kind === "LIST") return (Array.isArray(value) ? value : [value]).map((v) => coerce(ref.ofType!, v));
+  if (ref.kind === "NON_NULL") return coerce(schema, ref.ofType!, value);
+  if (ref.kind === "LIST") return (Array.isArray(value) ? value : [value]).map((v) => coerce(schema, ref.ofType!, v));
   if ((ref.name === "Int" || ref.name === "Float") && typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value)))
     return Number(value);
+  const input = ref.name ? schema.types.get(ref.name) : undefined;
+  if (input?.kind === "INPUT_OBJECT" && typeof value === "object" && !Array.isArray(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const f = input.inputFields?.find((x) => x.name === k);
+      if (!f) throw new InputError(`${ref.name} has no field "${k}". Fields: ${input.inputFields?.map((x) => x.name).join(", ")}`);
+      out[k] = coerce(schema, f.type, v);
+    }
+    return out;
+  }
   return value;
 }
 
-/** Build a query on one root field. Argument values travel as variables, never inside the query text. */
-export function buildQuery(schema: Schema, fieldName: string, args: Record<string, unknown>, spec: Spec = {}) {
-  const field = rootField(schema, fieldName);
+/** Build an operation on one root field. Argument values travel as variables, never inside the query text. */
+export function buildQuery(schema: Schema, fieldName: string, args: Record<string, unknown>, spec: Spec = {}, op: Op = "query") {
+  const field = rootField(schema, fieldName, op);
   const decls: string[] = [];
   const uses: string[] = [];
   const variables: Record<string, unknown> = {};
@@ -186,10 +222,12 @@ export function buildQuery(schema: Schema, fieldName: string, args: Record<strin
       );
     decls.push(`$${name}: ${typeString(arg.type)}`);
     uses.push(`${name}: $${name}`);
-    variables[name] = coerce(arg.type, value);
+    variables[name] = coerce(schema, arg.type, value);
   }
+  const missing = field.args.filter((a) => a.type.kind === "NON_NULL" && args[a.name] === undefined);
+  if (missing.length) throw new InputError(`"${fieldName}" needs: ${missing.map((a) => `${a.name}: ${typeString(a.type)}`).join(", ")}`);
   const sel = isLeaf(schema, field.type) ? "" : ` { ${selection(schema, namedType(field.type), spec) || "__typename"} }`;
-  const query = `query${decls.length ? `(${decls.join(", ")})` : ""} { ${fieldName}${uses.length ? `(${uses.join(", ")})` : ""}${sel} }`;
+  const query = `${op}${decls.length ? `(${decls.join(", ")})` : ""} { ${fieldName}${uses.length ? `(${uses.join(", ")})` : ""}${sel} }`;
   return { query, variables };
 }
 

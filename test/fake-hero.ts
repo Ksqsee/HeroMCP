@@ -24,11 +24,19 @@ const schema = buildSchema(`
     company: Company
   }
   type Mutation {
-    create_contact(first_name: String): Contact
+    create_contact(contact: ContactInput): Contact
+    update_contact(contact: ContactInput): Contact
+    update_project(id: Int!, is_deleted: Boolean): ProjectMatch
     delete_contact(id: Int): Boolean
+    delete_company_account(password: String!): Boolean
+    add_logbook_entry(logbook_entry: LogbookEntryInput): History
   }
+  input AddressInput { city: String zipcode: String }
+  input ContactInput { id: Int last_name: String is_deleted: Boolean address: AddressInput }
+  enum HistoryTargetEnum { project_match field_service_job }
+  input LogbookEntryInput { custom_text: String! target: HistoryTargetEnum target_id: Int }
   type Address { street: String city: String zipcode: String }
-  type Contact { id: Int nr: String first_name: String last_name: String company_name: String email: String phone_home: String address: Address }
+  type Contact { id: Int is_deleted: Boolean nr: String first_name: String last_name: String company_name: String email: String phone_home: String address: Address }
   type Measure { short: String name: String }
   type Status { status_code: Int name: String }
   type FileUpload { url: String filename: String temporary_url: String }
@@ -36,7 +44,7 @@ const schema = buildSchema(`
   type History { custom_title: String custom_text: String created: String }
   type ProjectMatch {
     id: Int project_nr: String measure: Measure customer: Contact contact: Contact address: Address
-    current_project_match_status: Status customer_documents: [CustomerDocument] histories: [History]
+    current_project_match_status: Status customer_documents: [CustomerDocument] histories: [History] is_deleted: Boolean
     secret(level: Int!): String
   }
   type CalendarEvent { id: Int title: String start: String }
@@ -72,8 +80,13 @@ const root = (state: FakeState) => ({
   supply_services: (a: any) =>
     page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
   company: () => ({ name: "Muster Bau GmbH" }),
-  create_contact: () => ((state.mutated = true), anna),
+  create_contact: (a: any) => ((state.mutated = true), { ...a.contact, id: 99 }),
+  update_contact: (a: any) => ((state.mutated = true), { ...anna, ...a.contact }),
+  // Like HERO: a project's is_deleted is accepted but ignored.
+  update_project: (a: any) => ((state.mutated = true), { ...projects[0], id: a.id, is_deleted: false }),
   delete_contact: () => ((state.mutated = true), true),
+  delete_company_account: () => ((state.mutated = true), true),
+  add_logbook_entry: (a: any) => ((state.mutated = true), { custom_title: "Kommentar", custom_text: a.logbook_entry.custom_text, created: "2026-11-30" }),
 });
 
 export function fakeHero(state: FakeState) {
