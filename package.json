@@ -9,6 +9,7 @@
     "deploy": "wrangler deploy",
     "user": "node scripts/user.mjs",
     "schema-check": "node scripts/schema-check.mjs",
+    "tool": "esbuild scripts/tool.ts --bundle --platform=node --format=esm --outfile=.capabilities/tool.mjs --log-level=warning && node .capabilities/tool.mjs",
     "capabilities": "esbuild scripts/capabilities.ts --bundle --platform=node --format=esm --outfile=.capabilities/run.mjs --log-level=warning && node .capabilities/run.mjs"
   },
   "license": "ISC",

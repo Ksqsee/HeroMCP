@@ -157,25 +157,6 @@ export class Hero {
     return data.data.uuid;
   }
 
-  /** HERO's lead API (creates a customer and a project from an enquiry). */
-  async lead(body: Record<string, unknown>): Promise<any> {
-    const resp = await fetch(`${new URL(this.url).origin}/api/v1/Projects/create`, {
-      method: "POST",
-      redirect: "manual",
-      headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
-    }).catch(() => {
-      throw new HeroError(UNSURE);
-    });
-    const text = await resp.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new HeroError(`HERO lead API HTTP ${resp.status}`, resp.status);
-    }
-  }
-
   private async send(query: string, variables: Record<string, unknown>, write = false): Promise<Record<string, any>> {
     let resp: Response;
     try {

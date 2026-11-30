@@ -351,13 +351,15 @@ export async function toolCases(readsOnly: boolean) {
     await check("list_tasks", { project_id: fx.projectId }, (d) => found(d?.items, (t) => t.id === fx.taskId));
   }
   if (fx.contactId) await check("get_customer", { customer_id: fx.contactId }, (d) => d?.id === fx.contactId);
-  if (fx.productId) await check("get_stock", { product_id: fx.productId }, (d) => d?.product_id === fx.productId);
   if (fx.jobId) await check("get_checklists", { job_id: fx.jobId }, (d) => found(d?.checklisten, (c) => c.id === fx.checklistId));
   if (fx.invoiceId) {
     await check("get_payment_status", { document_id: fx.invoiceId }, (d) => typeof d?.restbetrag === "number");
     await check("download_document", { document_id: fx.invoiceId }, (d) => /^https:/.test(d?.url ?? ""));
   }
-  if (fx.fileUuid) await check("download_file", { file_upload_uuid: fx.fileUuid }, (d) => /^https:/.test(d?.temporary_url ?? d?.url ?? ""));
+  if (fx.fileUuid) {
+    seen.add("download_document (file)");
+    record("tool", "download_document (file)", judge(await tool("download_document", { file_upload_uuid: fx.fileUuid }), (d) => /^https:/.test(d?.url ?? "")));
+  }
 
   if (!readsOnly) {
     const c = await check("create_customer", { email: "mcp-check-tool@example.com", first_name: "Tina", last_name: "Toolcheck", street: "Teststraße 3", zip_code: "20095", city: "Hamburg", company: "MCP-Check Tool GmbH" }, (d) => d?.id);
@@ -379,10 +381,10 @@ export async function toolCases(readsOnly: boolean) {
     const ev = await check("schedule_appointment", { project_match_id: pm, title: "MCP-Check Tool-Termin", start: at(6, 9), end: at(6, 10), category: cat }, (d) => d?.id);
     const task = await check("add_task", { project_match_id: pm, title: "MCP-Check Tool-Aufgabe", due: at(7, 12) }, (d) => d?.id);
     await check("add_logbook_note", { project_match_id: pm, text: "MCP-Check" }, (d) => d?.id);
-    await check("create_lead", { email: "mcp-check-lead@example.com", last_name: "Leadcheck", zip_code: "20095", comment: "MCP-Check" }, (d) => d && !d.error, "(creates a project, by HERO's design)");
     const pdf = btoa("%PDF-1.4\n%%EOF\n");
     await check("upload_file", { filename: "mcp-check-tool.pdf", content_base64: pdf, project_match_id: pm }, (d) => d?.file_upload_uuid);
-    await check("attach_pdf", { filename: "mcp-check-tool-anhang.pdf", content_base64: pdf, project_match_id: pm }, (d) => d?.id);
+    seen.add("upload_file (as document)");
+    record("tool", "upload_file (as document)", judge(await tool("upload_file", { filename: "mcp-check-tool-anhang.pdf", content_base64: pdf, project_match_id: pm, doc_type: "allgemein" }), (d) => d?.document_id));
     await check("hero_write", { write: "add_logbook_entry", arguments: { logbook_entry: { target: "project_match", target_id: String(pm), custom_text: "MCP-Check" } } }, (d) => d?.id, "(id as text)");
     if (ls.data?.document_id) await check("hero_delete", { write: "delete_document", arguments: { document_id: ls.data.document_id } }, (d) => d?.status_code === 1000);
     // Clean up what these tools created, as far as HERO's API allows (projects and invoices stay).
@@ -391,11 +393,9 @@ export async function toolCases(readsOnly: boolean) {
     if (art.data?.product_id) await write("update_supply_product_version", { supply_product_version: { product_id: art.data.product_id, is_deleted: true, base_data: { name: "MCP-Check Tool-Artikel" } } });
     if (job.data?.id) await write("update_field_service_job", { job: { id: job.data.id, status_code: 1000 } });
     if (customerId) await write("update_contact", { contact: { id: customerId, is_deleted: true } });
-    const lead = (await gql(`{ contacts(search: "mcp-check-lead@example.com", last: 1, show_deleted: false) { id } }`)).contacts?.[0]?.id;
-    if (lead) await write("update_contact", { contact: { id: lead, is_deleted: true } });
   }
 
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "create_lead", "upload_file", "attach_pdf", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "upload_file", "hero_write", "hero_delete"]);

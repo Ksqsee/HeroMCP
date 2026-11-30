@@ -486,35 +486,6 @@ var readTools = [
     }
   },
   {
-    name: "get_stock",
-    title: "Lagerbestand",
-    description: "Lagerbestand eines Artikels, gelesen \xFCber den Artikel. product_id ist ein String (HERO nutzt hier keine Zahl) \u2014 aus list_articles \xFCbernehmen.",
-    inputSchema: {
-      type: "object",
-      properties: { product_id: str("product_id aus list_articles (String, keine Zahl).") },
-      required: ["product_id"],
-      additionalProperties: false
-    },
-    annotations: { readOnlyHint: true },
-    async handler(args, ctx) {
-      const d = await ctx.hero.gql(
-        `query ($p: [String]) {
-           supply_product_versions(product_ids: $p, first: 1) {
-             product_id nr base_data { name unit_type }
-             stock_materials { id name item_number category unit_type
-               total_stock min_stock target_stock
-               open_order_items_amount open_consignment_items_amount } } }`,
-        { p: [req(args, "product_id")] }
-      );
-      const a = d.supply_product_versions?.[0];
-      if (!a) throw new HeroError(`Artikel '${args.product_id}' nicht gefunden.`);
-      if (!a.stock_materials?.length) {
-        return { product_id: a.product_id, name: a.base_data?.name, hinweis: "Kein Lagerartikel." };
-      }
-      return { product_id: a.product_id, name: a.base_data?.name, lager: a.stock_materials };
-    }
-  },
-  {
     name: "list_jobs",
     title: "Field-Service-Auftr\xE4ge",
     description: "Field-Service-Auftr\xE4ge (Wartung, Reparatur, Notdienst). status akzeptiert offen/zugewiesen/erledigt (verifiziert) oder einen status_code als Zahl; andere Namen werden gegen die tats\xE4chlichen Statuswerte des Mandanten aufgel\xF6st.",
@@ -763,20 +734,30 @@ var readTools = [
   {
     name: "download_document",
     title: "PDF-Link eines Dokuments",
-    description: "Vorsignierter, zeitbegrenzter PDF-Link eines Dokuments \u2014 der Empf\xE4nger braucht keinen Token. Existiert kein PDF, ist das Dokument noch Entwurf oder im Publishing (~5\u20138 s).",
+    description: "Zeitbegrenzter Download-Link, den der Empf\xE4nger ohne Login \xF6ffnen kann: f\xFCr das PDF eines Dokuments (document_id) oder f\xFCr eine beliebige Datei (file_upload_uuid). Genau eins von beiden angeben. Hat ein Dokument kein PDF, ist es noch Entwurf oder wird gerade erzeugt (~5\u20138 s).",
     inputSchema: {
       type: "object",
       properties: {
-        document_id: int("Die Dokument-ID."),
-        minutes: int("G\xFCltigkeit des Links in Minuten (Default 5).")
+        document_id: int("Die Dokument-ID (aus list_documents, search oder nach dem Anlegen)."),
+        file_upload_uuid: str("Alternativ: die uuid einer Datei (aus get_project oder upload_file)."),
+        minutes: int("G\xFCltigkeit des Links in Minuten (Default 5, h\xF6chstens 1440).")
       },
-      required: ["document_id"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const id = req(args, "document_id");
       const seconds = Math.max(60, Math.min(60 * 60 * 24, (Number(args.minutes) || 5) * 60));
+      if (Boolean(args.document_id) === Boolean(args.file_upload_uuid)) throw new HeroError("Genau eins angeben: document_id ODER file_upload_uuid.");
+      if (args.file_upload_uuid) {
+        const d = await ctx.hero.gql(
+          `query ($u: [String!], $s: Int) { file_uploads(uuids: $u, first: 1) { filename type size temporary_url(expires: $s) } }`,
+          { u: [args.file_upload_uuid], s: seconds }
+        );
+        const f = d.file_uploads?.[0];
+        if (!f) throw new HeroError(`Datei ${args.file_upload_uuid} nicht gefunden.`);
+        return { filename: f.filename, type: f.type, size: f.size, url: f.temporary_url, gueltig_bis_minuten: seconds / 60 };
+      }
+      const id = args.document_id;
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
            id nr status_name file_upload { uuid filename } } }`,
@@ -800,32 +781,6 @@ var readTools = [
         url: u.file_uploads?.[0]?.temporary_url,
         gueltig_bis_minuten: seconds / 60
       };
-    }
-  },
-  {
-    name: "download_file",
-    title: "Link f\xFCr eine Datei",
-    description: "Vorsignierter, zeitbegrenzter Link f\xFCr eine beliebige Datei per uuid.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        file_upload_uuid: str("Die uuid aus get_project oder upload_file."),
-        minutes: int("G\xFCltigkeit des Links in Minuten (Default 5).")
-      },
-      required: ["file_upload_uuid"],
-      additionalProperties: false
-    },
-    annotations: { readOnlyHint: true },
-    async handler(args, ctx) {
-      const seconds = Math.max(60, Math.min(60 * 60 * 24, (Number(args.minutes) || 5) * 60));
-      const d = await ctx.hero.gql(
-        `query ($u: [String!], $s: Int) { file_uploads(uuids: $u, first: 1) {
-           uuid filename type size temporary_url(expires: $s) } }`,
-        { u: [req(args, "file_upload_uuid")], s: seconds }
-      );
-      const f = d.file_uploads?.[0];
-      if (!f) throw new HeroError(`Datei ${args.file_upload_uuid} nicht gefunden.`);
-      return { ...f, url: f.temporary_url, gueltig_bis_minuten: seconds / 60 };
     }
   }
 ];
@@ -1652,61 +1607,17 @@ var writeTools = [
     }
   },
   {
-    name: "create_lead",
-    title: "Lead einliefern",
-    description: "Externen Lead \xFCber die Lead API einliefern. Erzeugt Kunde UND Projekt. \u26A0 Nicht idempotent: der Kunde wird dedupliziert, das Projekt NICHT \u2014 zweimal aufrufen hei\xDFt zwei Projekte, und Projekte sind bei HERO nicht l\xF6schbar.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        email: str("E-Mail des Interessenten."),
-        last_name: str("Nachname. Pflicht \u2014 fehlt er, antwortet HERO mit HTTP 500."),
-        zip_code: str("PLZ. \u26A0 4-stellig deutet HERO IMMER als Schweiz."),
-        measure: str("Ma\xDFnahme, z. B. 'PRJ'. Unbekannte Werte landen still auf 'Unbekannt'."),
-        first_name: str("Vorname."),
-        street: str("Stra\xDFe und Hausnummer."),
-        city: str("Ort."),
-        comment: str("Freitext zum Anliegen.")
-      },
-      required: ["email", "last_name", "zip_code"],
-      additionalProperties: false
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false },
-    async handler(args, ctx) {
-      const body = {
-        measure: args.measure ?? "PRJ",
-        customer: {
-          email: req(args, "email"),
-          last_name: req(args, "last_name"),
-          first_name: args.first_name ?? ""
-        },
-        address: {
-          zipcode: req(args, "zip_code"),
-          street: args.street ?? "",
-          city: args.city ?? ""
-        },
-        project_match: { comment: args.comment ?? "" }
-      };
-      const res = await ctx.hero.lead(body);
-      if (res?.status && res.status !== "success") {
-        throw new HeroError(`Lead abgelehnt: ${JSON.stringify(res).slice(0, 400)}`);
-      }
-      return {
-        ...res,
-        hinweis: "Die Lead API liefert die project_id, nicht die project_match_id. F\xFCr project_match-Tools erst \xFCber search oder get_project aufl\xF6sen."
-      };
-    }
-  },
-  {
     name: "upload_file",
     title: "Datei hochladen",
-    description: "Datei nach HERO hochladen und optional an ein Projekt h\xE4ngen. Inhalt entweder als url (wird geladen) oder als content_base64. Liefert die file_upload_uuid, die alle Datei-Konsumenten von HERO brauchen. Ohne project_match_id bleibt die Datei ein tempor\xE4rer Upload, wie ihn z. B. Receipt_CreateReceipt (fileUploadUuid) f\xFCr Belege braucht.",
+    description: "Datei nach HERO hochladen und optional an ein Projekt h\xE4ngen (als lose Datei oder, mit doc_type, als Dokument). Inhalt entweder als url (wird geladen) oder als content_base64. Liefert die file_upload_uuid, die alle Datei-Konsumenten von HERO brauchen. Ohne project_match_id bleibt die Datei ein tempor\xE4rer Upload, wie ihn z. B. Receipt_CreateReceipt (fileUploadUuid) f\xFCr Belege braucht.",
     inputSchema: {
       type: "object",
       properties: {
         filename: str("Dateiname inklusive Endung, z. B. 'aufmass.pdf'."),
         url: str("\xD6ffentlich erreichbare URL der Datei. Alternative zu content_base64."),
         content_base64: str("Dateiinhalt base64-kodiert. Alternative zu url."),
-        project_match_id: int("Optional: Projekt, an das die Datei geh\xE4ngt wird.")
+        project_match_id: int("Optional: Projekt, an das die Datei geh\xE4ngt wird."),
+        doc_type: str("Optional, nur mit project_match_id: h\xE4ngt die Datei als eigenst\xE4ndiges Dokument an (z. B. ein fremdes PDF als 'allgemein', 'rechnung', 'angebot') statt als lose Datei.")
       },
       required: ["filename"],
       additionalProperties: false
@@ -1715,6 +1626,16 @@ var writeTools = [
     async handler(args, ctx) {
       const { blob, filename } = await loadFile(args);
       const uuid = await ctx.hero.upload(blob, filename);
+      if (args.doc_type) {
+        const pm = req(args, "project_match_id");
+        const d = await ctx.hero.gql(
+          `mutation ($doc: CustomerDocumentInput!, $u: String!, $t: LinkTargetEnum!, $id: Int!) {
+             upload_document(document: $doc, file_upload_uuid: $u, target: $t, target_id: $id) {
+               id nr type status_name file_upload { uuid filename } } }`,
+          { doc: { document_type_id: resolveDocumentType(ctx.cfg, args.doc_type), project_match_id: pm, use_next_number: true }, u: uuid, t: "project_match", id: pm }
+        );
+        return { ...d.upload_document, document_id: d.upload_document?.id, file_upload_uuid: uuid };
+      }
       if (args.project_match_id) {
         await ctx.hero.gql(
           `mutation ($u: String!, $t: Int!) {
@@ -1728,42 +1649,6 @@ var writeTools = [
         filename,
         angehaengt_an_projekt: args.project_match_id ?? null
       };
-    }
-  },
-  {
-    name: "attach_pdf",
-    title: "Fremd-PDF anh\xE4ngen",
-    description: "Ein fremdes PDF als eigenst\xE4ndiges Dokument an ein Projekt h\xE4ngen (nicht \xFCber den Document-Builder erzeugt, sondern hochgeladen). Inhalt als url oder content_base64.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        filename: str("Dateiname inklusive .pdf."),
-        project_match_id: int("Die Projekt-ID."),
-        url: str("\xD6ffentlich erreichbare URL des PDFs. Alternative zu content_base64."),
-        content_base64: str("PDF-Inhalt base64-kodiert. Alternative zu url."),
-        doc_type: str("Dokumenttyp, Default 'allgemein'.")
-      },
-      required: ["filename", "project_match_id"],
-      additionalProperties: false
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    async handler(args, ctx) {
-      const pm = req(args, "project_match_id");
-      const typeId = resolveDocumentType(ctx.cfg, args.doc_type ?? "allgemein");
-      const { blob, filename } = await loadFile(args);
-      const uuid = await ctx.hero.upload(blob, filename);
-      const d = await ctx.hero.gql(
-        `mutation ($doc: CustomerDocumentInput!, $u: String!, $t: LinkTargetEnum!, $id: Int!) {
-           upload_document(document: $doc, file_upload_uuid: $u, target: $t, target_id: $id) {
-             id nr type status_name file_upload { uuid filename } } }`,
-        {
-          doc: { document_type_id: typeId, project_match_id: pm, use_next_number: true },
-          u: uuid,
-          t: "project_match",
-          id: pm
-        }
-      );
-      return { ...d.upload_document, file_upload_uuid: uuid };
     }
   }
 ];

@@ -48,10 +48,10 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `search` – contacts, projects, documents and jobs at once | `create_offer`, `create_invoice_from_offer`, `create_document` |
 | `get_project` (also by number, e.g. `PRJ-153`) | `create_timesheet` (PDF from booked times) |
 | `list_customers`, `get_customer` | `create_job`, `create_checklist` |
-| `list_documents` (one project or all), `download_document`, `download_file` | `create_article` (with sales price) |
+| `list_documents` (one project or all), `download_document` (PDF or any file) | `create_article` (with sales price) |
 | `list_open_invoices`, `get_payment_status`, `list_receipts` (incoming invoices) | `record_payment` (reads it back) |
-| `list_articles`, `get_stock` | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
-| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `create_lead`, `upload_file`, `attach_pdf` |
+| `list_articles` (with stock) | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
+| `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `upload_file` (loose file or as a document) |
 | | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
 
 **Everything else:**
@@ -208,7 +208,7 @@ lists what. Neither check changes anything in HERO.
   leaves the lists and can be restored with a normal status. Published invoices cannot
   be deleted, only cancelled (`cancel_invoice`). Services cannot be deleted via the API.
 - Files go to HERO's REST upload (`/app/v8/FileUploads/upload`), which is not in HERO's
-  public docs. `create_lead` uses the lead API, which always creates a project.
+  public docs.
 - HERO says what exactly is wrong in `extensions.validation` of an error; the tools pass
   that on (e.g. which field a receipt still needs before it can be approved).
 - `send_mail` needs a working mail login in the HERO account (in the test account it
