@@ -75,3 +75,29 @@ Geld- und Planungsregeln gegen ein nachgebautes HERO.
 **Offen:** eigener Standardtext und Zusatztext können sich widersprechen (z. B. Gültigkeit 4
 gegen 6 Wochen): die Vorlage in HERO anpassen. Eine volle Rechnung zu einer älteren
 Angebotsversion sperrt die Rechnung zur neuen Version nicht.
+
+## Runde 3 (01.12.2026, Version 4.0.2)
+
+**Blickwinkel:** 22 schnelle Alltagsfragen (Schreibrolle), gemessen in Aufrufen und falscher
+Werkzeugwahl; Prüfung des in Runde 1 und 2 schnell geänderten Codes auf Folgefehler.
+
+**Effizienz:** 30 Aufrufe für 22 Fragen (ideal 22 bis 24), 17 Fragen mit einem Aufruf.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Die Rechnung zu einem Nachtragsangebot zog den Abschlag des Hauptangebots mit ab; die Schlussrechnung des Hauptangebots hätte ihn dann nicht mehr abgezogen | Abschläge zählen für ihr Angebot und dessen frühere Versionen, nicht für andere laufende Angebote des Projekts; copy_offer vermerkt, welches Angebot es ersetzt |
+| mittel | Auftragsbestätigung über einen Teil der Positionen verlor den Rabatt | Rabatt wird als Prozentsatz übernommen |
+| mittel | update_customer schrieb erst und meldete dann einen Fehler (Kunde ohne vollständige Adresse) | prüft vorher |
+| mittel | Protokoll entschied am Wortlaut der Fehlermeldung, ob etwas geschrieben wurde (zu viel und zu wenig) | zählt, ob wirklich ein Schreibbefehl an HERO ging |
+| mittel | Baustellen-Adressen sammelten sich als Dubletten am Kontakt | gleiche Adresse = ein Eintrag |
+| mittel | Projekt nur per Nummer oder id zu öffnen ("Internal server error" bei einem Namen) | Projektname genügt; bei mehreren Treffern werden sie genannt |
+| mittel | "Berechnet, bezahlt, offen" brauchte mehrere Werkzeuge | jede Rechnungszeile zeigt bezahlt und offen, mit Summen |
+| mittel | "Rest überwiesen" wurde als Doppelbuchung abgelehnt, wenn der Rest dem ersten Betrag glich | ohne Betrag (= Rest) keine Doppelprüfung |
+| niedrig | Firma ohne Nachname ließ sich nicht anlegen; Zahlungsdatum 30.02. ging durch; Auftrag mit Mitarbeiter blieb "Offen"; Fehlermeldung beim Auftrag nannte den Kunden des Projekts nicht; Belege-Summe vermischte Entwürfe | behoben |
+
+**Bewusst nicht gemacht:**
+- Werkzeugliste kürzen: Claude lädt die Werkzeuge bei Bedarf nach; der Gewinn wäre klein, das
+  Risiko schlechterer Werkzeugwahl real.
+- Rückwärts-Kompatibilität der Firmen-Kürzel: Mehr-Firmen-Betrieb ist noch nirgends im Einsatz.
+
+**Offen:** Materialkosten in der Projektakte lesen nur die neuesten 200 Belege des Betriebs.

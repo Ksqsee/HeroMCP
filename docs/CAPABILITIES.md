@@ -43,10 +43,10 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `find_free_slots` | object with 5 fields |
 | ✅ | `get_checklists` | checklisten → list of 1 |
 | ✅ | `get_customer` | object with 19 fields |
-| ✅ | `get_document` | object with 16 fields |
+| ✅ | `get_document` | object with 15 fields |
 | ✅ | `get_job` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
-| ✅ | `get_project` | (id as text) object with 18 fields |
+| ✅ | `get_project` | (id as text) object with 19 fields |
 | ✅ | `get_schedule` | object with 2 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
@@ -62,7 +62,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_open_invoices` | object with 5 fields |
 | ✅ | `list_payments` | object with 4 fields |
 | ✅ | `list_projects` | object with 4 fields |
-| ✅ | `list_receipts` | object with 3 fields |
+| ✅ | `list_receipts` | object with 4 fields |
 | ✅ | `list_services` | object with 5 fields |
 | ✅ | `list_tasks` | object with 2 fields |
 | ✅ | `list_time` | object with 5 fields |

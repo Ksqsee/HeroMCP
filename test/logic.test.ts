@@ -500,7 +500,28 @@ describe("record_payment", () => {
     const invoice = bill();
     await expect(run("record_payment", { document_id: invoice.id, date: "2026-10-31" })).rejects.toThrow(/liegt vor dem Rechnungsdatum .*Nichts wurde gebucht/);
     expect(hero.sent("create_payment")).toHaveLength(0);
-    await expect(run("record_payment", { document_id: invoice.id, date: "2026-10-31", confirm_duplicate: true })).resolves.toMatchObject({ restbetrag: 0 });
+    await expect(run("record_payment", { document_id: invoice.id, date: "2026-10-31", allow_earlier_date: true })).resolves.toMatchObject({ restbetrag: 0 });
+  });
+});
+
+describe("Nachtrag: a second live offer in the same project", () => {
+  it("its invoice does not deduct the main offer's Abschlagsrechnung, and the main invoice still does", async () => {
+    const main = hero.offer(10000);
+    const partial = hero.partial(3000, main.id);
+    const extra = hero.offer(5000); // Nachtrag, both offers are live
+    const nachtrag = await run("create_invoice_from_offer", { offer_document_id: extra.id });
+    expect(nachtrag.netto).toBe(5000);
+    expect(nachtrag.schlussrechnung).toBeUndefined();
+    const final = await run("create_invoice_from_offer", { offer_document_id: main.id });
+    expect(final).toMatchObject({ schlussrechnung: true, netto: 7000 });
+    expect(final.abgezogene_abschlaege).toEqual([`${partial.nr} (3000 € netto)`]);
+  });
+
+  it("an Abschlag on the Nachtrag is measured against the Nachtrag, not against what the main offer was billed", async () => {
+    const main = hero.offer(10000);
+    hero.partial(3000, main.id);
+    const extra = hero.offer(800);
+    await expect(run("create_partial_invoice", { offer_document_id: extra.id, percent: 50 })).resolves.toMatchObject({ netto: 400, abschlag_nr: 1 });
   });
 });
 
@@ -844,7 +865,8 @@ describe("who an entry belongs to", () => {
   it("nobody named: the mapped employee, and only without a mapping the owner of the HERO key", () => {
     expect((defaultPartner as any)(ctxOf({ me: "Eva Gesell" }))).toBe(EVA.id);
     expect((defaultPartner as any)(ctxOf())).toBe(OWNER.id);
-    expect(() => (defaultPartner as any)(ctxOf({ me: "Karl Unbekannt" }))).toThrow(/'Karl Unbekannt' zugeordnet, den es in HERO nicht gibt/);
+    // a login like "Büro" that is no HERO employee: appointments and jobs go to the key's owner (hours do not, see below)
+    expect((defaultPartner as any)(ctxOf({ me: "Karl Unbekannt" }))).toBe(OWNER.id);
   });
 
   it("log_time without employee books on the signed-in employee", async () => {

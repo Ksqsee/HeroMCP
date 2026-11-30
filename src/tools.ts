@@ -418,7 +418,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "4.0.1" }, { instructions: INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", version: "4.0.2" }, { instructions: INSTRUCTIONS(role, me) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -530,12 +530,17 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
         }, true),
     );
 
+  // How many writes this request has sent to HERO: a tool that fails after sending one may have changed something.
+  let sent = 0;
   let context: Promise<unknown> | undefined;
   const domainContext = () =>
     (context ??= (async () => {
       const h = {
-        gql: (q: string, v: Record<string, unknown> = {}) => hero.gql(q, v),
-        upload: (blob: Blob, filename: string) => hero.upload(blob, filename),
+        gql: (q: string, v: Record<string, unknown> = {}) => {
+          if (/^\s*mutation\b/.test(q)) sent++;
+          return hero.gql(q, v);
+        },
+        upload: (blob: Blob, filename: string) => (sent++, hero.upload(blob, filename)),
       };
       return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv, role, uploadHosts, me, user: props.apiKey ? undefined : props.user };
     })());
@@ -554,11 +559,12 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       (args) =>
         runDomain(async () => {
           let out: unknown;
+          const before = sent;
           try {
             out = await t.handler(args, await domainContext());
           } catch (e) {
-            // An input the tool refused before doing anything is not worth an entry; an error from HERO is.
-            if (writes && !/^(Das gibt es schon|Nichts zu|\S+ fehlt|'[\w_]+' fehlt)/.test(String((e as Error)?.message)) && /HERO|unclear|nicht übernommen|angelegt|ANGELEGT|gebucht|GEBUCHT/.test(String((e as Error)?.message))) await audit(t.name, undefined, args, true);
+            // A refusal before anything was sent is not worth an entry; an error after a write is.
+            if (sent > before) await audit(t.name, undefined, args, true);
             throw e;
           }
           if (writes) await audit(t.name, out, args);

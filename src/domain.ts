@@ -134,10 +134,7 @@ function myself(c) {
   return list.find((e) => norm(e.name) === n) ?? null;
 }
 /** Whose calendar or time sheet a new entry goes to when nobody is named: the signed-in employee, else the owner of the HERO key. */
-var defaultPartner = (ctx) => {
-  if (ctx.me && !myself(ctx)) throw new HeroError(`Diese Anmeldung ist dem Mitarbeiter '${ctx.me}' zugeordnet, den es in HERO nicht gibt. Den Mitarbeiter ausdr\xFCcklich nennen (Namen zeigt status) und der Verwaltung Bescheid geben.`);
-  return myself(ctx)?.partner_id ?? ctx.cfg.partnerId ?? null;
-};
+var defaultPartner = (ctx) => myself(ctx)?.partner_id ?? ctx.cfg.partnerId ?? null;
 var EMPLOYEE_HINT = "Name des Mitarbeiters (die Namen zeigt status), oder 'ich' f\xFCr die angemeldete Person. Leer = die angemeldete Person, sonst der Inhaber des HERO-Schl\xFCssels.";
 
 // HERO returns at most what one page asks for. Read on until a page comes back short, so that
@@ -371,12 +368,27 @@ var isPartial = (doc) => docPositions(draftData(doc)).some((x) => x.nr === PARTI
  * The project's Abschlagsrechnungen that no Schlussrechnung has deducted yet, whatever offer version they
  * were written for: after copy_offer the final invoice of the new version must still take them off.
  */
-function openPartials(docs) {
+function openPartials(docs, offerId) {
+  // An Abschlag counts for the offer it was written for, for the versions that offer replaced (copy_offer
+  // makes the new version refer to the old one), and for offers that are gone (rejected, deleted). It does
+  // NOT count for another live offer of the same project: a Nachtrag has its own invoices.
+  const offers = new Map(docs.filter((x) => x.type === "offer").map((x) => [x.id, x]));
+  const mine = new Set([offerId]);
+  for (let at = offers.get(offerId), hops = 0; at && hops < 20; hops++) {
+    const prev = draftData(at)?.reference_document?.document_id;
+    if (!prev || mine.has(prev)) break;
+    mine.add(prev);
+    at = offers.get(prev);
+  }
+  const belongs = (inv) => {
+    const ref = draftData(inv)?.reference_document?.document_id;
+    return !ref || mine.has(ref) || !offers.has(ref) || offers.get(ref).status_code === 400;
+  };
   const invoices = docs.filter((x) => x.type === "invoice");
   const deducted = invoices.flatMap((x) => docPositions(draftData(x)).filter((q) => q.nr === DEDUCT_NR).map((q) => q.name ?? ""));
   // The whole number, as the deduction line writes it ("... Abschlagsrechnung RE-11 vom ..."): "11" must not
   // match "RE-112" or the date "20.11.2026".
-  return invoices.filter((x) => isPartial(x) && !deducted.some((name) => name.includes(`Abschlagsrechnung ${x.nr} vom `)));
+  return invoices.filter((x) => isPartial(x) && belongs(x) && !deducted.some((name) => name.includes(`Abschlagsrechnung ${x.nr} vom `)));
 }
 /** A deleted offer has no positions worth copying; a rejected one may be revised. */
 function liveOfferForCopy(offer) {
@@ -404,6 +416,7 @@ function urlAllowed(ctx, url) {
  * record at the contact, so that changing one project never changes another. Returns the address_id.
  */
 async function siteAddress(ctx, customerId, a) {
+  if (!customerId) throw new HeroError("Das Projekt hat keinen Kunden; die Baustellen-Adresse l\xE4sst sich so nicht setzen. Bitte in HERO \xE4ndern.");
   const street = String(a.street ?? "").trim();
   const zipcode = String(a.zip_code ?? a.zipcode ?? "").trim();
   const city = String(a.city ?? "").trim();
@@ -411,9 +424,9 @@ async function siteAddress(ctx, customerId, a) {
   const list = async () => (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { customer_addresses { id is_deleted address_id address { street zipcode city } } } }`, { i: [customerId] })).contacts?.[0]?.customer_addresses ?? [];
   const same = (x) => !x.is_deleted && norm(x.address?.street ?? "") === norm(street) && String(x.address?.zipcode ?? "") === zipcode && norm(x.address?.city ?? "") === norm(city);
   const before = await list();
-  const used = new Set((await ctx.hero.gql(`query ($c: Int) { project_matches(customer_id: $c, first: 200) { address_id } }`, { c: customerId })).project_matches?.map((x) => x.address_id) ?? []);
-  // An entry no project uses yet can be taken; one in use is left to the project that has it.
-  const free = before.find((x) => same(x) && !used.has(x.address_id));
+  // The same address again is the same record (two projects at one property share it). Records are never
+  // edited in place by these tools, so sharing does not let one project's change reach another.
+  const free = before.find(same);
   if (free) return free.address_id;
   const made = await ctx.hero.gql(
     `mutation ($a: CustomerAddressInput) { create_customer_address(customer_address: $a, findExisting: false) { id } }`,
@@ -709,7 +722,7 @@ var readTools = [
         ...(aufgaben ? { aufgaben_offen: aufgaben.map(({ projekt, project_match_id, ...t }) => t) } : {}),
         ...(termine ? { termine_kommend: termine.map(({ projekt, project_match_id, ...t }) => t) } : {}),
         ...(zeiten !== null ? { stunden_gebucht: zeiten } : {}),
-        ...(belege?.length ? { eingangsbelege: belege.map((b) => ({ receipt_id: b.receipt_id, lieferant: b.lieferant, nummer: b.nummer, netto: b.netto, brutto: b.brutto, status: b.status })), materialkosten_netto: Math.round(belege.reduce((sum, b) => sum + (b.netto ?? 0), 0) * 100) / 100 } : {}),
+        ...(belege?.length ? { eingangsbelege: belege.map((b) => ({ receipt_id: b.receipt_id, lieferant: b.lieferant, nummer: b.nummer, netto: b.netto, brutto: b.brutto, status: b.status })), materialkosten_netto: Math.round(belege.reduce((sum, b) => sum + (b.davon_dieses_projekt_netto ?? b.netto ?? 0), 0) * 100) / 100, materialkosten_hinweis: "Aus den neuesten 200 Belegen des Betriebs, Entw\xFCrfe eingeschlossen." } : {}),
         logbuch: (d.project_histories ?? []).map((h) => ({ am: h.created, von: h.author_name, titel: h.custom_title, text: h.custom_text }))
       };
     }
@@ -1489,7 +1502,7 @@ var readTools = [
       type: "object",
       properties: {
         status: { type: "string", enum: ["alle", "zu_pruefen", "zu_zahlen", "ueberfaellig", "bezahlt"], description: "Default 'alle'." },
-        search: str("Freitext: Belegnummer oder Lieferant."),
+        search: str("Freitext: Belegnummer oder Lieferant (f\xFCr ein Projekt project_match_id nehmen)."),
         project_match_id: int("Nur Belege, die diesem Projekt zugeordnet sind (Materialkosten des Projekts)."),
         limit: int("Maximale Trefferzahl (1–200, Default 50).")
       },
@@ -1509,7 +1522,7 @@ var readTools = [
         `query ($n: Int, $f: Receipt_ReceiptFiltersInput) {
            Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
              edges { node { id number internalNumber listStatus receiptDate dueDate paidDate
-               netValue value paidSum openAmount customerCompanyName receiptPositions { description projectMatchId bookAccount { name } } } } } }`,
+               netValue value paidSum openAmount customerCompanyName receiptPositions { description projectMatchId valueExclVat bookAccount { name } } } } } }`,
         { n: args.project_match_id ? MAX_LIMIT : clamp(args.limit, 50), f: Object.keys(f).length ? f : null }
       );
       const c = d.Receipt_Receipts;
@@ -1534,6 +1547,7 @@ var readTools = [
         ...(r.paidDate ? { bezahlt_am: r.paidDate } : {}),
         ...((r.receiptPositions ?? [])[0]?.description ? { wofuer: r.receiptPositions[0].description } : {}),
         ...((r.receiptPositions ?? []).some((x) => x.projectMatchId) ? { project_match_ids: [...new Set(r.receiptPositions.map((x) => x.projectMatchId).filter(Boolean))] } : {}),
+        ...(args.project_match_id ? { davon_dieses_projekt_netto: Math.round((r.receiptPositions ?? []).filter((x) => x.projectMatchId === Number(args.project_match_id)).reduce((sum, x) => sum + (x.valueExclVat ?? 0), 0) * 100) / 100 } : {}),
         ...((r.receiptPositions ?? [])[0]?.bookAccount?.name ? { buchungskonto: r.receiptPositions[0].bookAccount.name } : {})
       }));
       return {
@@ -1981,7 +1995,7 @@ var writeTools = [
       properties: {
         kind: { type: "string", enum: ["customer", "project", "document", "article", "file", "time_entry", "receipt", "appointment", "task"], description: "Was gel\xF6scht wird." },
         id: { type: ["integer", "string"], description: "Die id des Eintrags (bei article die product_id, bei file die file_upload_uuid)." },
-        with_projects: bool("Nur kind customer: auch seine aktiven Projekte archivieren."),
+        with_projects: bool("Nur kind customer: auch seine aktiven Projekte archivieren, samt ihren k\xFCnftigen Terminen und offenen Aufgaben."),
         with_planning: bool("Nur kind project: auch k\xFCnftige Termine und offene Aufgaben des Projekts l\xF6schen.")
       },
       required: ["kind", "id"],
@@ -2226,7 +2240,8 @@ var writeTools = [
       ];
       const res = sameAmount(await createDocument(ctx, storno.id, inv.project_match_id, actions, true), inv, "Rechnung");
       const gezahlt = Math.round(settled(inv.customer_document_booking?.payments) * 100) / 100;
-      for (const k of ["netto", "mwst", "brutto"]) if (typeof res[k] === "number") res[k] = -Math.abs(res[k]);
+      // a Stornorechnung reverses the invoice: shown with the opposite sign
+      if (gross(inv) > 0) for (const k of ["netto", "mwst", "brutto"]) if (typeof res[k] === "number") res[k] = -Math.abs(res[k]);
       return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}; ${inv.nr} ist damit kein offener Posten mehr. ${gezahlt > 0 ? `ACHTUNG: Auf ${inv.nr} sind schon ${gezahlt} \u20AC gezahlt; das Geld muss erstattet oder verrechnet werden. Der Person sagen. ` : ""}${res.hinweis}` };
     }
   },
@@ -2365,6 +2380,8 @@ var writeTools = [
       const fix = (args.project_match_ids ?? []).map(Number);
       if (Object.keys(contact).length === 1 && !fix.length) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       for (const pid of fix) if (!(before.project_matches ?? []).some((x) => x.id === pid && !x.is_deleted)) throw new HeroError(`Projekt ${pid} geh\xF6rt nicht zu diesem Kunden.`);
+      const target = addr ?? (old ? { street: old.street, zipcode: old.zipcode, city: old.city } : null);
+      if (fix.length && !(target?.street && target?.zipcode && target?.city)) throw new HeroError("Der Kunde hat keine vollst\xE4ndige Adresse (Stra\xDFe, PLZ, Ort), die ein Projekt \xFCbernehmen k\xF6nnte. Nichts wurde ge\xE4ndert. Erst die Adresse des Kunden angeben, oder die Baustelle mit update_project setzen.");
       if (Object.keys(contact).length > 1) await ctx.hero.gql(`mutation ($c: CustomerInput) { update_contact(contact: $c) { id } }`, { c: contact });
       if (addr) {
         // HERO adds a further address entry on every address change; remove the ones that were not there before.
@@ -2634,7 +2651,7 @@ var writeTools = [
       const already = billed.find((x) => !isPartial(x));
       if (already) duplicate(args, `Rechnung ${already.nr} vom ${already.date} zu Angebot ${doc.nr} (${gross(already)} \u20AC brutto)`);
       // Abschlagsrechnungen to this offer are deducted: this becomes the Schlussrechnung.
-      const partials = openPartials(projectDocuments);
+      const partials = openPartials(projectDocuments, offerId);
       const deducted = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
       if (deducted > doc.value + 0.005) throw new HeroError(`Im Projekt sind schon ${deducted} \u20AC netto als Abschlag berechnet (${partials.map((x) => x.nr).join(", ")}), mehr als ${doc.nr} mit ${doc.value} \u20AC. Nichts wurde angelegt. Das bitte in HERO kl\xE4ren (Gutschrift oder Storno eines Abschlags).`);
       const actions = [
@@ -2832,7 +2849,7 @@ var writeTools = [
   {
     name: "copy_offer",
     title: "Angebot \xE4ndern (neue Version)",
-    description: "Ein Angebot l\xE4sst sich nicht \xE4ndern; dies legt eine neue Version an: alle Positionen des alten (aus dem ver\xF6ffentlichten Dokument kopiert, nicht neu getippt), ohne die in remove_positions genannten, plus add_positions, mit dem alten Rabatt oder einem neuen (discount_percent; 0 = keiner). Das alte Angebot wird als abgelehnt markiert (old_offer: 'behalten' l\xE4sst es stehen), und das Logbuch bekommt den Hinweis, welches Angebot welches ersetzt. Positionsnummern zeigt get_document. Soll sich eine Menge oder ein Preis \xE4ndern: die Position entfernen und ge\xE4ndert neu hinzuf\xFCgen.",
+    description: "Ein Angebot l\xE4sst sich nicht \xE4ndern; dies legt eine neue Version an: alle Positionen des alten (aus dem ver\xF6ffentlichten Dokument kopiert, nicht neu getippt), ohne die in remove_positions genannten, plus add_positions, mit dem alten Rabatt oder einem neuen (discount_percent; 0 = keiner). Das alte Angebot wird als abgelehnt markiert (au\xDFer es ist schon angenommen oder es gibt Folgedokumente dazu, dann bleibt es stehen und die Antwort sagt das; old_offer: 'behalten' l\xE4sst es immer stehen). Die neue Version nennt die alte als Bezug, und das Logbuch bekommt den Hinweis. Positionsnummern zeigt get_document. Soll sich eine Menge oder ein Preis \xE4ndern: die Position entfernen und ge\xE4ndert neu hinzuf\xFCgen.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2884,9 +2901,12 @@ var writeTools = [
       }
       if (unchanged && args.discount_percent == null && !args.note) duplicate(args, `${old.nr} unver\xE4ndert (es wurde keine \xC4nderung angegeben)`);
       if (args.note) actions.push({ add_text: { text: String(args.note) } });
+      // Read before creating: a failed read afterwards would look like a failed copy, and a retry would make a second one.
+      const followUps = (await projectDocs(ctx, pm)).filter((x) => x.id !== id && draftData(x)?.reference_document?.document_id === id);
+      // The new version names the one it replaces; that is also how later invoices find its Abschlagsrechnungen.
+      actions.push({ set_reference_documents: { referenceDocumentIds: [id], referenceDocuments: old.nr } });
       const res = await createDocument(ctx, old.document_type_id, pm, actions, true);
       let alt = "bleibt bestehen";
-      const followUps = (await projectDocs(ctx, pm)).filter((x) => x.id !== res.document_id && draftData(x)?.reference_document?.document_id === id);
       const keepOld = old.status_code === 300 || followUps.length > 0;
       if (keepOld) alt = `bleibt bestehen: ${old.nr} ist ${old.status_code === 300 ? "angenommen" : "schon weiterverwendet"}${followUps.length ? ` (${followUps.map((x) => x.nr).join(", ")} beziehen sich darauf)` : ""}. ACHTUNG: Diese Dokumente gelten weiter f\xFCr das alte Angebot; der Person sagen. Abschlagsrechnungen zieht die Schlussrechnung der neuen Version trotzdem ab.`;
       else if ((args.old_offer ?? "ablehnen") === "ablehnen" && old.status_code !== DELETED_STATUS) {
@@ -3109,22 +3129,25 @@ var writeTools = [
       const missing = pick.filter((n) => !positions.some((x) => x.pos === n));
       if (missing.length) throw new HeroError(`${offer.nr} hat keine Position ${missing.join(", ")}. Vorhanden: ${positions.map((x) => `${x.pos} '${x.name}'`).join(", ")}.`);
       const chosen = pick.length ? positions.filter((x) => pick.includes(x.pos)) : positions;
+      const part = chosen.length < positions.length;
+      const netAll = data?.totals?.net;
+      const pct = part && typeof netAll === "number" && netAll > 0 && offer.value != null ? Math.round(((netAll - offer.value) / netAll) * 10000) / 100 : 0;
       const pm = offer.project_match_id;
       const typeId = resolveDocumentType(ctx.cfg, args.doc_type || "auftragsbestaetigung");
       const base = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.base_type;
       if (["invoice", "reversal_invoice"].includes(base)) throw new HeroError("Eine Rechnung aus dem Angebot erzeugt create_invoice_from_offer (oder create_partial_invoice), eine Stornorechnung cancel_invoice.");
       const isConfirmation = base === "confirmation";
-      const twin = pick.length ? null : (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
+      const twin = part ? null : (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && draftData(x)?.reference_document?.document_id === offerId);
       if (twin) duplicate(args, `${twin.nr} vom ${twin.date} zu ${offer.nr}`);
       const actions = [
         { set_recipient: await recipientFor(ctx, pm) },
         { add_positions_from_document: { documentId: offerId, selectedPositions: chosen.map((x) => x.uid), flowType: "copy", fixedItemNumbers: true } },
         { set_reference_documents: { referenceDocumentIds: [offerId], referenceDocuments: offer.nr } },
-        ...(pick.length ? [] : carriedDiscount(data, offer))
+        ...(part ? (pct > 0.004 ? [{ set_document_discount: { valueType: "PERCENT", value: pct, label: "Nachlass" } }] : []) : carriedDiscount(data, offer))
       ];
       const made = await createDocument(ctx, typeId, pm, actions, true);
-      const res = pick.length ? { ...made, positionen_uebernommen: chosen.map((x) => x.name) } : sameAmount(made, offer, "Angebot");
-      if (!isConfirmation) return { ...res, zu_angebot: offer.nr };
+      const res = part ? { ...made, positionen_uebernommen: chosen.map((x) => x.name), ...(pct > 0.004 ? { rabatt_prozent: pct } : {}) } : sameAmount(made, offer, "Angebot");
+      if (!isConfirmation || part) return { ...res, zu_angebot: offer.nr, ...(isConfirmation ? { hinweis: `Auftragsbest\xE4tigung \xFCber einen Teil: Das Angebot ${offer.nr} bleibt in seinem Status. ${res.hinweis}` } : {}) };
       const status = await ctx.hero.gql(
         `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
         { d: offerId, t: "WON" }
@@ -3170,7 +3193,7 @@ var writeTools = [
       const invoices = docs.filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
       const final = invoices.find((x) => !isPartial(x));
       if (final) throw new HeroError(`Zu ${offer.nr} gibt es schon die Rechnung ${final.nr} \xFCber alles; ein Abschlag danach ergibt keinen Sinn.`);
-      const partials = openPartials(docs);
+      const partials = openPartials(docs, offerId);
       const sofar = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
       if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot; h\xF6chstens noch ${Math.round((offer.value - sofar) * 100) / 100} \u20AC netto. Nichts wurde angelegt.`);
       const twin = partials.find((x) => x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
@@ -3285,12 +3308,14 @@ var writeTools = [
       if (args.project_match_id) {
         job.project_match_id = args.project_match_id;
         // The crew drives to the site, not to the customer's office.
-        const site = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { address_id customer_id } }`, { i: args.project_match_id })).project_match;
-        if (site && site.customer_id !== job.customer_id) throw new HeroError(`Projekt ${args.project_match_id} geh\xF6rt nicht zu Kunde ${job.customer_id}.`);
-        if (site?.address_id) job.address_id = site.address_id;
+        const site = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { project_nr address_id customer_id customer { full_name company_name } } }`, { i: args.project_match_id })).project_match;
+        if (!site) throw new HeroError(`Projekt ${args.project_match_id} nicht gefunden.`);
+        if (site.customer_id && site.customer_id !== job.customer_id) throw new HeroError(`Projekt ${site.project_nr} geh\xF6rt zu ${site.customer?.company_name || site.customer?.full_name} (customer_id ${site.customer_id}), nicht zu Kunde ${job.customer_id}. Mit dieser customer_id wiederholen, oder das Projekt weglassen.`);
+        if (site.address_id) job.address_id = site.address_id;
       }
-      if (args.employees?.length) { job.partners = args.employees.map((n) => employee(ctx, n).partner_id); job.status_code = 100; }
+      if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx, n).partner_id);
       else if (defaultPartner(ctx)) job.partners = [defaultPartner(ctx)];
+      if (job.partners?.length) job.status_code = 100; // someone is on it: "Zugewiesen", not "Offen"
       if (!(new Date(job.end) > new Date(job.start))) throw new HeroError("end muss nach start liegen.");
       // Jobs cannot be deleted through HERO's API: a repeated request must not leave a second one behind.
       const near = (await ctx.hero.gql(
@@ -3684,6 +3709,8 @@ var writeTools = [
         comment: args.comment ?? ""
       };
       if (args.employee) t.partner_id = employee(ctx, args.employee).partner_id;
+      // Hours belong to a person. A login whose employee HERO does not know must not book them on the key's owner.
+      else if (ctx.me && !myself(ctx)) throw new HeroError(`Diese Anmeldung ist dem Mitarbeiter '${ctx.me}' zugeordnet, den es in HERO nicht gibt. Den Mitarbeiter ausdr\xFCcklich nennen (Namen zeigt status); nachfragen, auf wen gebucht wird.`);
       else if (defaultPartner(ctx)) t.partner_id = defaultPartner(ctx);
       if (args.category) {
         const cats = (await ctx.hero.gql(`query { tracking_times_categories(is_active: true) { id name is_working_time } }`)).tracking_times_categories ?? [];
@@ -3755,7 +3782,8 @@ var writeTools = [
         skonto_percent: num("Alternativ zu skonto: der vereinbarte Skontosatz in %, z. B. 2. Der Betrag wird aus dem Rechnungsbetrag berechnet."),
         skonto: num("Skonto in Euro, den der Kunde abgezogen hat und der gew\xE4hrt wird (z. B. 2 % von 1.190 \u20AC = 23,80). Die Rechnung gilt dann mit amount + skonto als bezahlt."),
         confirm_duplicate: DUP,
-        date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute.")
+        date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute. Nicht in der Zukunft."),
+        allow_earlier_date: bool("Nur true, wenn die Zahlung wirklich vor dem Rechnungsdatum einging (Vorauszahlung) und die Person das best\xE4tigt hat.")
       },
       required: ["document_id"],
       additionalProperties: false
@@ -3776,9 +3804,9 @@ var writeTools = [
       const paid = doc0.customer_document_booking?.payments ?? [];
       const rest = Math.round((gross(doc0) - settled(paid)) * 100) / 100;
       const date = String(args.date || today()).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) throw new HeroError("date muss 'YYYY-MM-DD' sein.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime()) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) throw new HeroError(`date muss ein Tag sein, den es gibt, als 'YYYY-MM-DD' (bekommen: '${args.date}').`);
       if (date > today()) throw new HeroError(`Das Zahlungsdatum ${date} liegt in der Zukunft. Nichts wurde gebucht.`);
-      if (doc0.date && date < String(doc0.date).slice(0, 10) && args.confirm_duplicate !== true) throw new HeroError(`Das Zahlungsdatum ${date} liegt vor dem Rechnungsdatum (${doc0.date}). Nichts wurde gebucht. Datum pr\xFCfen; war es wirklich eine Vorauszahlung, mit confirm_duplicate: true wiederholen.`);
+      if (doc0.date && date < String(doc0.date).slice(0, 10) && args.allow_earlier_date !== true) throw new HeroError(`Das Zahlungsdatum ${date} liegt vor dem Rechnungsdatum (${doc0.date}). Nichts wurde gebucht. Datum pr\xFCfen; war es wirklich eine Vorauszahlung, mit allow_earlier_date: true wiederholen.`);
       let amount = args.amount;
       if (amount === void 0 || amount === null) {
         // "paid in full with 2 % Skonto": the money that came in is the rest less the Skonto
@@ -3787,7 +3815,7 @@ var writeTools = [
       }
       if (!(amount > 0)) throw new HeroError("amount muss gr\xF6\xDFer als 0 sein.");
       if (args.skonto != null && args.skonto_percent != null) throw new HeroError("Nur eins angeben: skonto ODER skonto_percent.");
-      if (args.skonto_percent != null && !(args.skonto_percent > 0 && args.skonto_percent <= 10)) throw new HeroError("skonto_percent muss zwischen 0 und 10 liegen.");
+      if (args.skonto_percent != null && !(args.skonto_percent >= 0 && args.skonto_percent <= 10)) throw new HeroError("skonto_percent muss zwischen 0 und 10 liegen.");
       const skonto = args.skonto_percent != null ? Math.round(gross(doc0) * args.skonto_percent) / 100 : args.skonto ?? 0;
       if (typeof skonto !== "number" || skonto < 0) throw new HeroError("skonto muss eine Zahl ab 0 sein.");
       // All Skonto on this invoice together: a payment cannot be undone, and Skonto is money given away.
