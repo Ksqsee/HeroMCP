@@ -396,6 +396,28 @@ var docOut = (x) => {
     ...(x.file_upload?.uuid ? { pdf: true } : {})
   };
 };
+var JOB_FIELDS = `id display_nr title description type localized_type status_code status_name start end
+  project_match { id project_nr name }
+  customer { id full_name company_name phone_mobile phone_home }
+  address { street zipcode city }
+  partners { id full_name }`;
+var jobOut = (j) => ({
+  id: j.id,
+  nr: j.display_nr,
+  titel: j.title,
+  ...(j.description ? { beschreibung: j.description } : {}),
+  art: j.localized_type || j.type,
+  status: j.status_name,
+  start: j.start,
+  ende: j.end,
+  kunde: j.customer?.company_name || j.customer?.full_name || null,
+  customer_id: j.customer?.id ?? null,
+  ...(j.customer?.phone_mobile || j.customer?.phone_home ? { telefon: j.customer.phone_mobile || j.customer.phone_home } : {}),
+  ort: j.address ? `${j.address.street ?? ""}, ${j.address.zipcode ?? ""} ${j.address.city ?? ""}`.trim() : null,
+  ...(j.project_match ? { projekt: projectLabel(j.project_match), project_match_id: j.project_match.id } : {}),
+  mitarbeiter: (j.partners ?? []).map((x) => x.full_name)
+});
+var JOB_STATUS = { offen: 0, zugewiesen: 100, erledigt: 500 };
 var readTools = [
   {
     name: "dashboard",
@@ -731,38 +753,67 @@ var readTools = [
   },
   {
     name: "list_jobs",
-    title: "Field-Service-Auftr\xE4ge",
-    description: "Field-Service-Auftr\xE4ge (Wartung, Reparatur, Notdienst). status akzeptiert offen/zugewiesen/erledigt (verifiziert) oder einen status_code als Zahl; andere Namen werden gegen die tats\xE4chlichen Statuswerte des Mandanten aufgel\xF6st.",
+    title: "Auftr\xE4ge",
+    description: "Auftr\xE4ge (Wartung, Reparatur, Notdienst, Montage-Einsatz) mit Kunde, Ort, Zeit, Mitarbeitern und Status, nach Beginn sortiert. Filter: status (offen, zugewiesen, erledigt), Zeitraum (start/end als Datum), employee, customer_id, project_match_id, search. Ohne Zeitraum und Status: die neuesten. Alles zu einem Auftrag zeigt get_job.",
     inputSchema: {
       type: "object",
       properties: {
         status: str("offen | zugewiesen | erledigt | <status_code als Zahl>"),
+        start: str("Ab diesem Tag 'YYYY-MM-DD'."),
+        end: str("Bis zu diesem Tag 'YYYY-MM-DD' (einschlie\xDFlich)."),
+        employee: str("Nur Auftr\xE4ge dieses Mitarbeiters (Name aus status, oder 'ich')."),
+        customer_id: int("Nur Auftr\xE4ge dieses Kunden."),
         project_match_id: int("Nur Auftr\xE4ge zu diesem Projekt."),
         search: str("Freitext \xFCber den Auftragstitel."),
-        limit: int("Maximale Trefferzahl (1\u2013200, Default 25).")
+        limit: int("Maximale Trefferzahl (1–200, Default 50).")
       },
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       const status = args.status ? await resolveJobStatus(ctx, String(args.status)) : null;
+      const n = clamp(args.limit, 50);
       const d = await ctx.hero.gql(
-        `query ($st: [Int], $p: Int, $s: String, $n: Int) {
-           field_service_jobs(status: $st, project_match_id: $p, search: $s, last: $n,
-                              orderBy: "start") {
-             id display_nr title description type localized_type status_code status_name
-             start end project_match_id
-             customer { id full_name company_name }
-             address { street zipcode city }
-             partners { id full_name } } }`,
+        `query ($st: [Int], $p: Int, $c: Int, $u: [Int], $a: DateTime, $b: DateTime, $s: String, $n: Int) {
+           field_service_jobs(status: $st, project_match_id: $p, contact_id: $c, partners: $u, start: $a, end: $b, search: $s, last: $n, orderBy: "start") { ${JOB_FIELDS} } }`,
         {
           st: status,
           p: args.project_match_id ?? null,
+          c: args.customer_id ?? null,
+          u: args.employee ? [employee(ctx, args.employee).partner_id] : null,
+          a: args.start ? berlin(args.start, "00:00:00") : null,
+          b: args.end ? berlin(args.end, "23:59:59") : null,
           s: args.search || null,
-          n: clamp(args.limit, 25)
+          n: n + 1
         }
       );
-      return { auftraege: d.field_service_jobs ?? [] };
+      const all = (d.field_service_jobs ?? []).map(jobOut).sort((x, y) => String(x.start ?? "9").localeCompare(String(y.start ?? "9")));
+      return { auftraege: all.slice(0, n), anzahl: Math.min(all.length, n), ...(all.length > n ? { hinweis: `Es gibt mehr als ${n} Treffer; Zeitraum oder Filter eingrenzen.` } : {}) };
+    }
+  },
+  {
+    name: "get_job",
+    title: "Auftrag im Detail",
+    description: "Ein Auftrag mit allem: Kunde, Einsatzort, Zeit, Mitarbeiter, Status, Beschreibung, Checklisten, Dateien und darauf gebuchte Stunden.",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: int("Die id des Auftrags (aus list_jobs).") },
+      required: ["job_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const d = await ctx.hero.gql(
+        `query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS}
+           checklists { id name status }
+           file_uploads(first: 30) { uuid filename type created }
+           tracking_times(first: 200) { duration_in_seconds status_code partner { full_name } } } }`,
+        { i: req(args, "job_id") }
+      );
+      const j = d.field_service_job;
+      if (!j) throw new HeroError(`Auftrag ${args.job_id} nicht gefunden.`);
+      const sec = (j.tracking_times ?? []).filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0);
+      return { ...jobOut(j), checklisten: j.checklists ?? [], dateien: j.file_uploads ?? [], stunden_gebucht: Math.round(sec / 36) / 100 };
     }
   },
   {
@@ -2742,12 +2793,132 @@ var writeTools = [
       if (args.project_match_id) job.project_match_id = args.project_match_id;
       if (args.employees?.length) job.partners = args.employees.map((n) => employee(ctx, n).partner_id);
       else if (defaultPartner(ctx)) job.partners = [defaultPartner(ctx)];
+      if (!(new Date(job.end) > new Date(job.start))) throw new HeroError("end muss nach start liegen.");
+      // Jobs cannot be deleted through HERO's API: a repeated request must not leave a second one behind.
+      const near = (await ctx.hero.gql(
+        `query ($c: Int, $a: DateTime, $b: DateTime) { field_service_jobs(contact_id: $c, start: $a, end: $b, first: 50) { id display_nr title start } }`,
+        { c: job.customer_id, a: job.start, b: job.end }
+      )).field_service_jobs ?? [];
+      const twin = near.find((x) => norm(x.title ?? "") === norm(job.title) && new Date(x.start).getTime() === new Date(job.start).getTime());
+      if (twin) duplicate(args, `den Auftrag ${twin.display_nr} '${twin.title}' am ${local(twin.start)} f\xFCr diesen Kunden`);
       const d = await ctx.hero.gql(
-        `mutation ($j: FieldService_JobInput) { create_field_service_job(job: $j) {
-           id display_nr title type status_code status_name start end project_match_id } }`,
+        `mutation ($j: FieldService_JobInput) { create_field_service_job(job: $j) { id } }`,
         { j: job }
       );
-      return d.create_field_service_job;
+      const made = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: d.create_field_service_job?.id })).field_service_job;
+      return { ...jobOut(made), hinweis: "Auftr\xE4ge lassen sich \xFCber die Schnittstelle nicht l\xF6schen, nur \xE4ndern oder als erledigt markieren (update_job)." };
+    }
+  },
+  {
+    name: "update_job",
+    title: "Auftrag \xE4ndern",
+    description: "Einen Auftrag \xE4ndern: Status (offen, zugewiesen, erledigt), Zeit verschieben (start UND end), andere Mitarbeiter, Titel, Beschreibung. Nur die angegebenen Felder \xE4ndern sich. L\xF6schen l\xE4sst HEROs Schnittstelle nicht zu; ein versehentlicher Auftrag wird umbenannt ('STORNIERT: …') und als erledigt markiert.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        job_id: int("Die id des Auftrags."),
+        status: { type: "string", enum: ["offen", "zugewiesen", "erledigt"], description: "Neuer Status." },
+        title: str("Neuer Titel."),
+        description: str("Neue Beschreibung."),
+        start: str("Neuer Beginn. " + TIME_HINT),
+        end: str("Neues Ende. " + TIME_HINT),
+        employees: { type: "array", items: { type: "string" }, description: "Die Mitarbeiter des Auftrags (ersetzt die bisherigen)." }
+      },
+      required: ["job_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      const id = req(args, "job_id");
+      const cur = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: id })).field_service_job;
+      if (!cur) throw new HeroError(`Auftrag ${id} nicht gefunden.`);
+      const j = { id };
+      if (args.status) j.status_code = JOB_STATUS[args.status];
+      if (args.title) j.title = args.title;
+      if (args.description !== void 0) j.description = args.description;
+      if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
+      if (args.start) { j.start = berlin(args.start); j.end = berlin(args.end); if (!(new Date(j.end) > new Date(j.start))) throw new HeroError("end muss nach start liegen."); }
+      if (args.employees) {
+        if (!args.employees.length) throw new HeroError("employees darf nicht leer sein.");
+        j.partners = args.employees.map((n) => employee(ctx, n).partner_id);
+      }
+      if (Object.keys(j).length === 1) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
+      await ctx.hero.gql(`mutation ($j: FieldService_JobInput) { update_field_service_job(job: $j) { id } }`, { j });
+      const now = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { ${JOB_FIELDS} } }`, { i: id })).field_service_job;
+      return { vorher: { status: cur.status_name, start: cur.start, ende: cur.end, mitarbeiter: (cur.partners ?? []).map((x) => x.full_name) }, jetzt: jobOut(now) };
+    }
+  },
+  {
+    name: "update_article",
+    title: "Artikel \xE4ndern",
+    description: "Einen Artikel im Stamm \xE4ndern: Name, Beschreibung, Einkaufspreis, Verkaufspreis (netto). Nur die angegebenen Felder \xE4ndern sich. Bestehende Angebote und Rechnungen bleiben, wie sie sind; der neue Preis gilt f\xFCr neue Dokumente. product_id aus list_articles.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        product_id: str("Die product_id des Artikels."),
+        name: str("Neuer Name."),
+        description: str("Neue Beschreibung."),
+        purchase_price: num("Neuer Einkaufspreis netto."),
+        sale_price: num("Neuer Verkaufspreis netto.")
+      },
+      required: ["product_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      const id = String(req(args, "product_id"));
+      const read = async () => (await ctx.hero.gql(`query ($p: [String]) { supply_product_versions(product_ids: $p, first: 1) { product_id nr base_price list_price vat_percent is_deleted base_data { name description unit_type } } }`, { p: [id] })).supply_product_versions?.[0];
+      const cur = await read();
+      if (!cur || cur.is_deleted) throw new HeroError(`Artikel ${id} nicht gefunden.`);
+      for (const k of ["purchase_price", "sale_price"]) if (args[k] != null && (typeof args[k] !== "number" || args[k] < 0 || args[k] > 1e7)) throw new HeroError(`${k} muss eine Zahl zwischen 0 und 10 Mio. sein.`);
+      if (args.name == null && args.description == null && args.purchase_price == null && args.sale_price == null) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
+      const v = { product_id: id, base_data: { name: args.name ?? cur.base_data?.name ?? "", ...(args.description != null ? { description: args.description } : {}) } };
+      if (args.purchase_price != null) v.base_price = args.purchase_price;
+      if (args.sale_price != null) { v.list_price = args.sale_price; v.default_sales_price = args.sale_price; v.sales_prices = [{ net_price_per_unit: args.sale_price, label: "VK" }]; }
+      await ctx.hero.gql(`mutation ($v: Documents_SupplyProductVersionInput!) { update_supply_product_version(supply_product_version: $v) { product_id } }`, { v });
+      const now = await read();
+      const out = (a) => ({ nr: a.nr, name: a.base_data?.name, ek_netto: a.base_price, vk_netto: a.list_price });
+      if (args.sale_price != null && Math.abs((now?.list_price ?? 0) - args.sale_price) > 0.005) throw new HeroError(`HERO hat den Verkaufspreis nicht \xFCbernommen (steht auf ${now?.list_price}). In HERO pr\xFCfen.`);
+      return { product_id: id, vorher: out(cur), jetzt: out(now) };
+    }
+  },
+  {
+    name: "update_service",
+    title: "Leistung \xE4ndern",
+    description: "Eine Leistung im Stamm \xE4ndern: Name, Langtext, Netto-Preis je Einheit. Nur die angegebenen Felder \xE4ndern sich. Bestehende Dokumente bleiben, wie sie sind. Die Leistung per nr (oder service_id aus list_services) angeben. L\xF6schen l\xE4sst HEROs Schnittstelle nicht zu.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nr: str("Nummer der Leistung."),
+        service_id: int("Alternativ die id der Leistung."),
+        name: str("Neuer Name."),
+        description: str("Neuer Langtext."),
+        price: num("Neuer Netto-Preis je Einheit.")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async handler(args, ctx) {
+      if (!args.nr && !args.service_id) throw new HeroError("nr oder service_id angeben.");
+      const fields = `id nr name description unit_type net_price_per_unit vat_percent`;
+      const found = args.service_id
+        ? (await ctx.hero.gql(`query ($i: [Int]) { supply_services(service_ids: $i, first: 1) { ${fields} } }`, { i: [args.service_id] })).supply_services ?? []
+        : ((await ctx.hero.gql(`query ($s: String) { supply_services(search: $s, last: 50) { ${fields} } }`, { s: String(args.nr) })).supply_services ?? []).filter((x) => norm(x.nr ?? "") === norm(String(args.nr)));
+      if (!found.length) throw new HeroError(`Leistung ${args.nr ?? args.service_id} nicht gefunden.`);
+      if (found.length > 1) throw new HeroError(`Die Nummer ${args.nr} gibt es ${found.length}-mal im Stamm (ids ${found.map((x) => x.id).join(", ")}). Mit service_id sagen, welche gemeint ist.`);
+      const cur = found[0];
+      if (args.price != null && (typeof args.price !== "number" || args.price < 0 || args.price > 1e7)) throw new HeroError("price muss eine Zahl zwischen 0 und 10 Mio. sein.");
+      const sv = { id: cur.id };
+      if (args.name) sv.name = args.name;
+      if (args.description != null) sv.description = args.description;
+      // is_fixed_net_price: without it HERO drops the price and still reports success
+      if (args.price != null) { sv.net_price_per_unit = args.price; sv.is_fixed_net_price = true; }
+      if (Object.keys(sv).length === 1) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
+      await ctx.hero.gql(`mutation ($s: Documents_SupplyServiceInput!) { update_supply_service(supply_service: $s) { id } }`, { s: sv });
+      const now = ((await ctx.hero.gql(`query ($i: [Int]) { supply_services(service_ids: $i, first: 1) { ${fields} } }`, { i: [cur.id] })).supply_services ?? [])[0];
+      if (args.price != null && Math.abs((now?.net_price_per_unit ?? 0) - args.price) > 0.005) throw new HeroError(`HERO hat den Preis nicht \xFCbernommen (steht auf ${now?.net_price_per_unit}); vermutlich rechnet HERO ihn aus einer hinterlegten Kalkulation. In HERO \xE4ndern.`);
+      const out = (x) => ({ nr: x.nr, name: x.name, einheit: x.unit_type, preis_netto: x.net_price_per_unit });
+      return { service_id: cur.id, vorher: out(cur), jetzt: out(now) };
     }
   },
   {
@@ -2839,7 +3010,8 @@ var writeTools = [
         sale_price: num("Verkaufspreis netto \u2014 landet korrekt im Angebot."),
         description: str("Beschreibung / Langtext."),
         manufacturer: str("Hersteller."),
-        ean: str("EAN.")
+        ean: str("EAN."),
+        confirm_duplicate: DUP
       },
       required: ["nr", "name", "unit", "purchase_price", "sale_price"],
       additionalProperties: false
@@ -2848,6 +3020,8 @@ var writeTools = [
     async handler(args, ctx) {
       const name = req(args, "name");
       const vk = req(args, "sale_price");
+      const have = ((await ctx.hero.gql(`query ($s: String) { supply_product_versions(search: $s, first: 50) { nr is_deleted base_data { name } } }`, { s: String(req(args, "nr")) })).supply_product_versions ?? []).find((x) => !x.is_deleted && norm(x.nr ?? "") === norm(String(args.nr)));
+      if (have) duplicate(args, `den Artikel ${have.nr} '${have.base_data?.name}'`);
       const d = await ctx.hero.gql(
         `mutation ($p: Documents_SupplyProductVersionInput!) {
            create_supply_product_version(supply_product_version: $p) {
