@@ -9,14 +9,15 @@
     // HERO's GraphQL endpoint.
     "HERO_URL": "https://login.hero-software.de/api/external/v7/graphql",
     // Where this Worker is reachable (workers.dev or your own domain), without /mcp.
-    "PUBLIC_URL": "https://hero-mcp.CHANGE-ME.workers.dev"
+    "PUBLIC_URL": "https://hero-mcp.ksqsebastian.workers.dev"
   },
   // The HERO API key is a secret: npx wrangler secret put HERO_API_KEY
-  // Create the namespace with: npx wrangler kv namespace create OAUTH_KV, then paste its id here.
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+  // The deployed Worker's namespace (ids are not secrets). For another Cloudflare account:
+  // npx wrangler kv namespace create OAUTH_KV, then paste its id here.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "6235627123294d0d96aaa0448c8499a4" }],
   // Rate-limit namespace ids are shared across the whole Cloudflare account; keep them unique.
   "ratelimits": [
-    { "name": "LOGIN_LIMIT", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
-    { "name": "REGISTER_LIMIT", "namespace_id": "2002", "simple": { "limit": 20, "period": 60 } }
+    { "name": "LOGIN_LIMIT", "namespace_id": "73101", "simple": { "limit": 10, "period": 60 } },
+    { "name": "REGISTER_LIMIT", "namespace_id": "73102", "simple": { "limit": 20, "period": 60 } }
   ]
 }

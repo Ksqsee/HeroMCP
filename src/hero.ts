@@ -64,6 +64,8 @@ const INTROSPECTION = `query {
   }
 }`;
 
+const UNSURE =
+  "HERO did not answer, so it is unclear whether the change was made. Do not simply try again (that could create a duplicate): read the entry back first, and repeat only if it is missing.";
 const SCHEMA_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 30_000;
 let schemaCache: { url: string; at: number; schema: Schema } | undefined;
@@ -123,7 +125,7 @@ export class Hero {
   /** Writes: callers decide which mutations a person may run; this only enforces one at a time. */
   mutate(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, any>> {
     assertSingleMutation(query);
-    return this.send(query, variables);
+    return this.send(query, variables, true);
   }
 
   /** For the domain tools: runs a document as a read or as a single write, whichever it is. */
@@ -142,6 +144,8 @@ export class Hero {
       headers: { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json", ...(form ? {} : { "Content-Type": "application/json" }) },
       body: form ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    }).catch(() => {
+      throw new HeroError(UNSURE);
     });
     const text = await resp.text();
     try {
@@ -151,7 +155,7 @@ export class Hero {
     }
   }
 
-  private async send(query: string, variables: Record<string, unknown>): Promise<Record<string, any>> {
+  private async send(query: string, variables: Record<string, unknown>, write = false): Promise<Record<string, any>> {
     let resp: Response;
     try {
       resp = await fetch(this.url, {
@@ -163,6 +167,8 @@ export class Hero {
       });
     } catch (e) {
       const timedOut = (e as Error).name === "TimeoutError";
+      // A write may have arrived although its answer did not: trying again blindly would create a duplicate.
+      if (write) throw new HeroError(UNSURE);
       throw new HeroError(timedOut ? "HERO did not answer in time. Try again, or ask for fewer items." : "HERO is not reachable right now. Try again shortly.");
     }
     if (resp.status === 429) throw new HeroError("HERO is rate-limiting requests. Wait a minute and try again.", 429);
@@ -235,7 +241,8 @@ function coerce(schema: Schema, ref: TypeRef, value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (ref.kind === "NON_NULL") return coerce(schema, ref.ofType!, value);
   if (ref.kind === "LIST") return (Array.isArray(value) ? value : [value]).map((v) => coerce(schema, ref.ofType!, v));
-  if ((ref.name === "Int" || ref.name === "Float") && typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value)))
+  // "1.250" is left alone: 1250 in German notation or 1.25? HERO then rejects the text instead of a guess being saved.
+  if ((ref.name === "Int" || ref.name === "Float") && typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value)) && !/^\d{1,3}(\.\d{3})+$/.test(value.trim()))
     return Number(value);
   const input = ref.name ? schema.types.get(ref.name) : undefined;
   if (input?.kind === "INPUT_OBJECT" && typeof value === "object" && !Array.isArray(value)) {

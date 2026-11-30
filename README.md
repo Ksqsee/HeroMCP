@@ -64,8 +64,8 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `list_services` | Services (Leistungen) with description and price |
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
-| `hero_write` | *write:* any of HERO's 85 create/change operations |
-| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
+| `hero_write` | *write:* any HERO create/change operation (company data, logins and absence decisions need admin) |
+| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted`/`deleted: true`, `status: "deleted"`), company data (`update_company`), logins (`update_user_data`, `add_partner`, `update_partner`), sending e-mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
 
 Writes through `hero_write`/`hero_delete` are checked against HERO's schema before
 they are sent (misspelt field, missing required argument → clear message). Known
@@ -129,9 +129,10 @@ can request from HERO support.
 ```bash
 npm install
 npx wrangler login
+# wrangler.jsonc holds the deployed Worker's settings. For another Cloudflare account:
 npx wrangler kv namespace create OAUTH_KV     # paste the id into wrangler.jsonc
-# in wrangler.jsonc, set PUBLIC_URL to where the Worker will run (without /mcp),
-# and make the two ratelimits namespace_ids unique in your Cloudflare account
+# set PUBLIC_URL to where the Worker will run (without /mcp),
+# and make the two ratelimits namespace_ids unique in that account
 npx wrangler secret put HERO_API_KEY          # paste the HERO API key
 npm run deploy
 ```
@@ -172,7 +173,7 @@ MCP server itself: ✅ works, ⛔ HERO refuses (with HERO's own message as evide
 [`docs/HERO-SUPPORT.md`](docs/HERO-SUPPORT.md), ready to send.
 
 ```bash
-HERO_API_KEY=... npm run capabilities              # everything: creates, changes, deletes test data
+HERO_API_KEY=... HERO_TEST_ACCOUNT="<company name>" npm run capabilities   # everything: creates, changes, deletes test data
 HERO_API_KEY=... npm run capabilities -- --reads   # read side only, changes nothing
 HERO_API_KEY=... npm run capabilities -- --with-mails  # also what sends e-mail (exports, send_mail)
 ```

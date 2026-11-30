@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { gross, resolveDocumentType } from "../src/domain";
-import { numbersFromText } from "../src/tools";
+import { allPages, gross, resolveDocumentType } from "../src/domain";
+import { fit, numbersFromText } from "../src/tools";
 
 // The document types of the HERO test account, where name matching used to pick the wrong ones.
 const cfg = {
@@ -46,5 +46,29 @@ describe("domain fixes", () => {
       positions: [{ unit_price: 19.9, name: "3" }],
     });
     expect(numbersFromText(schema, { id: "abc" })).toEqual({ id: "abc" });
+  });
+
+  it("prices in German notation are read right, and an ambiguous one is not guessed", () => {
+    const price = { type: "number" };
+    expect(numbersFromText(price, "1.234,56")).toBe(1234.56);
+    expect(numbersFromText(price, "19,90")).toBe(19.9);
+    expect(numbersFromText(price, "19.90")).toBe(19.9);
+    expect(numbersFromText(price, "1.250")).toBe("1.250"); // 1250 or 1.25? stays text, so validation asks
+  });
+
+  it("reads page after page until one comes back short, so nothing old is missing", async () => {
+    const all = Array.from({ length: 450 }, (_, i) => i);
+    const calls: number[] = [];
+    const got = await allPages(async (n: number, o: number) => (calls.push(o), all.slice(o, o + n)));
+    expect(got).toHaveLength(450);
+    expect(calls).toEqual([0, 200, 400]);
+  });
+
+  it("a domain tool's answer that is too long loses whole entries and stays valid JSON", () => {
+    const text = fit({ dokumente: Array.from({ length: 300 }, (_, i) => ({ id: i, text: "x".repeat(400) })), anzahl: 300 });
+    expect(text.length).toBeLessThanOrEqual(60_000);
+    const data = JSON.parse(text);
+    expect(data.dokumente.length).toBeLessThan(300);
+    expect(data.note).toContain(`first ${data.dokumente.length} of 300 "dokumente"`);
   });
 });

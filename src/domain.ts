@@ -18,537 +18,19 @@ async function sha256hex(s) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// servers/hero/src/input-fields.generated.ts
-var INPUT_FIELDS = {
-  "AddressInput": {
-    "id": null,
-    "street": null,
-    "city": null,
-    "zipcode": null,
-    "country_id": null,
-    "full_address": null,
-    "basic_address": null,
-    "maps_link": null,
-    "latitude": null,
-    "longitude": null,
-    "created": null,
-    "modified": null,
-    "line_1": null,
-    "line_2": null,
-    "state_id": null
-  },
-  "CalendarEventInput": {
-    "category_id": null,
-    "project_match_id": null,
-    "title": null,
-    "description": null,
-    "start": null,
-    "end": null,
-    "all_day": null,
-    "deleted": null,
-    "color": null,
-    "is_done": null,
-    "is_recurring": null,
-    "provider": null,
-    "id": null,
-    "modified": null,
-    "created": null,
-    "partner_ids": null,
-    "resource_ids": null,
-    "partner_id": null,
-    "type": null,
-    "localized_type": null
-  },
-  "CustomerDocumentInput": {
-    "nr": null,
-    "status_code": null,
-    "type": null,
-    "document_type_id": null,
-    "project_match_id": null,
-    "company_id": null,
-    "contact_id": null,
-    "partner_id": null,
-    "customer_invoice_id": null,
-    "file_upload_id": null,
-    "file_upload_folder_id": null,
-    "date": null,
-    "value": null,
-    "vat": null,
-    "currency": null,
-    "published_customer_document_draft_id": null,
-    "selected_document_id": null,
-    "source": null,
-    "source_id": null,
-    "created": null,
-    "modified": null,
-    "status_name": null,
-    "metadata": null,
-    "localized_type": null,
-    "booking_relevant": null,
-    "link_view": null,
-    "is_gaeb": null,
-    "id": null,
-    "show_vat": null,
-    "use_next_number": null
-  },
-  "CustomerInput": {
-    "user_id": null,
-    "type": null,
-    "title": null,
-    "title_custom": null,
-    "first_name": null,
-    "last_name": null,
-    "company_name": null,
-    "company_legal_form": null,
-    "phone_home": null,
-    "phone_mobile": null,
-    "phone_fax": null,
-    "url": null,
-    "address_id": null,
-    "reachability": null,
-    "source": null,
-    "position": null,
-    "category": null,
-    "company_id": null,
-    "created": null,
-    "modified": null,
-    "nr": null,
-    "parent_customer_id": null,
-    "email": null,
-    "offer_options": null,
-    "is_deleted": null,
-    "full_name": null,
-    "phone_home_formatted": null,
-    "phone_mobile_formatted": null,
-    "is_invoice_recipient": null,
-    "reachability_string": null,
-    "initial_name": null,
-    "category_name": null,
-    "contact_match_id": null,
-    "is_contact_person": null,
-    "id": null,
-    "address": "AddressInput",
-    "partner_notes": null,
-    "birth_date": null
-  },
-  "Documents_AddExistingServiceActionInput": {
-    "supplyServiceId": null,
-    "quantity": null,
-    "source": null,
-    "insertAfter": null
-  },
-  "Documents_AddExistingWageGroupActionInput": {
-    "serviceUid": null,
-    "wageGroupId": null,
-    "timeMinutes": null,
-    "activity": null
-  },
-  "Documents_AddPositionsFromDocumentActionInput": {
-    "documentId": null,
-    "selectedPositions": null,
-    "titlePerDocument": null,
-    "flowType": null,
-    "fixedItemNumbers": null
-  },
-  "Documents_AddProductPositionActionInput": {
-    "name": null,
-    "description": null,
-    "nr": null,
-    "unit_type": null,
-    "image_url": null,
-    "quantity": null,
-    "list_price": null,
-    "base_price": null,
-    "net_price": null,
-    "vat_percent": null
-  },
-  "Documents_AddProductPositionByIdActionInput": {
-    "product_id": null,
-    "quantity": null
-  },
-  "Documents_AddTextActionInput": {
-    "text": null,
-    "pagebreak": null
-  },
-  "Documents_AddTitleActionInput": {
-    "text": null,
-    "tier": null,
-    "pagebreak": null,
-    "insertAfter": null
-  },
-  "Documents_ClearDocumentDiscountActionInput": {
-    "_": null
-  },
-  "Documents_ClearPositionsActionInput": {
-    "_": null
-  },
-  "Documents_CopySalesMetadataActionInput": {
-    "documentId": null
-  },
-  "Documents_CreateDocumentInput": {
-    "document_type_id": null,
-    "project_match_id": null,
-    "filename": null,
-    "publish": null
-  },
-  "Documents_CreateSupplyServiceActionInput": {
-    "name": null,
-    "unit_type": null,
-    "net_price_per_unit": null,
-    "vat_percent": null,
-    "quantity": null,
-    "description": null,
-    "nr": null,
-    "ean": null,
-    "manufacturer": null,
-    "manufacturer_nr": null,
-    "source": null,
-    "insert_after": null,
-    "is_fixed_net_price": null,
-    "productPositions": "Documents_UpdateSupplyServiceProductPositionsInput",
-    "wagePositions": "Documents_UpdateSupplyServiceWagePositionInput"
-  },
-  "Documents_DeleteSupplyProductActionInput": {
-    "uid": null
-  },
-  "Documents_DeleteSupplyServiceActionInput": {
-    "uid": null
-  },
-  "Documents_DocumentBuilderActionInput": {
-    "set_recipient": "Documents_SetRecipientActionInput",
-    "add_product_position": "Documents_AddProductPositionActionInput",
-    "add_product_position_by_id": "Documents_AddProductPositionByIdActionInput",
-    "add_text": "Documents_AddTextActionInput",
-    "set_options": "Documents_SetOptionsActionInput",
-    "add_title": "Documents_AddTitleActionInput",
-    "add_existing_service": "Documents_AddExistingServiceActionInput",
-    "update_supply_service": "Documents_UpdateSupplyServiceActionInput",
-    "delete_supply_service": "Documents_DeleteSupplyServiceActionInput",
-    "delete_supply_product": "Documents_DeleteSupplyProductActionInput",
-    "add_existing_wage_group": "Documents_AddExistingWageGroupActionInput",
-    "update_supply_product": "Documents_UpdateSupplyProductActionInput",
-    "create_supply_service": "Documents_CreateSupplyServiceActionInput",
-    "add_positions_from_document": "Documents_AddPositionsFromDocumentActionInput",
-    "set_reference_documents": "Documents_SetReferenceDocumentsActionInput",
-    "clear_positions": "Documents_ClearPositionsActionInput",
-    "copy_sales_metadata": "Documents_CopySalesMetadataActionInput",
-    "set_document_discount": "Documents_SetDocumentDiscountActionInput",
-    "clear_document_discount": "Documents_ClearDocumentDiscountActionInput"
-  },
-  "Documents_SetDocumentDiscountActionInput": {
-    "valueType": null,
-    "value": null,
-    "label": null
-  },
-  "Documents_SetOptionsActionInput": {
-    "projectAddressDisplay": null,
-    "subjectDisplay": null,
-    "customBoxText": null
-  },
-  "Documents_SetRecipientActionInput": {
-    "company_name": null,
-    "company_legal_form": null,
-    "title": null,
-    "title_custom": null,
-    "first_name": null,
-    "last_name": null,
-    "street": null,
-    "city": null,
-    "zipcode": null,
-    "country": null,
-    "address_line_1": null,
-    "address_line_2": null
-  },
-  "Documents_SetReferenceDocumentsActionInput": {
-    "referenceDocumentIds": null,
-    "referenceDocuments": null
-  },
-  "Documents_SupplyProductBaseDataInput": {
-    "id": null,
-    "product_id": null,
-    "company_id": null,
-    "file_upload_id": null,
-    "supply_catalog_id": null,
-    "supplier_id": null,
-    "name": null,
-    "ean": null,
-    "matchcode": null,
-    "description": null,
-    "manufacturer": null,
-    "manufacturer_nr": null,
-    "manufacturer_type_name": null,
-    "quantity_min": null,
-    "quantity_interval": null,
-    "price_quantity": null,
-    "delivery_time": null,
-    "unit_type": null,
-    "is_deleted": null,
-    "category": null,
-    "external_url": null,
-    "image_src": null,
-    "modified": null,
-    "created": null,
-    "file_upload_uuid": null
-  },
-  "Documents_SupplyProductSalesPriceInput": {
-    "id": null,
-    "supply_sales_price_id": null,
-    "net_price_per_unit": null,
-    "label": null,
-    "hasDifferentPrice": null,
-    "modified": null,
-    "created": null
-  },
-  "Documents_SupplyProductVersionInput": {
-    "id": null,
-    "product_id": null,
-    "company_id": null,
-    "supply_operator_id": null,
-    "internal_identifier": null,
-    "nr": null,
-    "base_price": null,
-    "list_price": null,
-    "vat_percent": null,
-    "is_deleted": null,
-    "default_sales_price_id": null,
-    "price_quantity": null,
-    "quantity_min": null,
-    "quantity_interval": null,
-    "delivery_time": null,
-    "modified": null,
-    "created": null,
-    "base_data": "Documents_SupplyProductBaseDataInput",
-    "default_sales_price": null,
-    "attributes": null,
-    "sales_prices": "Documents_SupplyProductSalesPriceInput"
-  },
-  "Documents_UpdateSupplyProductActionInput": {
-    "uid": null,
-    "name": null,
-    "description": null,
-    "nr": null,
-    "unit_type": null,
-    "ean": null,
-    "manufacturer": null,
-    "manufacturer_nr": null,
-    "net_price_per_unit": null,
-    "vat_percent": null,
-    "quantity": null
-  },
-  "Documents_UpdateSupplyServiceActionInput": {
-    "uid": null,
-    "name": null,
-    "description": null,
-    "nr": null,
-    "unitType": null,
-    "vatPercent": null,
-    "quantity": null,
-    "productPositions": "Documents_UpdateSupplyServiceProductPositionsInput",
-    "wagePositions": "Documents_UpdateSupplyServiceWagePositionInput"
-  },
-  "Documents_UpdateSupplyServiceProductPositionsInput": {
-    "id": null,
-    "name": null,
-    "description": null,
-    "nr": null,
-    "unitType": null,
-    "netPricePerUnit": null,
-    "vatPercent": null,
-    "quantity": null
-  },
-  "Documents_UpdateSupplyServiceWagePositionInput": {
-    "id": null,
-    "name": null,
-    "activity": null,
-    "unitType": null,
-    "wagePerHour": null,
-    "vatPercent": null,
-    "timeMinutes": null
-  },
-  "Employees_TrackingTimeInput": {
-    "uuid": null,
-    "project_match_id": null,
-    "company_id": null,
-    "tracking_region_id": null,
-    "partner_id": null,
-    "tracking_times_category_id": null,
-    "tracking_workday_id": null,
-    "status_code": null,
-    "start": null,
-    "end": null,
-    "comment": null,
-    "created": null,
-    "modified": null,
-    "field_service_job_id": null,
-    "duration_in_seconds": null,
-    "is_autogenerated": null,
-    "id": null,
-    "category": null,
-    "category_name": null
-  },
-  "FieldService_ChecklistInput": {
-    "company_id": null,
-    "field_service_job_id": null,
-    "project_match_id": null,
-    "author_partner_id": null,
-    "partner_id": null,
-    "status": null,
-    "name": null,
-    "data": null,
-    "created": null,
-    "id": null,
-    "modified": null
-  },
-  "FieldService_JobInput": {
-    "company_id": null,
-    "customer_id": null,
-    "contact_id": null,
-    "project_match_id": null,
-    "address_id": null,
-    "type": null,
-    "status_code": null,
-    "start": null,
-    "end": null,
-    "title": null,
-    "description": null,
-    "created": null,
-    "localized_type": null,
-    "status_name": null,
-    "display_nr": null,
-    "id": null,
-    "modified": null,
-    "address": "AddressInput",
-    "partners": null,
-    "service_object_id": null
-  },
-  "LogbookEntryInput": {
-    "target": null,
-    "target_id": null,
-    "target_project_match_id": null,
-    "custom_text": null,
-    "type_code": null,
-    "target_users": null,
-    "role_visibility": null
-  },
-  "PaymentInput": {
-    "paid_date": null,
-    "value": null,
-    "invoice_discount_value": null,
-    "created": null,
-    "id": null,
-    "modified": null
-  },
-  "ProjectInput": {
-    "type": null,
-    "customer_id": null,
-    "address_id": null,
-    "current_project_status_id": null,
-    "created": null,
-    "modified": null,
-    "display_name": null,
-    "name": null,
-    "partner_source": null,
-    "measure_id": null,
-    "measure_short": null,
-    "id": null,
-    "customer": "CustomerInput",
-    "address": "AddressInput"
-  },
-  "ProjectMatchInput": {
-    "project_type": null,
-    "measure_id": null,
-    "customer_id": null,
-    "address_id": null,
-    "company_id": null,
-    "company_branch_id": null,
-    "partner_id": null,
-    "current_project_match_status_id": null,
-    "marked_company": null,
-    "marked_later": null,
-    "created": null,
-    "modified": null,
-    "contact_id": null,
-    "name": null,
-    "partner_source": null,
-    "relative_id": null,
-    "partner_notes": null,
-    "display_id": null,
-    "project_nr": null,
-    "volume": null,
-    "project_title": null,
-    "is_deleted": null,
-    "project_id": null,
-    "id": null,
-    "current_project_match_status": "ProjectMatchStatusInput",
-    "project": "ProjectInput",
-    "contact": "CustomerInput",
-    "type_id": null,
-    "step_id": null,
-    "ppl_price": null
-  },
-  "ProjectMatchStatusInput": {
-    "status_code": null,
-    "maturity_date": null,
-    "maturity_time": null,
-    "previous_project_match_status_id": null,
-    "show_as_skipped": null,
-    "created": null,
-    "modified": null,
-    "name": null,
-    "short_name": null,
-    "step_id": null,
-    "id": null
-  },
-  "TaskInput": {
-    "author_user_id": null,
-    "company_id": null,
-    "target_user_id": null,
-    "title": null,
-    "comment": null,
-    "target_project_match_id": null,
-    "due_date": null,
-    "done_date": null,
-    "created": null,
-    "modified": null,
-    "start": null,
-    "end": null,
-    "is_deleted": null,
-    "id": null
-  }
-};
-
-
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function checkVariables(query, variables) {
-  for (const m of query.matchAll(/\$(\w+)\s*:\s*\[?(\w+)/g)) {
-    const [, varName, typeName] = m;
-    const value = variables[varName];
-    if (value === void 0 || value === null) continue;
-    checkValue(typeName, value, `$${varName}`);
+// HERO returns at most what one page asks for. Read on until a page comes back short, so that
+// old entries (the oldest open invoice, the first hours of a long project) are not silently missing.
+var PAGE = 200;
+async function allPages(fetchPage, max = 5000) {
+  const all = [];
+  for (let offset = 0; offset < max; offset += PAGE) {
+    const page = await fetchPage(PAGE, offset);
+    all.push(...page);
+    if (page.length < PAGE) return all;
   }
-}
-function checkValue(typeName, value, path) {
-  const fields = INPUT_FIELDS[typeName];
-  if (!fields) return;
-  if (Array.isArray(value)) {
-    value.forEach((v, i) => checkValue(typeName, v, `${path}[${i}]`));
-    return;
-  }
-  if (typeof value !== "object") return;
-  for (const [key, inner] of Object.entries(value)) {
-    if (!(key in fields)) {
-      const near = Object.keys(fields).filter(
-        (f) => f.replace(/_/g, "").includes(key.replace(/_/g, "").slice(0, 5).toLowerCase())
-      );
-      throw new HeroError(
-        `${typeName} hat kein Feld '${key}' (bei ${path}).` + (near.length ? ` Gemeint: ${near.slice(0, 4).join(", ")}?` : "")
-      );
-    }
-    const nestedType = fields[key];
-    if (nestedType && inner !== null && inner !== void 0) {
-      checkValue(nestedType, inner, `${path}.${key}`);
-    }
-  }
+  all.capped = true;
+  return all;
 }
 
 // servers/hero/src/tenant.ts
@@ -616,7 +98,7 @@ async function discoverConfig(hero) {
     fetchedAt: Date.now()
   };
 }
-var TTL_SECONDS = 60 * 60 * 12;
+var TTL_SECONDS = 60 * 10; // short, so a new document type or calendar category is known soon
 async function getConfig(kv, hero, apiKey) {
   const cacheKey = `cfg:${(await sha256hex(apiKey)).slice(0, 32)}`;
   const cached = await kv.get(cacheKey, "json");
@@ -677,6 +159,19 @@ var clamp = (n, def) => Math.min(MAX_LIMIT, Math.max(1, Number.isFinite(Number(n
 var DELETED_STATUS = 1e3;
 // HERO's document "value" is net, while payments are gross: what is owed is value + vat.
 var gross = (doc) => Math.round(((doc?.value ?? 0) + (doc?.vat ?? 0)) * 100) / 100;
+/** Every invoice of the company, newest first, page by page. */
+function invoiceDocs(ctx) {
+  const t = invoiceTypeIds(ctx.cfg);
+  return allPages(async (n, o) => (await ctx.hero.gql(
+    `query ($t: [Int], $n: Int, $o: Int) {
+       customer_documents(document_type_ids: $t, last: $n, offset: $o, orderBy: "date") {
+         id nr value vat date status_code status_name project_match_id
+         contact { id full_name company_name email }
+         customer_document_booking { is_open status_name due_date paid_date balance
+           payments { id value paid_date } } } }`,
+    { t: t.length ? t : null, n, o }
+  )).customer_documents ?? []);
+}
 function invoiceTypeIds(cfg) {
   if (cfg.invoiceTypeIds?.length) return cfg.invoiceTypeIds;
   const ids = /* @__PURE__ */ new Set();
@@ -728,21 +223,17 @@ var readTools = [
       if (Number.isNaN(today.getTime())) throw new Error("stichtag muss 'YYYY-MM-DD' sein.");
       const start = today.toISOString().slice(0, 10);
       const end = new Date(today.getTime() + 7 * 864e5).toISOString().slice(0, 10);
-      const typeIds = invoiceTypeIds(ctx.cfg);
       const d = await ctx.hero.gql(
-        `query ($t: [Int], $s: DateTime, $e: DateTime) {
-           rechnungen: customer_documents(document_type_ids: $t, last: 100, orderBy: "date") {
-             id nr value vat date status_code status_name
-             contact { full_name company_name }
-             customer_document_booking { is_open due_date balance payments { value paid_date } } }
+        `query ($s: DateTime, $e: DateTime) {
            termine: calendar_events(start: $s, end: $e, first: 50) {
              id title start end all_day category { name }
              project_match { id project_nr name } }
            auftraege: field_service_jobs(status: [0, 100], first: 50) {
              id display_nr title status_code status_name start end
              customer { full_name company_name } } }`,
-        { t: typeIds.length ? typeIds : null, s: `${start}T00:00:00Z`, e: `${end}T23:59:59Z` }
+        { s: `${start}T00:00:00Z`, e: `${end}T23:59:59Z` }
       );
+      d.rechnungen = await invoiceDocs(ctx);
       const offen = (d.rechnungen ?? []).filter((r) => r.status_code !== DELETED_STATUS).map((r) => {
         const b = r.customer_document_booking;
         const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
@@ -879,7 +370,7 @@ var readTools = [
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
         `query ($s: String, $n: Int) {
-           contacts(search: $s, first: $n, show_deleted: false) {
+           contacts(search: $s, last: $n, show_deleted: false) {
              id nr full_name first_name last_name company_name email
              phone_mobile phone_home category is_deleted
              address { street zipcode city } } }`,
@@ -962,18 +453,25 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const d = await ctx.hero.gql(
-        `query ($s: String, $n: Int) {
-           supply_product_versions(search: $s, first: $n) {
-             product_id nr base_price list_price vat_percent price_quantity is_deleted
-             base_data { name description unit_type manufacturer ean category }
-             stock_materials { id total_stock min_stock unit_type } } }`,
-        // HERO has no show_deleted here and counts deleted articles into "first": fetch the most HERO
-        // allows and cut after filtering, so deleted ones cannot crowd out the live ones.
-        { s: args.search_term || null, n: MAX_LIMIT }
-      );
+      // HERO has no show_deleted here and lists deleted articles too: read page after page until
+      // enough live ones are found, so deleted ones (a replaced catalogue) cannot hide them.
+      const want = clamp(args.limit, 25);
+      const live = [];
+      for (let offset = 0; live.length < want && offset < 5000; offset += PAGE) {
+        const d = await ctx.hero.gql(
+          `query ($s: String, $n: Int, $o: Int) {
+             supply_product_versions(search: $s, first: $n, offset: $o) {
+               product_id nr base_price list_price vat_percent price_quantity is_deleted
+               base_data { name description unit_type manufacturer ean category }
+               stock_materials { id total_stock min_stock unit_type } } }`,
+          { s: args.search_term || null, n: PAGE, o: offset }
+        );
+        const page = d.supply_product_versions ?? [];
+        live.push(...page.filter((a) => !a.is_deleted));
+        if (page.length < PAGE) break;
+      }
       return {
-        artikel: (d.supply_product_versions ?? []).filter((a) => !a.is_deleted).slice(0, clamp(args.limit, 25)).map((a) => ({
+        artikel: live.slice(0, want).map((a) => ({
           product_id: a.product_id,
           nr: a.nr,
           name: a.base_data?.name ?? null,
@@ -1124,9 +622,9 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const d = await ctx.hero.gql(
-        `query ($p: Int, $s: Date, $e: Date) {
-           tracking_times(project_match_id: $p, start: $s, end: $e, first: 200,
+      const zeiten = await allPages(async (n, o) => (await ctx.hero.gql(
+        `query ($p: Int, $s: Date, $e: Date, $n: Int, $o: Int) {
+           tracking_times(project_match_id: $p, start: $s, end: $e, first: $n, offset: $o,
                           show_all_partners: true, orderBy: "start") {
              id start end duration_in_seconds comment status_code
              partner { id full_name }
@@ -1134,10 +632,11 @@ var readTools = [
         {
           p: req(args, "project_match_id"),
           s: args.start || null,
-          e: args.end || null
+          e: args.end || null,
+          n,
+          o
         }
-      );
-      const zeiten = d.tracking_times ?? [];
+      )).tracking_times ?? []);
       const sekunden = zeiten.reduce((s, t) => s + (t.duration_in_seconds ?? 0), 0);
       return {
         zeiten,
@@ -1157,17 +656,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const typeIds = invoiceTypeIds(ctx.cfg);
-      const d = await ctx.hero.gql(
-        `query ($t: [Int]) {
-           customer_documents(document_type_ids: $t, last: 200, orderBy: "date") {
-             id nr value vat date status_code status_name
-             project_match_id
-             contact { id full_name company_name email }
-             customer_document_booking { is_open status_name due_date paid_date balance
-               payments { id value paid_date } } } }`,
-        { t: typeIds.length ? typeIds : null }
-      );
+      const d = { customer_documents: await invoiceDocs(ctx) };
       const now = Date.now();
       // HERO's own is_open wins, as in dashboard: an invoice set to "Bezahlt" without a recorded payment is not open.
       const posten = (d.customer_documents ?? []).filter((r) => r.status_code !== DELETED_STATUS && r.customer_document_booking?.is_open !== false).map((r) => {
@@ -1194,7 +683,8 @@ var readTools = [
       return {
         anzahl: posten.length,
         summe: Math.round(posten.reduce((s, r) => s + r.restbetrag, 0) * 100) / 100,
-        posten
+        posten,
+        ...(d.customer_documents.capped ? { hinweis: "Nur die neuesten 5000 Rechnungen wurden gepr\xFCft; \xE4ltere offene Posten k\xF6nnen fehlen." } : {})
       };
     }
   },
@@ -1762,15 +1252,14 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
       const pm = req(args, "project_match_id");
-      const d = await ctx.hero.gql(
-        `query ($p: Int, $s: Date, $e: Date) {
-           tracking_times(project_match_id: $p, start: $s, end: $e, first: 200,
+      const zeiten = await allPages(async (n, o) => (await ctx.hero.gql(
+        `query ($p: Int, $s: Date, $e: Date, $n: Int, $o: Int) {
+           tracking_times(project_match_id: $p, start: $s, end: $e, first: $n, offset: $o,
                           show_all_partners: true, orderBy: "start") {
-             id start end duration_in_seconds comment
+             id start end duration_in_seconds comment status_code
              partner { full_name } } }`,
-        { p: pm, s: args.date_from || null, e: args.date_to || null }
-      );
-      const zeiten = d.tracking_times ?? [];
+        { p: pm, s: args.date_from || null, e: args.date_to || null, n, o }
+      )).tracking_times ?? []).then((all) => all.filter((t) => t.status_code !== 500)); // 500 = deleted
       if (!zeiten.length) {
         throw new HeroError(
           `F\xFCr Projekt ${pm} sind im Zeitraum keine Zeiten erfasst \u2014 es gibt nichts zu drucken.`
@@ -2287,11 +1776,18 @@ async function loadFile(args) {
     throw new HeroError("Genau eins angeben: url ODER content_base64.");
   }
   if (hasUrl) {
+    if (!/^https:\/\//i.test(String(args.url))) throw new HeroError("url muss mit https:// beginnen.");
     const res = await fetch(String(args.url));
-    if (!res.ok) throw new HeroError(`Datei nicht ladbar: HTTP ${res.status} von ${args.url}`);
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > 2e7) throw new HeroError("Datei gr\xF6\xDFer als 20 MB.");
-    return { blob: new Blob([buf]), filename };
+    if (!res.ok || !res.body) throw new HeroError(`Datei nicht ladbar: HTTP ${res.status} von ${args.url}`);
+    // Stop reading at the limit instead of loading whatever size the address serves.
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.byteLength;
+      if (size > 2e7) throw new HeroError("Datei gr\xF6\xDFer als 20 MB.");
+      chunks.push(chunk);
+    }
+    return { blob: new Blob(chunks), filename };
   }
   const raw = String(args.content_base64).replace(/^data:[^,]*,/, "");
   let bin;
@@ -2313,23 +1809,27 @@ async function leadUpload(ctx, blob, filename, field) {
   form.set("address[zipcode]", "20095");
   form.set("project_match[comment]", `Datei-Upload: ${filename}`);
   form.set(field, blob, filename);
-  const res = await ctx.hero.leadMultipart(form);
-  if (res?.status !== "success") {
-    throw new HeroError(`Upload fehlgeschlagen: ${JSON.stringify(res).slice(0, 300)}`);
-  }
-  // HERO used to keep lead files as loose file_uploads; now it files them as a document of the
-  // inbox project. Look in both places, and only at this file name, so parallel uploads don't mix.
-  let uploads = [];
-  for (let attempt = 0; attempt < 3 && !uploads.length; attempt++) {
-    await sleep(2e3);
+  const inboxFiles = async () => {
     const d = await ctx.hero.gql(
       `query { contacts(search: "upload-inbox@example.com", first: 1) {
          project_matches { file_uploads(first: 50) { uuid filename created }
            customer_documents { file_upload { uuid filename created } } } } }`
     );
-    uploads = (d.contacts?.[0]?.project_matches ?? [])
+    return (d.contacts?.[0]?.project_matches ?? [])
       .flatMap((pm) => [...(pm.file_uploads ?? []), ...(pm.customer_documents ?? []).map((c) => c.file_upload)])
-      .filter((f) => f?.uuid && f.filename === filename);
+      .filter((f) => f?.uuid);
+  };
+  // What is there already: an earlier file of the same name must never be taken for the new one.
+  const before = new Set((await inboxFiles()).map((f) => f.uuid));
+  const res = await ctx.hero.leadMultipart(form);
+  if (res?.status !== "success") {
+    throw new HeroError(`Upload fehlgeschlagen: ${JSON.stringify(res).slice(0, 300)}`);
+  }
+  // HERO files a lead upload as a document of the inbox project, a moment after the call returns.
+  let uploads = [];
+  for (let attempt = 0; attempt < 3 && !uploads.length; attempt++) {
+    await sleep(2e3);
+    uploads = (await inboxFiles()).filter((f) => f.filename === filename && !before.has(f.uuid));
   }
   if (!uploads.length) throw new HeroError("Upload gemeldet, aber keine Datei auffindbar.");
   uploads.sort((a, b) => String(b.created).localeCompare(String(a.created)));
@@ -2338,4 +1838,4 @@ async function leadUpload(ctx, blob, filename, field) {
 
 
 export const domainTools = [...readTools, ...writeTools];
-export { checkVariables, getConfig, gross, resolveDocumentType };
+export { allPages, getConfig, gross, resolveDocumentType };

@@ -1,5 +1,5 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
-import { checkVariables, domainTools, getConfig } from "./domain";
+import { domainTools, getConfig } from "./domain";
 import { z } from "zod";
 import { argName, buildQuery, coerceVariables, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
 
@@ -17,15 +17,20 @@ export type Role = "read" | "write" | "admin";
 const BLOCKED = new Set(["delete_company_account", "set_user_password"]);
 // Final or outward-facing: deleting, sending e-mail, sharing data with other systems, approving, status transitions.
 // project_export: HERO e-mails every export, so it leaves HERO like send_mail does.
-const FINAL_NAME = /delete|remove|send_mail|project_export|webhook|share_link|transition_|approve/i;
+// Account-level: the company's bank details on every invoice, the API user's login, employee logins,
+// and deciding on absences.
+const FINAL_NAME =
+  /delete|remove|send_mail|project_export|webhook|share_link|transition_|approve|update_company|update_user_data|(add|update)_partner$|ChangeAbsenceStatus/i;
 
-/** Also final: a normal update that sets delete / is_deleted (HERO's soft delete), at any depth. */
+/** Also final: a normal update that soft-deletes, at any depth. */
 const setsDelete = (v: unknown): boolean =>
   !!v &&
   typeof v === "object" &&
   Object.entries(v).some(
     ([k, x]) =>
-      ((k === "delete" || k === "is_deleted") && (x === true || x === "true")) ||
+      // HERO's soft deletes: delete / is_deleted / deleted: true (calendar events), status: "deleted" (absences).
+      ((k === "delete" || k === "is_deleted" || k === "deleted") && (x === true || x === "true")) ||
+      (k === "status" && x === "deleted") ||
       // HERO deletes a tracked time by status: "500 = deleted" (Employees_TrackingTimeInput.status_code).
       (k === "tracking_time" && !!x && typeof x === "object" && Number((x as { status_code?: unknown }).status_code) === 500) ||
       setsDelete(x),
@@ -38,7 +43,6 @@ const SEARCH_ARGS = ["search", "search_term", "searchTerm", "query", "q", "term"
 // "last" first: with it (and offset) HERO pages from the newest entries, which is what people look for.
 const LIMIT_ARGS = ["last", "first", "limit", "take", "per_page"];
 const OFFSET_ARGS = ["offset", "skip"];
-const ID_ARGS = ["ids", "id"];
 
 // Claude Code refuses tool results over 25,000 tokens by default; stay well below.
 const MAX_OUTPUT = 60_000;
@@ -99,27 +103,32 @@ interface Page {
 
 const isPage = (d: unknown): d is Page => !!d && typeof d === "object" && Array.isArray((d as Page).items);
 
-/** Serialize within MAX_OUTPUT. Lists lose whole items from the end (and say where to continue), so the JSON stays valid. */
-function fit(data: unknown): string {
+/**
+ * Serialize within MAX_OUTPUT. The answer's list (a page's items, or a domain tool's "kontakte",
+ * "dokumente" …) loses whole entries from the end and says so, so the JSON stays valid.
+ */
+export function fit(data: unknown): string {
   const text = JSON.stringify(data);
   if (text.length <= MAX_OUTPUT) return text;
-  if (isPage(data)) {
-    // Measure each item once (linear, so 200 big items stay cheap on Worker CPU) and keep what fits.
-    let budget = MAX_OUTPUT - 500; // room for the page fields around the items
+  const obj = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
+  const key = obj && Object.keys(obj).find((k) => Array.isArray(obj[k]));
+  if (obj && key) {
+    const list = obj[key] as unknown[];
+    // Measure each entry once (linear, so 200 big entries stay cheap on Worker CPU) and keep what fits.
+    let budget = MAX_OUTPUT - 500 - (text.length - JSON.stringify(list).length); // 500: room for the note
     let n = 0;
-    for (const item of data.items) {
+    for (const item of list) {
       budget -= JSON.stringify(item).length + 1;
       if (budget < 0) break;
       n++;
     }
     if (n > 0)
       return JSON.stringify({
-        ...data,
-        items: data.items.slice(0, n),
-        returned: n,
-        has_more: true,
-        next_offset: data.offset + n,
-        note: "Answer was too long, so it was shortened. Continue with next_offset or use a smaller limit.",
+        ...obj,
+        [key]: list.slice(0, n),
+        ...(isPage(data)
+          ? { returned: n, has_more: true, next_offset: data.offset + n, note: "Answer was too long, so it was shortened. Continue with next_offset or use a smaller limit." }
+          : { note: `Answer was too long: only the first ${n} of ${list.length} "${key}" are shown. Use a smaller limit or a narrower search.` }),
       });
   }
   return `${text.slice(0, MAX_OUTPUT)}\n… [cut at ${MAX_OUTPUT} characters; ask for fewer items]`;
@@ -283,12 +292,18 @@ interface DomainTool {
   handler: (args: unknown, ctx: unknown) => Promise<unknown>;
 }
 
+/** "1.250": 1250 (German) or 1.25? Not guessed, least of all for prices: it stays text, and validation asks for a number. */
+export const AMBIGUOUS_NUMBER = /^\d{1,3}(\.\d{3})+$/;
+
 /** Numbers sent as text ("7023369", "2,5") become numbers where the JSON schema asks for one, and the other way round. */
 export function numbersFromText(schema: any, v: unknown): unknown {
   if (schema?.type === "string" && typeof v === "number") return String(v);
   if (schema?.type === "integer" || schema?.type === "number") {
-    const n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : NaN;
-    return typeof v === "string" && v.trim() !== "" && !Number.isNaN(n) ? n : v;
+    if (typeof v !== "string" || v.trim() === "" || AMBIGUOUS_NUMBER.test(v.trim())) return v;
+    const t = v.trim();
+    // With a comma it is German notation: dots group thousands ("1.234,56").
+    const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+    return Number.isNaN(n) ? v : n;
   }
   if (schema?.type === "array" && Array.isArray(v)) return v.map((x) => numbersFromText(schema.items, x));
   if (schema?.properties && v && typeof v === "object" && !Array.isArray(v))
@@ -348,7 +363,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
   const domainContext = () =>
     (context ??= (async () => {
       const h = {
-        gql: (q: string, v: Record<string, unknown> = {}) => (checkVariables(q, v), hero.gql(q, v)),
+        gql: (q: string, v: Record<string, unknown> = {}) => hero.gql(q, v),
         lead: (body: Record<string, unknown>) => hero.lead(body),
         leadMultipart: (form: FormData) => hero.lead(form),
       };

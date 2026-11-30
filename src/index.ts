@@ -77,7 +77,8 @@ const html = (body: string, headers: Headers, status = 200) => {
  * answers with it. They then work with that key and the write role (create and change, no deletes).
  */
 async function ownKeyUser(env: Env, key: string): Promise<string | undefined> {
-  if (key.length < 20 || /\s/.test(key)) return undefined;
+  // Not what looks like one of our access codes (22 URL-safe characters): a mistyped code must not be sent to HERO.
+  if (key.length < 20 || /\s/.test(key) || /^[\w-]{22}$/.test(key)) return undefined;
   try {
     const d = await new Hero(env.HERO_URL, key).query("query { company { name } user { email } }");
     return `${d.user?.email ?? "HERO-Nutzer"} (${d.company?.name ?? "eigener Schlüssel"})`;

@@ -232,7 +232,17 @@ async function main() {
   console.error = () => {};
   const schema = await new Hero(URL_, KEY!).schema();
   await readFixtures(schema);
-  const projectIds = async () => ((await tool("graphql_query", { query: "{ project_matches(first: 1000) { id } }" })).data?.project_matches ?? []).map((p: any) => p.id as number);
+  if (!READS_ONLY) {
+    // The full run creates and deletes data: it only starts when told which company is the test account.
+    const company = (await tool("status")).data?.company;
+    if (!company || process.env.HERO_TEST_ACCOUNT !== company)
+      throw new Error(`The full check changes data. To confirm that "${company}" is a test account, set HERO_TEST_ACCOUNT to exactly that name.`);
+  }
+  // Only projects of the check's own test customers (all @example.com) count as its own.
+  const projectIds = async () =>
+    ((await tool("graphql_query", { query: "{ project_matches(first: 1000) { id customer { email } } }" })).data?.project_matches ?? [])
+      .filter((p: any) => p.customer?.email?.endsWith("@example.com"))
+      .map((p: any) => p.id as number);
   const before = new Set(READS_ONLY ? [] : await projectIds());
   if (!READS_ONLY) await mutationCases(schema);
   await readFixtures(schema); // writes may have created what the reads need

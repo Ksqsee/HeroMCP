@@ -388,6 +388,8 @@ export async function toolCases(readsOnly: boolean) {
     if (art.data?.product_id) await write("update_supply_product_version", { supply_product_version: { product_id: art.data.product_id, is_deleted: true, base_data: { name: "MCP-Check Tool-Artikel" } } });
     if (job.data?.id) await write("update_field_service_job", { job: { id: job.data.id, status_code: 1000 } });
     if (customerId) await write("update_contact", { contact: { id: customerId, is_deleted: true } });
+    const lead = (await gql(`{ contacts(search: "mcp-check-lead@example.com", last: 1, show_deleted: false) { id } }`)).contacts?.[0]?.id;
+    if (lead) await write("update_contact", { contact: { id: lead, is_deleted: true } });
   }
 
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });

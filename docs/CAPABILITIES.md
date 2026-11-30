@@ -37,7 +37,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_write` | (id as text) object with 12 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
 | ✅ | `list_calendar` | termine → list of 1 |
-| ✅ | `list_customers` | kontakte → list of 2 |
+| ✅ | `list_customers` | kontakte → list of 1 |
 | ✅ | `list_documents` | object with 2 fields |
 | ✅ | `list_documents (all projects)` | object with 2 fields |
 | ✅ | `list_jobs` | auftraege → list of 1 |

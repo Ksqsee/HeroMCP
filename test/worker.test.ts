@@ -353,6 +353,12 @@ describe("writes", () => {
       { write: "delete_contact", arguments: { id: 7 } },
       { write: "update_contact", arguments: { contact: { id: 7, is_deleted: true } } },
       { write: "update_tracking_time", arguments: { tracking_time: { id: 1, status_code: "500" } } },
+      // Other ways HERO soft-deletes, and account-level operations.
+      { write: "update_calendar_event", arguments: { calendar_event: { id: 1, deleted: true } } },
+      { write: "update_absence", arguments: { absence: { id: 1, status: "deleted" } } },
+      { write: "update_company", arguments: { data: { iban: "DE00" } } },
+      { write: "update_user_data", arguments: { user_data: { email: "x@example.com" } } },
+      { write: "add_partner", arguments: { partner: {} } },
     ]) {
       const r = await tool(access_token, "hero_write", args);
       expect(r.text).toContain("needs the admin role");
@@ -439,6 +445,19 @@ describe("HERO's quirks", () => {
     expect(writes[1].query).not.toMatch(/\bnr\b/);
   });
 
+  it("a write HERO does not answer is reported as unclear, not as 'try again'", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    hero.respond = (body) => {
+      if (body.query.startsWith("mutation")) throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      return undefined;
+    };
+    const r = await tool(access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu" } } });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("unclear whether the change was made");
+    expect(r.text).not.toMatch(/^.*Try again/);
+  });
+
   it("known HERO pitfalls are explained before anything is sent", async () => {
     await asRole("write");
     const { access_token } = await signIn();
@@ -480,6 +499,13 @@ describe("own HERO key", () => {
     const names = (await mcp(access_token, "tools/list")).body.result.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["hero_write", "create_offer", "record_payment"]));
     expect(names).not.toContain("hero_delete");
+  });
+
+  it("a mistyped access code is never sent to HERO as if it were a key", async () => {
+    const login = await openLogin();
+    const before = hero.calls.length;
+    expect((await submit(login, "A".repeat(22))).status).toBe(401);
+    expect(hero.calls.length).toBe(before);
   });
 
   it("a key HERO does not accept is refused like a wrong code", async () => {
