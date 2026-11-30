@@ -408,7 +408,7 @@ export async function toolCases(readsOnly: boolean) {
     if (lead.data?.customer_id) await write("update_contact", { contact: { id: lead.data.customer_id, is_deleted: true } }).catch(() => {});
     const inv = offer.data?.document_id ? await check("create_invoice_from_offer", { offer_document_id: offer.data.document_id, project_match_id: pm }, (d) => d?.document_id) : undefined;
     if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id }, (d) => d?.restbetrag === 0, "(no amount: pays the rest)");
-    if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id }, (d) => d?.storniert === inv.data.nr);
+    if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id, confirm_paid: true }, (d) => d?.storniert === inv.data.nr, "(paid invoice: needs confirm_paid)");
     const ls = await check("create_document", { project_match_id: pm, doc_type: "lieferschein", positions: [{ name: "MCP-Check", unit: "Stk", quantity: 1, unit_price: 1 }] }, (d) => d?.document_id);
     await check("log_time", { project_match_id: pm, start: `${day(-3)}T18:00`, hours: 1.5, comment: "MCP-Check", employee: me, confirm_duplicate: true }, (d) => d?.stunden === 1.5, "(local time, hours, employee)");
     const rc = await check("create_receipt", { supplier: "MCP-Check Lieferant GmbH", number: "MCP-CHECK-ER-T", gross: "238", description: "MCP-Check" }, (d) => d?.netto === 200 && d?.brutto === 238);

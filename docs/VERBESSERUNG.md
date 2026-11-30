@@ -45,3 +45,33 @@ Baustellen-Adresse, Fotos, Teil-Lieferschein.
 
 **Offen:** Belege als Kosten in der Projektakte; Zeitkategorie bei log_time wählbar;
 Fotos mit Schreibrolle brauchen die genaue Adresse der Foto-Quelle in `UPLOAD_HOSTS`.
+
+## Runde 2 (01.12.2026, Version 4.0.1)
+
+**Blickwinkel:** Büro-Tag mit schlampigen, sich ändernden Ansagen (Admin); dritter Angriffstest
+auf die neuen Werkzeuge (Lese- und Schreibrolle, ohne Quellcode); 83 neue automatische Tests der
+Geld- und Planungsregeln gegen ein nachgebautes HERO.
+
+**Angriffstest:** Alle Rollen-Grenzen hielten, alle früheren Lücken blieben zu. Ein Befund (niedrig).
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Ein Abschlag galt als schon abgezogen, wenn seine Nummer in einer anderen Nummer oder einem Datum vorkam ("11" in "20.11.2026"); der Kunde hätte ihn doppelt bezahlt (von den neuen Tests gefunden) | genauer Vergleich der Rechnungsnummer |
+| hoch | copy_offer rechnete neue Positionen netto, auch wenn das Angebot brutto gebaut war (787 € zu teuer im Test) | `prices_are_gross` in copy_offer; die Antwort nennt, wie gerechnet wurde |
+| hoch | Ein Datum, das es nicht gibt (31.02.), rutschte still auf den 3. März | wird abgelehnt |
+| mittel | cancel_invoice warnte erst nach dem Storno, dass schon Geld eingegangen ist | fragt vorher (`confirm_paid`) |
+| mittel | Zweite Abschlagsrechnung ohne Hinweis auf die erste (40 % + 30 %) | Antwort nennt frühere Abschläge und den berechneten Anteil |
+| mittel | Angebot löschbar, obwohl sich Rechnungen darauf beziehen | abgelehnt |
+| mittel | Kunde löschen: kein Hinweis auf Geld, das auf stornierte Rechnungen eingegangen ist | Antwort nennt den zu erstattenden Betrag |
+| niedrig | Zahlung vor dem Rechnungsdatum; Zeitbuchung ohne Namen ging kommentarlos auf den Schlüsselinhaber; Überschneidung über Mitternacht; Rabatt über 100 % | abgelehnt bzw. Hinweis |
+| niedrig | Protokoll im Test-Werkzeug immer leer | lag am Test-Werkzeug (kein dauerhafter Speicher); behoben, live funktionierte es |
+
+**Bewusst nicht gemacht:**
+- Überzahlung und Vorauszahlung in bar: HEROs Schnittstelle kennt weder Zahlungsart noch Guthaben.
+- Ein Storno lässt sich nicht zurücknehmen; eine neue Rechnung bekommt eine neue Nummer.
+- "Gelöscht" heißt in HERO: aus den Listen entfernt; die Daten bleiben über ihre id lesbar. Die
+  Antwort sagt das jetzt.
+
+**Offen:** eigener Standardtext und Zusatztext können sich widersprechen (z. B. Gültigkeit 4
+gegen 6 Wochen): die Vorlage in HERO anpassen. Eine volle Rechnung zu einer älteren
+Angebotsversion sperrt die Rechnung zur neuen Version nicht.

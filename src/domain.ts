@@ -371,6 +371,10 @@ function openPartials(docs) {
   // match "RE-112" or the date "20.11.2026".
   return invoices.filter((x) => isPartial(x) && !deducted.some((name) => name.includes(`Abschlagsrechnung ${x.nr} vom `)));
 }
+/** A deleted offer has no positions worth copying; a rejected one may be revised. */
+function liveOfferForCopy(offer) {
+  if (offer.status_code === DELETED_STATUS) throw new HeroError(`${offer.nr} ist gel\xF6scht.`);
+}
 /** Refuses work on an offer that was rejected, replaced or deleted. */
 function liveOffer(offer) {
   if (offer.status_code === DELETED_STATUS) throw new HeroError(`${offer.nr} ist gel\xF6scht.`);
@@ -2547,6 +2551,7 @@ var writeTools = [
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
 
+      if (args.discount_percent != null && !(args.discount_percent >= 0 && args.discount_percent < 100)) throw new HeroError("discount_percent muss zwischen 0 und unter 100 liegen.");
       const pos = await positionActions(ctx, args.positions, args.prices_are_gross);
       if (args.discount_percent) pos.expectedGross = null;
       actions.push(...pos);
@@ -2839,6 +2844,8 @@ var writeTools = [
       const data = draftData(old);
       const all = docPositions(data);
       if (!all.length) throw new HeroError(`${old.nr} hat keine ver\xF6ffentlichten Positionen.`);
+      if (args.discount_percent != null && !(args.discount_percent >= 0 && args.discount_percent < 100)) throw new HeroError("discount_percent muss zwischen 0 und unter 100 liegen.");
+      liveOfferForCopy(old);
       const drop = new Set((args.remove_positions ?? []).map(Number));
       const unknown = [...drop].filter((n) => !all.some((x) => x.pos === n));
       if (unknown.length) throw new HeroError(`${old.nr} hat keine Position ${unknown.join(", ")}. Vorhanden: ${all.map((x) => `${x.pos} '${x.name}'`).join(", ")}.`);

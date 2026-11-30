@@ -14,7 +14,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `approve_receipt` | object with 7 fields |
 | ✅ | `cancel_invoice` | (clean-up) object with 10 fields |
 | ✅ | `cancel_invoice` | (clean-up) object with 10 fields |
-| ✅ | `cancel_invoice` | object with 10 fields |
+| ✅ | `cancel_invoice` | (paid invoice: needs confirm_paid) object with 10 fields |
 | ✅ | `copy_offer` | object with 13 fields |
 | ✅ | `create_article` | object with 6 fields |
 | ✅ | `create_checklist` | object with 5 fields |
@@ -28,7 +28,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_offer` | (gross prices) object with 9 fields |
 | ✅ | `create_offer` | (from the catalogue) object with 10 fields |
 | ✅ | `create_order_confirmation` | object with 11 fields |
-| ✅ | `create_partial_invoice` | object with 13 fields |
+| ✅ | `create_partial_invoice` | object with 14 fields |
 | ✅ | `create_project` | object with 6 fields |
 | ✅ | `create_receipt` | object with 12 fields |
 | ✅ | `create_reminder` | object with 8 fields |
@@ -46,13 +46,13 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `get_document` | object with 16 fields |
 | ✅ | `get_job` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
-| ✅ | `get_project` | (id as text) object with 16 fields |
+| ✅ | `get_project` | (id as text) object with 18 fields |
 | ✅ | `get_schedule` | object with 2 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 3 |
+| ✅ | `list_calendar` | termine → list of 1 |
 | ✅ | `list_changes` | aenderungen → list of 0 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 3 fields |
