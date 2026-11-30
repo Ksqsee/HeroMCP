@@ -143,6 +143,7 @@ var DISCOVERY = `query {
   document_types(show_deleted: false) { id name base_type is_active }
   all_document_types: document_types(show_deleted: true) { id base_type }
   calendar_event_categories(show_deleted: false) { id name }
+  resources(show_deleted: false) { id name }
 }`;
 async function discoverConfig(hero) {
   const d = await hero.gql(DISCOVERY);
@@ -192,6 +193,8 @@ async function discoverConfig(hero) {
     invoiceTypeIds: (d.all_document_types ?? []).filter((t) => t.base_type === "invoice").map((t) => t.id),
     calendarCategoryNames: (d.calendar_event_categories ?? []).map((c) => c.name),
     // An employee has two ids in HERO: the partner id (appointments, times, jobs) and the user id (tasks).
+    resources: (d.resources ?? []).filter((r) => r.name).map((r) => ({ id: r.id, name: r.name })),
+    projectTypes: types.map((t) => ({ name: t.name, standard: t.id === defType?.id, stufen: (t.project_status_steps ?? []).filter((x) => x.is_active !== false).sort((a, b) => (a.status_code ?? 0) - (b.status_code ?? 0)).map((x) => x.name) })),
     employees: (d.company?.partners ?? []).filter((p) => p.full_name).map((p) => ({ partner_id: p.id, user_id: p.user_id, name: p.full_name })),
     partnerId: d.user?.partner?.id ?? null,
     partnerName: d.user?.partner?.full_name ?? d.user?.email ?? "unbekannt",
@@ -200,10 +203,10 @@ async function discoverConfig(hero) {
 }
 var TTL_SECONDS = 60 * 10; // short, so a new document type or calendar category is known soon
 async function getConfig(kv, hero, apiKey) {
-  const cacheKey = `cfg4:${(await sha256hex(apiKey)).slice(0, 32)}`;
+  const cacheKey = `cfg6:${(await sha256hex(apiKey)).slice(0, 32)}`;
   // The key carries the shape's version (bump it when fields are added); an entry of an older shape is ignored.
   const cached = await kv.get(cacheKey, "json");
-  if (cached?.employees && cached.calendarCategoryNames && cached.reversalTypeIds) return cached;
+  if (cached?.employees && cached.calendarCategoryNames && cached.reversalTypeIds && cached.resources && cached.projectTypes) return cached;
   const cfg = await discoverConfig(hero);
   await kv.put(cacheKey, JSON.stringify(cfg), { expirationTtl: TTL_SECONDS });
   return cfg;
@@ -352,9 +355,49 @@ var eventOut = (t) => ({
   projekt: projectLabel(t.project_match),
   project_match_id: t.project_match?.id ?? null,
   ...(t.project_match?.is_deleted ? { projekt_archiviert: true } : {}),
-  mitarbeiter: (t.partners ?? []).map((x) => x.full_name)
+  mitarbeiter: (t.partners ?? []).map((x) => x.full_name),
+  ...(t.resources?.length ? { ressourcen: t.resources.map((x) => x.name) } : {})
 });
-var EVENT_FIELDS = `id title description start end all_day category { name } project_match { id project_nr name is_deleted } partners { full_name }`;
+var EVENT_FIELDS = `id title description start end all_day category { name } project_match { id project_nr name is_deleted } partners { full_name } resources { name }`;
+/** A resource (vehicle, scaffold set, machine) of the company by name. */
+function resource(cfg, wanted) {
+  const list = cfg.resources ?? [];
+  const n = norm(wanted);
+  const hits = list.filter((r) => norm(r.name) === n);
+  const found = hits.length ? hits : list.filter((r) => norm(r.name).includes(n));
+  if (found.length === 1) return found[0];
+  throw new HeroError(`Ressource '${wanted}' ${found.length ? "ist nicht eindeutig" : "gibt es nicht"}. ${list.length ? `Ressourcen: ${list.map((r) => r.name).join(", ")}` : "In HERO sind keine Ressourcen angelegt."}`);
+}
+var WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+var dayName = (iso) => WEEKDAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()];
+var addDays = (iso, n) => new Date(new Date(`${iso}T12:00:00Z`).getTime() + n * 864e5).toISOString().slice(0, 10);
+/**
+ * Everything that occupies people between two days: appointments, jobs, absences, public holidays.
+ * Times are German local time ("YYYY-MM-DD HH:MM"); who = partner ids to narrow to, or null for all.
+ */
+async function occupancy(ctx, from, to, who) {
+  const d = await ctx.hero.gql(
+    `query ($s: DateTime, $e: DateTime, $ds: Date, $de: Date, $u: [Int], $all: Boolean) {
+       calendar_events(start: $s, end: $e, partner_ids: $u, first: 200, orderBy: "start") { ${EVENT_FIELDS} partners { id } }
+       field_service_jobs(start: $s, end: $e, partners: $u, first: 200) { ${JOB_FIELDS} }
+       absences(start: $ds, end: $de, partner_ids: $u, show_all_partners: $all, first: 200) { id start end status type partner { id full_name } }
+       holidays(start: $ds, end: $de) { date name } }`,
+    { s: berlin(from, "00:00:00"), e: berlin(to, "23:59:59"), ds: from, de: to, u: who, all: !who }
+  );
+  const items = [];
+  for (const t of d.calendar_events ?? []) items.push({ art: "Termin", id: t.id, von: local(t.start), bis: local(t.end), ganztags: Boolean(t.all_day), titel: t.title, ...(t.category?.name ? { kategorie: t.category.name } : {}), ...(t.project_match ? { projekt: projectLabel(t.project_match), project_match_id: t.project_match.id } : {}), mitarbeiter: (t.partners ?? []).map((x) => x.full_name), partner_ids: (t.partners ?? []).map((x) => x.id), ...(t.resources?.length ? { ressourcen: t.resources.map((x) => x.name) } : {}) });
+  for (const j of d.field_service_jobs ?? []) {
+    if (!j.start || !j.end || j.status_code === 1000) continue;
+    items.push({ art: "Auftrag", id: j.id, nr: j.display_nr, von: local(j.start), bis: local(j.end), titel: j.title, status: j.status_name, kunde: j.customer?.company_name || j.customer?.full_name || null, ort: j.address ? `${j.address.street ?? ""}, ${j.address.zipcode ?? ""} ${j.address.city ?? ""}`.trim() : null, mitarbeiter: (j.partners ?? []).map((x) => x.full_name), partner_ids: (j.partners ?? []).map((x) => x.id) });
+  }
+  for (const a of d.absences ?? []) {
+    if (["deleted", "rejected", "draft"].includes(a.status)) continue;
+    // Why someone is away (sick, holiday) is their business: only admins see it.
+    items.push({ art: "Abwesenheit", von: `${a.start} 00:00`, bis: `${a.end} 23:59`, ganztags: true, titel: ctx.role === "admin" ? `abwesend (${a.type})` : "abwesend", ...(a.status === "submitted" ? { status: "beantragt, noch nicht genehmigt" } : {}), mitarbeiter: [a.partner?.full_name], partner_ids: [a.partner?.id] });
+  }
+  const holidays = new Map((d.holidays ?? []).map((h) => [h.date, h.name]));
+  return { items: items.sort((a, b) => a.von.localeCompare(b.von)), holidays };
+}
 async function openTasks(ctx, vars) {
   const d = await ctx.hero.gql(
     `query ($p: Int, $d: Boolean, $u: [Int], $n: Int) {
@@ -869,6 +912,112 @@ var readTools = [
       );
       const termine = (d.calendar_events ?? []).map(eventOut);
       return { termine, ...(termine.length >= clamp(args.limit, 100) ? { hinweis: `Die Liste ist bei ${termine.length} Terminen abgeschnitten; den Zeitraum verkleinern.` } : {}) };
+    }
+  },
+  {
+    name: "get_schedule",
+    title: "Einsatzplan",
+    description: "Der Plan f\xFCr einen Zeitraum, Tag f\xFCr Tag: Termine, Auftr\xE4ge, Abwesenheiten und Feiertage zusammen ('was macht Max morgen?', 'wer ist n\xE4chste Woche wo?', 'was steht bei mir an?'). employee f\xFCr einen Mitarbeiter (oder 'ich'), sonst alle. H\xF6chstens 31 Tage. F\xFCr 'wann ist Zeit?' find_free_slots.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: str("Erster Tag 'YYYY-MM-DD'. Default heute."),
+        end: str("Letzter Tag 'YYYY-MM-DD' (einschlie\xDFlich). Default: start + 6 Tage."),
+        employee: str("Nur dieser Mitarbeiter (Name aus status, oder 'ich').")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const from = String(args.start || today()).slice(0, 10);
+      const to = String(args.end || addDays(from, 6)).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HeroError("start und end als 'YYYY-MM-DD', end nicht vor start.");
+      if (addDays(from, 31) < to) throw new HeroError("H\xF6chstens 31 Tage auf einmal.");
+      const who = args.employee ? employee(ctx, args.employee) : null;
+      const { items, holidays } = await occupancy(ctx, from, to, who ? [who.partner_id] : null);
+      const tasks = await openTasks(ctx, { p: null, d: false, u: who?.user_id ? [who.user_id] : null, n: 200 }).catch(() => []);
+      const tage = [];
+      for (let day = from; day <= to; day = addDays(day, 1)) {
+        const here = items.filter((x) => x.von.slice(0, 10) <= day && x.bis.slice(0, 10) >= day).map(({ partner_ids, ...x }) => x);
+        const due = tasks.filter((t) => String(t.faellig ?? "").slice(0, 10) === day).map((t) => ({ art: "Aufgabe f\xE4llig", id: t.id, titel: t.titel, ...(t.projekt ? { projekt: t.projekt } : {}), ...(t.zugewiesen_an ? { mitarbeiter: [t.zugewiesen_an] } : {}) }));
+        if (!here.length && !due.length && !holidays.has(day)) continue;
+        tage.push({ tag: day, wochentag: dayName(day), ...(holidays.has(day) ? { feiertag: holidays.get(day) } : {}), eintraege: [...here, ...due] });
+      }
+      const overdue = tasks.filter((t) => t.faellig && String(t.faellig).slice(0, 10) < from);
+      return {
+        zeitraum: `${from} bis ${to}`,
+        ...(who ? { mitarbeiter: who.name } : {}),
+        tage,
+        ...(overdue.length ? { aufgaben_ueberfaellig: overdue.map((t) => ({ id: t.id, titel: t.titel, faellig: t.faellig, projekt: t.projekt, zugewiesen_an: t.zugewiesen_an })) } : {}),
+        ...(tage.length ? {} : { hinweis: "In diesem Zeitraum ist nichts geplant." })
+      };
+    }
+  },
+  {
+    name: "find_free_slots",
+    title: "Freie Termine finden",
+    description: "Freie Zeitfenster eines oder mehrerer Mitarbeiter finden ('wann hat Max diese Woche zwei Stunden Zeit?'). Ber\xFCcksichtigt Termine, Auftr\xE4ge, Abwesenheiten, Wochenenden und Feiertage. Bei mehreren Mitarbeitern m\xFCssen alle zugleich frei sein. Arbeitszeit standardm\xE4\xDFig Mo–Fr 7 bis 16 Uhr (day_start/day_end). Danach den gew\xE4hlten Termin mit schedule_appointment oder create_job eintragen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        employees: { type: "array", items: { type: "string" }, description: "Mitarbeiter (Namen aus status, oder 'ich')." },
+        duration_hours: num("Ben\xF6tigte Dauer in Stunden, z. B. 1.5."),
+        start: str("Fr\xFChester Tag 'YYYY-MM-DD'. Default heute."),
+        end: str("Sp\xE4tester Tag 'YYYY-MM-DD'. Default: start + 13 Tage."),
+        day_start: str("Arbeitsbeginn 'HH:MM'. Default 07:00."),
+        day_end: str("Arbeitsende 'HH:MM'. Default 16:00."),
+        include_saturday: bool("Auch samstags. Default false.")
+      },
+      required: ["employees", "duration_hours"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const people = (args.employees ?? []).map((n) => employee(ctx, n));
+      if (!people.length) throw new HeroError("Mindestens einen Mitarbeiter angeben.");
+      const need = Math.round(req(args, "duration_hours") * 60);
+      if (!(need > 0) || need > 24 * 60) throw new HeroError("duration_hours muss zwischen 0 und 24 liegen.");
+      const from = String(args.start || today()).slice(0, 10);
+      const to = String(args.end || addDays(from, 13)).slice(0, 10);
+      if (to < from || addDays(from, 62) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
+      const minutes = (hm, fallback) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm ?? fallback)); if (!m) throw new HeroError("day_start/day_end als 'HH:MM'."); return Number(m[1]) * 60 + Number(m[2]); };
+      const open = minutes(args.day_start, "07:00");
+      const close = minutes(args.day_end, "16:00");
+      if (close - open < need) throw new HeroError("Die Dauer passt nicht in die Arbeitszeit eines Tages.");
+      const ids = people.map((p) => p.partner_id);
+      const { items, holidays } = await occupancy(ctx, from, to, ids);
+      const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      const now = local(new Date().toISOString());
+      const frei = [];
+      const belegt = [];
+      for (let day = from; day <= to && frei.length < 20; day = addDays(day, 1)) {
+        const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
+        if (wd === 0 || (wd === 6 && args.include_saturday !== true) || holidays.has(day)) continue;
+        // busy minutes of this day, of anyone who is needed
+        const busy = items
+          .filter((x) => x.partner_ids.some((i) => ids.includes(i)) && x.von.slice(0, 10) <= day && x.bis.slice(0, 10) >= day)
+          .map((x) => [x.ganztags || x.von.slice(0, 10) < day ? 0 : minutes(x.von.slice(11), "00:00"), x.ganztags || x.bis.slice(0, 10) > day ? 24 * 60 : minutes(x.bis.slice(11), "23:59"), x])
+          .sort((a, b) => a[0] - b[0]);
+        let cursor = Math.max(open, day === now.slice(0, 10) ? Math.ceil((minutes(now.slice(11), "00:00") + 1) / 15) * 15 : open);
+        const windows = [];
+        for (const [a, b] of busy) {
+          if (a - cursor >= need && cursor < close) windows.push([cursor, Math.min(a, close)]);
+          cursor = Math.max(cursor, b);
+        }
+        if (close - cursor >= need) windows.push([cursor, close]);
+        const ok = windows.filter(([a, b]) => b - a >= need);
+        if (ok.length) frei.push({ tag: day, wochentag: dayName(day), frei: ok.map(([a, b]) => `${hm(a)}–${hm(b)}`), fruehester_termin: `${day}T${hm(ok[0][0])}` });
+        else if (busy.length) belegt.push(`${dayName(day)} ${day}: ${busy.slice(0, 3).map(([, , x]) => `${x.art} '${x.titel}'`).join(", ")}`);
+      }
+      return {
+        mitarbeiter: people.map((p) => p.name),
+        dauer_stunden: need / 60,
+        arbeitszeit: `${hm(open)}–${hm(close)}`,
+        freie_tage: frei,
+        ...(belegt.length ? { ausgebucht: belegt.slice(0, 10) } : {}),
+        ...(frei.length ? {} : { hinweis: "Im Zeitraum ist kein passendes Fenster frei. Zeitraum verl\xE4ngern oder Dauer k\xFCrzen." }),
+        annahmen: "Fahrzeiten sind nicht eingerechnet; Arbeitszeit wie angegeben."
+      };
     }
   },
   {
@@ -3062,7 +3211,9 @@ var writeTools = [
         start: str(`Beginn. ${TIME_HINT}`),
         end: str(`Ende. ${TIME_HINT}`),
         category: str("Name der Terminkategorie (die Namen zeigt status)."),
-        employees: { type: "array", items: { type: "string" }, description: "Namen der Teilnehmer (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels." },
+        employees: { type: "array", items: { type: "string" }, description: "Namen der Teilnehmer (die Namen zeigt status, oder 'ich'). Leer = die angemeldete Person, sonst der Inhaber des HERO-Schl\xFCssels." },
+        resources: { type: "array", items: { type: "string" }, description: "Ressourcen f\xFCr den Termin (Fahrzeug, Ger\xFCst, Maschine; Namen zeigt status)." },
+        description: str("Beschreibung / Hinweise zum Termin."),
         confirm_duplicate: DUP
       },
       required: ["project_match_id", "title", "start", "end", "category"],
@@ -3094,6 +3245,8 @@ var writeTools = [
       if (categoryId !== null) event.category_id = categoryId;
       if (args.employees?.length) event.partner_ids = args.employees.map((n) => employee(ctx, n).partner_id);
       else if (defaultPartner(ctx)) event.partner_ids = [defaultPartner(ctx)];
+      if (args.resources?.length) event.resource_ids = args.resources.map((n) => resource(ctx.cfg, n).id);
+      if (args.description) event.description = args.description;
       // The same people at the same time: an exact repeat is refused, an overlap is reported.
       const near = (await ctx.hero.gql(
         `query ($s: DateTime, $e: DateTime, $u: [Int]) { calendar_events(start: $s, end: $e, partner_ids: $u, first: 50) { id title start end project_match_id } }`,

@@ -439,6 +439,9 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           ...(me ? { du_bist: cfg?.employees?.some((e: any) => e.name.toLowerCase() === me.toLowerCase()) ? me : `${me} (ACHTUNG: diesen Mitarbeiter gibt es in HERO nicht; der Verwaltung melden)` } : {}),
           mitarbeiter: cfg?.employees?.map((e: any) => e.name),
           terminkategorien: cfg?.calendarCategoryNames,
+          ...(cfg?.resources?.length ? { ressourcen: cfg.resources.map((r: any) => r.name) } : {}),
+          projektstufen: (cfg?.projectTypes?.find((t: any) => t.standard) ?? cfg?.projectTypes?.[0])?.stufen,
+          ...(cfg?.projectTypes?.length > 1 ? { projekttypen: cfg.projectTypes.map((t: any) => t.name) } : {}),
           dokumenttypen: cfg?.documentTypeNames,
         };
       }),
