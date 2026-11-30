@@ -66,16 +66,16 @@ konnten wir weder mit dem Schema noch mit Ihrer öffentlichen Doku klären:
 
 **Fehler in der API**
 
-15. Einzelne Felder liefern „Internal server error“, während der Rest der Antwort gültig
+12. Einzelne Felder liefern „Internal server error“, während der Rest der Antwort gültig
     ist, z. B. `Documents_SupplyService.is_deleted` (bei `create_supply_service` und
     `new_supply_service`). Bei Mutationen ist das heikel: Die Änderung ist erfolgt, die
     Antwort meldet aber einen Fehler.
-16. `unreadNotifications` liefert `TopNavigationNotification`. Laut Introspection hat der
+13. `unreadNotifications` liefert `TopNavigationNotification`. Laut Introspection hat der
     Typ die Felder `user_id` und `modified`, die Validierung lehnt sie aber ab („Cannot
     query field …“).
-17. `create_document` mit `publish: true` ohne `set_recipient` ergibt nur „Internal server
+14. `create_document` mit `publish: true` ohne `set_recipient` ergibt nur „Internal server
     error“ (intern 422). Eine sprechende Fehlermeldung würde helfen.
-18. Ein Leistungspreis (`net_price_per_unit`) wird ohne `is_fixed_net_price: true` still
+15. Ein Leistungspreis (`net_price_per_unit`) wird ohne `is_fixed_net_price: true` still
     verworfen, die Mutation meldet trotzdem Erfolg.
 
 Vielen Dank!
