@@ -6,7 +6,7 @@ payments, upload files, and, for people allowed to, change and delete anything
 HERO's API offers. It runs as a Cloudflare Worker (`hero-mcp`, listed in the
 mcp-hub), and people connect it in Claude as a connector.
 
-Version 3 merges two servers: the domain tools of the earlier hub `hero-mcp`
+The server (version 4) grew out of two: the domain tools of the earlier hub `hero-mcp`
 (`src/domain.ts`, taken over with fixes, see below) and this repository's roles,
 generic writes and safeguards.
 
@@ -32,7 +32,7 @@ Reading tools reject any GraphQL that is not a `query` before it leaves the Work
 admin) absences and wages. Fetching files from a URL is admin only, except from the hosts in `UPLOAD_HOSTS` (photos of
 web-form requests). Each person is limited to
 120 requests a minute.
-Writes run exactly one HERO operation per call. Two operations are blocked for
+The generic write tools run exactly one HERO operation per call (the everyday tools combine several). Two operations are blocked for
 everyone: `delete_company_account` (deletes the whole HERO account) and
 `set_user_password`.
 
@@ -96,7 +96,7 @@ would store as "unknown". Where HERO quietly ignores a delete (services),
 the tool says so. When HERO fails on a single field of an answer, the write still
 counts as done (it happened) and the answer carries a warning, so Claude does not
 try again and create a duplicate. Lists hide deleted
-entries unless `arguments: { show_deleted: true }` is given. Every write is logged with the person's
+entries unless an admin passes `arguments: { show_deleted: true }`. Every write is logged with the person's
 name (`list_changes`), never the data. Numbers sent as text (`"7023369"`, `"19,90"`)
 are accepted everywhere.
 
@@ -121,7 +121,7 @@ Answers stay small: empty fields are left out, HTML texts become plain text, and
 an answer longer than 60,000 characters (what Claude accepts from a tool) loses
 whole items from the end and says where to continue, so it is always valid
 JSON. HERO's signed public file links (`temporary_url`, valid for about a year)
-are left out; the PDF links that remain need a HERO login. `graphql_query`
+are left out; `download_document` hands out a link that opens without a login for a limited time (an hour at most for the read role). `graphql_query`
 returns exactly what HERO sends.
 
 ## Access

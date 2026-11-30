@@ -38,7 +38,7 @@ const INSTRUCTIONS = (role: Role, me?: string) => `HERO ist die Handwerkersoftwa
   role === "read"
     ? "Diese Anmeldung darf NUR LESEN. Anlegen, Ändern, Buchen, Löschen geht hier nicht; die Werkzeuge dafür gibt es für diese Person nicht. Das der Person so sagen und auf einen Kollegen mit Schreibrecht verweisen."
     : role === "write"
-      ? "Diese Anmeldung darf lesen, anlegen und ändern, aber NICHT löschen, stornieren, freigeben oder E-Mails senden (delete_record, cancel_invoice, approve_receipt und hero_delete gibt es nur für Admins; Termine absagen und Aufgaben entfernen geht). Wird so etwas verlangt: sagen, dass dafür ein Admin-Zugang nötig ist, und nicht auf anderem Weg nachbauen (keine Stornorechnung von Hand, keine Scheinzahlung)."
+      ? "Diese Anmeldung darf lesen, anlegen und ändern, aber NICHT l\xF6schen, stornieren oder freigeben (delete_record, cancel_invoice, approve_receipt und hero_delete gibt es nur f\xFCr Admins; Termine absagen und Aufgaben entfernen geht). E-Mails verschickt dieser Server f\xFCr niemanden. Wird so etwas verlangt: sagen, dass dafür ein Admin-Zugang nötig ist, und nicht auf anderem Weg nachbauen (keine Stornorechnung von Hand, keine Scheinzahlung)."
       : "Diese Anmeldung ist Admin: auch löschen (delete_record), stornieren (cancel_invoice) und Belege freigeben (approve_receipt). Das nur nach einem ausdrücklichen Ja der Person zu genau diesem Vorgang."
 }
 - ${me ? `Die angemeldete Person ist in HERO der Mitarbeiter "${me}": "ich", "mein", "meine Termine" meinen diese Person (employee: "ich").` : `Diese Anmeldung ist keinem HERO-Mitarbeiter zugeordnet: bei "ich", "meine Termine" nach dem Namen fragen (die Namen zeigt status).`}
@@ -430,7 +430,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "4.0.3" }, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", version: "4.0.4" }, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -450,7 +450,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
         );
         const can = {
           read: "nur lesen; anlegen, ändern und löschen geht mit dieser Anmeldung nicht",
-          write: "lesen, anlegen, ändern; löschen, stornieren, freigeben und E-Mails nur mit Admin-Zugang",
+          write: "lesen, anlegen, \xE4ndern; l\xF6schen, stornieren und freigeben nur mit Admin-Zugang",
           admin: "lesen, anlegen, ändern, löschen, stornieren",
         }[role];
         // The company's own settings, which several tools want by name.
@@ -751,7 +751,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_write",
     {
       description:
-        "Notausgang für alles, wofür es kein eigenes Werkzeug gibt: einen beliebigen HERO-Schreibbefehl ausführen, der anlegt oder ändert (z. B. update_contact, update_project_match, create_supply_service). Vorher describe_schema mit dem Namen des Befehls aufrufen; bei Änderungen die id des Eintrags mitgeben. Löschen läuft über hero_delete.",
+        "Notausgang für alles, wofür es kein eigenes Werkzeug gibt: einen beliebigen HERO-Schreibbefehl ausführen, der anlegt oder ändert Für Kontakte, Projekte, Dokumente, Termine, Aufgaben, Zeiten, Aufträge, Artikel und Leistungen immer zuerst die eigenen Werkzeuge nehmen (update_customer, update_project, set_project_stage, create_service …): die prüfen, was dieser Notausgang nicht prüft. Vorher describe_schema mit dem Namen des Befehls aufrufen; bei Änderungen die id des Eintrags mitgeben. Löschen geht nur mit Admin-Zugang.",
       inputSchema: writeInput,
       // Overwrites whatever record it is pointed at: clients should ask before running it.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -765,7 +765,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_delete",
     {
       description:
-        "Löschen und alles, was sich nicht rückgängig machen lässt oder HERO verlässt. Immer zuerst genau sagen, was passiert, und ein klares Ja abwarten. Beispiele: ein Projekt löschen = update_project_match mit { project_match: { id, is_deleted: true } } (HERO archiviert es; es verschwindet aus den Listen); einen Kontakt löschen = update_contact mit { contact: { id, is_deleted: true } }; ein Dokument löschen = delete_document; außerdem send_mail (context: 'customer_document', context_id: Dokument-ID; geht nur, wenn im Betrieb das E-Mail-Konto in HERO eingerichtet ist, sonst meldet HERO 'Benutzername oder Passwort falsch' und nichts wurde verschickt), Projekt-Exporte (HERO verschickt sie per E-Mail), Belege freigeben (Receipt_ApproveReceipt), Statuswechsel von Dokumenten, Firmendaten und Logins. Für andere Befehle vorher describe_schema mit dem Namen aufrufen.",
+        "Notausgang für Admins: HERO-Befehle, die löschen, sich nicht rückgängig machen lassen oder HERO verlassen, soweit es dafür KEIN eigenes Werkzeug gibt. Immer zuerst die eigenen Werkzeuge nehmen, weil nur die vorher prüfen: delete_record (Kontakt, Projekt, Dokument, Artikel, Datei, Zeit, Beleg, Termin, Aufgabe), cancel_invoice (Storno), approve_receipt (Beleg freigeben), set_offer_status (Angebotsstatus). Hier bleibt z. B.: Webhooks, Freigabelinks, Projekt-Exporte (HERO verschickt sie per E-Mail), Firmendaten, Logins, Abwesenheiten entscheiden. Immer zuerst genau sagen, was passiert, und ein klares Ja abwarten; vorher describe_schema mit dem Namen des Befehls aufrufen.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

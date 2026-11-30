@@ -49,7 +49,7 @@ versteht Claude „ich“ und „meine Termine“.
 | Du sagst | Claude macht |
 |---|---|
 | „Angebot: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
-| „Das sind Endpreise inklusive Mehrwertsteuer.“ | Brutto-Angebot, auf den Cent |
+| „Das sind Endpreise inklusive Mehrwertsteuer.“ | Brutto-Angebot, auf den Cent (nur mit frei genannten Positionen; Stammleistungen haben ihren Nettopreis) |
 | „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
 | „Angebot ist raus.“ / „Kunde hat abgesagt.“ | Status am Angebot |
 | „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung, Angebot angenommen |
@@ -94,7 +94,7 @@ Aufträge lassen sich über HEROs Schnittstelle nicht löschen, nur ändern oder
 | „Wann hat Max diese Woche zwei Stunden Zeit?“ | freie Zeitfenster (Mo–Fr 7 bis 16 Uhr, änderbar) |
 | „Termin morgen 9 bis 11 beim Wintergarten, Vor-Ort-Termin, für Max, mit dem Transporter.“ | Termin; Überschneidungen werden gemeldet |
 | „Verschieb den Termin auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin geändert oder abgesagt |
-| „Aufgabe für Anna: Material bestellen bis Freitag.“ / „Ist erledigt.“ | Aufgabe angelegt oder abgehakt |
+| „Aufgabe für Anna am Projekt Wintergarten: Material bestellen bis Freitag.“ / „Ist erledigt.“ | Aufgabe am Projekt angelegt oder abgehakt |
 | „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung; überlappende Zeiten werden abgelehnt |
 | „Wie viele Stunden im November, auf welche Projekte?“ | Summen je Projekt und Mitarbeiter |
 | „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten |
@@ -121,8 +121,8 @@ Die Umsatzzahlen sind eine Auswertung der Rechnungen in HERO, keine Buchführung
 
 ## Gut zu wissen
 
-- **Netto oder brutto:** Claude rechnet netto, wenn du nichts sagst. Sag „brutto“ oder
-  „Endpreis“ dazu, wenn du das meinst.
+- **Netto oder brutto:** Claude rechnet netto, wenn du nichts sagst; bei Privatkunden fragt es
+  nach. Sag „brutto“ oder „Endpreis“ dazu, wenn du das meinst.
 - **Nichts wird verschickt.** Dokumente entstehen in HERO. Verschicken machst du selbst, oder
   du lässt dir den PDF-Link geben.
 - **Nichts doppelt:** Sagst du etwas zweimal, entsteht keine zweite Rechnung, Zahlung oder

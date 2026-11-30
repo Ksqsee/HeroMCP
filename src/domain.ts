@@ -889,7 +889,7 @@ var readTools = [
   {
     name: "list_articles",
     title: "Artikelstamm",
-    description: "Artikelstamm mit Preisen. Liefert product_id (String!), Nummer, Name, EK (base_price), VK (list_price) und den Lagerbestand, falls der Artikel Lagermaterial ist.",
+    description: "Artikelstamm mit Preisen. Liefert product_id (String!), Nummer, Name, EK (ek_netto, nicht mit Nur-Lesen-Zugang), VK (vk_netto) und den Lagerbestand, falls der Artikel Lagermaterial ist.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1071,7 +1071,7 @@ var readTools = [
       const from = String(args.start || today()).slice(0, 10);
       const to = String(args.end || addDays(from, 6)).slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HeroError("start und end als 'YYYY-MM-DD', end nicht vor start.");
-      if (addDays(from, 31) < to) throw new HeroError("H\xF6chstens 31 Tage auf einmal.");
+      if (addDays(from, 30) < to) throw new HeroError("H\xF6chstens 31 Tage auf einmal.");
       const who = args.employee ? employee(ctx, args.employee) : null;
       const { items, holidays, cut } = await occupancy(ctx, from, to, who ? [who.partner_id] : null);
       const tasks = await openTasks(ctx, { p: null, d: false, u: who?.user_id ? [who.user_id] : null, n: 200 }).catch(() => []);
@@ -1095,7 +1095,7 @@ var readTools = [
   {
     name: "find_free_slots",
     title: "Freie Termine finden",
-    description: "Freie Zeitfenster eines oder mehrerer Mitarbeiter finden ('wann hat Max diese Woche zwei Stunden Zeit?'). Ber\xFCcksichtigt Termine, Auftr\xE4ge, Abwesenheiten, Wochenenden und Feiertage. Bei mehreren Mitarbeitern m\xFCssen alle zugleich frei sein. Arbeitszeit standardm\xE4\xDFig Mo–Fr 7 bis 16 Uhr (day_start/day_end). Danach den gew\xE4hlten Termin mit schedule_appointment oder create_job eintragen.",
+    description: "Freie Zeitfenster eines oder mehrerer Mitarbeiter finden ('wann hat Max diese Woche zwei Stunden Zeit?'). Ber\xFCcksichtigt Termine, Auftr\xE4ge, Abwesenheiten, Wochenenden und Feiertage. Bei mehreren Mitarbeitern m\xFCssen alle zugleich frei sein. Arbeitszeit standardm\xE4\xDFig Mo\u2013Fr 7 bis 16 Uhr (day_start/day_end). Zeitraum h\xF6chstens 62 Tage, nie in der Vergangenheit; genannt werden die ersten 20 Tage mit Platz. Danach den gew\xE4hlten Termin mit schedule_appointment oder create_job eintragen.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1267,14 +1267,14 @@ var readTools = [
       const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
       return {
         ...docOut(doc),
-        ...(storno ? { status: "Storniert", storniert_durch: storno } : {}),
+        ...(storno ? { status: "Storniert", storniert_durch: storno, offen: 0 } : {}),
         ...(data?.reference_document?.document_nr ? { bezug_auf: data.reference_document.document_nr, bezug_document_id: data.reference_document.document_id } : {}),
         ...(data?.receiver ? { empfaenger: [data.receiver.company_name, [data.receiver.title, data.receiver.first_name, data.receiver.last_name].filter(Boolean).join(" "), data.receiver.street, [data.receiver.zipcode, data.receiver.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") } : {}),
         ...(data?.project_address_text ? { baustelle: String(data.project_address_text).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() } : {}),
         positionen: positions.map(({ uid, ...x }) => x),
         ...(args.with_texts === true && texts.length ? { texte: texts } : {}),
         ...(rabatt > 0.004 ? { rabatt_netto: rabatt, rabatt_prozent: Math.round((rabatt / data.totals.net) * 10000) / 100 } : {}),
-        ...(doc.type === "invoice" && b ? { bezahlt: paid, restbetrag: Math.round((gross(doc) - paid) * 100) / 100, faellig_am: b.due_date } : {}),
+        ...(doc.type === "invoice" && b ? { bezahlt: paid, restbetrag: storno ? 0 : Math.round((gross(doc) - paid) * 100) / 100, faellig_am: b.due_date, ...(storno && paid > 0 ? { zu_erstatten: paid } : {}) } : {}),
         ...(data ? {} : { hinweis: "Entwurf oder hochgeladenes Dokument: Positionen sind nicht lesbar." })
       };
     }
@@ -1951,6 +1951,7 @@ var writeTools = [
         project_match_id: int("Optional: Projekt, dem die Kosten zugeordnet werden."),
         book_account_id: int("Optional: Buchungskonto (ids \xFCber graphql_query: { bookaccounts { id name } })."),
         file_upload_uuid: str("Optional: uuid der Beleg-PDF aus upload_file (ohne project_match_id hochgeladen)."),
+        new_supplier: { type: "boolean", description: "true: einen neuen Lieferanten anlegen, obwohl es einen mit \xE4hnlichem Namen gibt (nur nach R\xFCckfrage)." },
         confirm_duplicate: DUP
       },
       required: ["supplier", "number", "gross"],
@@ -1969,8 +1970,8 @@ var writeTools = [
       const same = (c) => norm(c.company_name || c.full_name) === norm(name);
       let supplier = (found.contacts ?? []).find(same);
       let neu = false;
-      if (!supplier && (found.contacts ?? []).length && args.confirm_duplicate !== true) {
-        throw new HeroError(`Kein Lieferant hei\xDFt genau '${name}', aber \xE4hnliche gibt es: ${found.contacts.map((c) => `'${c.company_name || c.full_name}'`).join(", ")}. Nichts wurde angelegt. Den passenden Namen genau so angeben, oder mit confirm_duplicate: true einen neuen Lieferanten '${name}' anlegen.`);
+      if (!supplier && (found.contacts ?? []).length && args.confirm_duplicate !== true && args.new_supplier !== true) {
+        throw new HeroError(`Kein Lieferant hei\xDFt genau '${name}', aber \xE4hnliche gibt es: ${found.contacts.map((c) => `'${c.company_name || c.full_name}'`).join(", ")}. Nichts wurde angelegt. Den passenden Namen genau so angeben, oder mit new_supplier: true einen neuen Lieferanten '${name}' anlegen.`);
       }
       if (!supplier) {
         const c = await ctx.hero.gql(
@@ -2243,14 +2244,15 @@ var writeTools = [
       type: "object",
       properties: {
         invoice_document_id: int("Die document_id der Rechnung (aus get_project, list_documents, list_open_invoices)."),
+        document_id: int("Dasselbe wie invoice_document_id (eins von beiden)."),
         confirm_paid: bool("Nur true, wenn auf die Rechnung schon Geld eingegangen ist und die Person ausdr\xFCcklich best\xE4tigt hat, dass trotzdem storniert wird.")
       },
-      required: ["invoice_document_id"],
+      required: [],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     async handler(args, ctx) {
-      const id = req(args, "invoice_document_id");
+      const id = args.invoice_document_id ?? req(args, "document_id");
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
            id nr type value vat project_match_id customer_document_booking { payments { value invoice_discount_value } } published_customer_document_draft { data } } }`,
@@ -2609,7 +2611,7 @@ var writeTools = [
   {
     name: "create_offer",
     title: "Angebot anlegen",
-    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true (dann stimmt die Endsumme auf den Cent; wo das rechnerisch nicht geht, steht es im hinweis). Ein Angebot l\xE4sst sich nachtr\xE4glich nicht \xE4ndern: bei \xC4nderungen ein neues anlegen. Rabatt auf alles: discount_percent; Rabatt auf eine Position: den Einzelpreis senken oder eine Position mit negativem Preis. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
+    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true (dann stimmt die Endsumme auf den Cent; wo das rechnerisch nicht geht, wird abgelehnt und nach R\xFCckfrage mit allow_cent_difference angelegt; nur mit freien Positionen). Ein Angebot l\xE4sst sich nachtr\xE4glich nicht \xE4ndern: f\xFCr \xC4nderungen copy_offer. Rabatt auf alles: discount_percent; Rabatt auf eine Position: den Einzelpreis senken oder eine Position mit negativem Preis. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2739,7 +2741,7 @@ var writeTools = [
   {
     name: "create_document",
     title: "Dokument anlegen",
-    description: "Beliebiges Dokument anlegen: rechnung, angebot, gutschrift, auftragsbestaetigung, lieferschein, allgemein, rechnung_13b \u2014 oder jeder Dokumenttyp-Name dieses Mandanten. Abschlags- und Schlussrechnungen sind 'rechnung' mit passenden (auch negativen) Positionen.",
+    description: "Beliebiges Dokument anlegen: rechnung, angebot, gutschrift, auftragsbestaetigung, lieferschein, allgemein, rechnung_13b \u2014 oder jeder Dokumenttyp-Name dieses Mandanten. Abschlagsrechnung: create_partial_invoice; Schlussrechnung: create_invoice_from_offer (zieht Abschl\xE4ge ab). Diese beiden NICHT von Hand hier bauen: von Hand gebaute Abschl\xE4ge kennt die Schlussrechnung nicht.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2818,7 +2820,7 @@ var writeTools = [
   {
     name: "update_project",
     title: "Projekt \xE4ndern",
-    description: "Ein Projekt umbenennen, eine Notiz hinterlegen oder die zust\xE4ndigen Mitarbeiter setzen. Nur die angegebenen Felder \xE4ndern sich. Ein Projekt umbenennen, die Baustellen-Adresse setzen (street, zip_code, city: nur dieses Projekt), eine Notiz hinterlegen oder die Zust\xE4ndigen setzen. Die Stufe setzt set_project_stage, archivieren delete_record.",
+    description: "Ein Projekt umbenennen, eine Notiz hinterlegen oder die zust\xE4ndigen Mitarbeiter setzen. Nur die angegebenen Felder \xE4ndern sich. Ein Projekt umbenennen, die Baustellen-Adresse setzen (street, zip_code, city: nur dieses Projekt), eine Notiz hinterlegen oder die Zust\xE4ndigen setzen. Die Stufe setzt set_project_stage; archivieren geht nur mit Admin-Zugang (delete_record).",
     inputSchema: {
       type: "object",
       properties: {
@@ -3023,9 +3025,10 @@ var writeTools = [
         city: str("Ort."),
         project_name: str("Name des Projekts, z. B. 'Fassade streichen Klee'."),
         request_text: str("Was der Kunde will, im Wortlaut oder zusammengefasst. Kommt ins Logbuch."),
-        photo_urls: { type: "array", items: { type: "string" }, description: "https-Adressen von Fotos oder Dateien (h\xF6chstens 10)." }
+        photo_urls: { type: "array", items: { type: "string" }, description: "https-Adressen von Fotos oder Dateien (h\xF6chstens 10)." },
+        confirm_duplicate: DUP
       },
-      required: ["last_name", "street", "zip_code", "city", "project_name", "request_text"],
+      required: ["street", "zip_code", "city", "project_name", "request_text"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -3035,13 +3038,16 @@ var writeTools = [
       const refused = new Map();
       for (const u of urls) { try { urlAllowed(ctx, u); } catch (e) { refused.set(u, e.message); } }
       const tool = (name) => writeTools.find((t) => t.name === name);
-      const { project_name, request_text, photo_urls, ...person } = args;
+      if (!args.last_name && !args.company) throw new HeroError("last_name oder company angeben.");
+      const { project_name, request_text, photo_urls, confirm_duplicate, ...person } = args;
       const kunde = await tool("create_customer").handler(person, ctx);
       const other = kunde.bereits_vorhanden && /ANDEREN Kontakt/.test(kunde.hinweis ?? "");
       if (other) throw new HeroError(`${kunde.hinweis} (Es wurde auch kein Projekt angelegt.)`);
       let projekt;
       try {
-        projekt = await tool("create_project").handler({ customer_id: kunde.id, name: project_name }, ctx);
+        // A known customer asking about another property: the address given is the site of this project.
+        const elsewhere = kunde.bereits_vorhanden && kunde.adresse && norm(kunde.adresse) !== norm(`${args.street}, ${args.zip_code} ${args.city}`);
+        projekt = await tool("create_project").handler({ customer_id: kunde.id, name: project_name, confirm_duplicate, ...(elsewhere ? { street: args.street, zip_code: args.zip_code, city: args.city } : {}) }, ctx);
       } catch (e) {
         throw new HeroError(`Kunde ${kunde.full_name} (id ${kunde.id}) ${kunde.bereits_vorhanden ? "war schon vorhanden" : "wurde angelegt"}, das Projekt aber nicht: ${e.message}`);
       }
@@ -3066,6 +3072,7 @@ var writeTools = [
         customer_id: kunde.id,
         kunde: kunde.full_name,
         kunde_bereits_vorhanden: Boolean(kunde.bereits_vorhanden),
+        ...(kunde.bereits_vorhanden ? { hinweis_kunde: `Den Kunden gab es schon; seine Stammdaten (Telefon, E-Mail, Adresse) wurden NICHT ge\xE4ndert. ${projekt.baustelle ? `Das Projekt hat die Baustelle ${projekt.baustelle}. ` : ""}Abweichendes mit update_customer \xE4ndern.` } : {}),
         project_match_id: pm,
         project_nr: projekt.project_nr,
         projekt: projekt.name,
@@ -3083,16 +3090,18 @@ var writeTools = [
       type: "object",
       properties: {
         invoice_document_id: int("Dokument-ID der Rechnung (aus list_open_invoices)."),
+        document_id: int("Dasselbe wie invoice_document_id (eins von beiden)."),
         level: { type: "integer", enum: [1, 2, 3], description: "Mahnstufe 1–3. Default 1." },
         pay_until: str("Neue Zahlungsfrist 'YYYY-MM-DD'. Default: heute + 7 Tage."),
+        allow_not_due: bool("Nur true, wenn die Rechnung noch nicht f\xE4llig ist und die Person trotzdem mahnen will."),
         confirm_duplicate: DUP
       },
-      required: ["invoice_document_id"],
+      required: [],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
-      const id = req(args, "invoice_document_id");
+      const id = args.invoice_document_id ?? req(args, "document_id");
       const type = (ctx.cfg.documentTypeList ?? []).find((t) => t.base_type === "dunning");
       if (!type) throw new HeroError("In diesem HERO-Konto gibt es keinen Dokumenttyp f\xFCr Mahnungen (Einstellungen → Dokumente).");
       const inv = (await ctx.hero.gql(
@@ -3107,7 +3116,7 @@ var writeTools = [
       const b = inv.customer_document_booking;
       const rest = Math.round((gross(inv) - settled(b.payments)) * 100) / 100;
       if (b.is_open === false || rest <= 0.005) throw new HeroError(`${inv.nr} ist bezahlt; es gibt nichts zu mahnen.`);
-      if (b.due_date && b.due_date >= today() && args.confirm_duplicate !== true) throw new HeroError(`${inv.nr} ist noch nicht \xFCberf\xE4llig (f\xE4llig am ${b.due_date}). Nichts wurde angelegt. Soll trotzdem gemahnt werden, mit confirm_duplicate: true wiederholen.`);
+      if (b.due_date && b.due_date >= today() && args.allow_not_due !== true && args.confirm_duplicate !== true) throw new HeroError(`${inv.nr} ist noch nicht \xFCberf\xE4llig (f\xE4llig am ${b.due_date}). Nichts wurde angelegt. Soll trotzdem gemahnt werden, mit allow_not_due: true wiederholen.`);
       const before = await projectDocs(ctx, inv.project_match_id);
       const isFor = (x) => x.type === "dunning" && draftData(x)?.reference_document?.document_id === id;
       const earlier = before.filter(isFor);
@@ -3263,7 +3272,7 @@ var writeTools = [
       ];
       const res = await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true);
       const share = Math.round(((sofar + net) / offer.value) * 1000) / 10;
-      return { ...res, abschlag_nr: partials.length + 1, zu_angebot: offer.nr, angebot_netto: offer.value, bisher_berechnet_netto: Math.round((sofar + net) * 100) / 100, bisher_berechnet_prozent: share, ...(partials.length ? { fruehere_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`) } : {}), hinweis: `${partials.length ? `ACHTUNG: Es gab schon ${partials.length} Abschlagsrechnung(en) (${partials.map((x) => x.nr).join(", ")}); mit dieser sind ${share} % des Angebots berechnet. Sollte diese eine fr\xFChere ERSETZEN, muss die alte storniert werden (cancel_invoice). Der Person sagen. ` : ""}Abschlagsrechnung. Die Schlussrechnung erzeugt create_invoice_from_offer; sie zieht diesen Abschlag ab. ${res.hinweis}` };
+      return { ...res, abschlag_nr: partials.length + 1, zu_angebot: offer.nr, angebot_netto: offer.value, bisher_berechnet_netto: Math.round((sofar + net) * 100) / 100, bisher_berechnet_prozent: share, ...(partials.length ? { fruehere_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`) } : {}), hinweis: `${partials.length ? `ACHTUNG: Es gab schon ${partials.length} Abschlagsrechnung(en) (${partials.map((x) => x.nr).join(", ")}); mit dieser sind ${share} % des Angebots berechnet. Sollte diese eine fr\xFChere ERSETZEN, muss die alte storniert werden (cancel_invoice, nur Admin). Der Person sagen. ` : ""}Abschlagsrechnung. Die Schlussrechnung erzeugt create_invoice_from_offer; sie zieht diesen Abschlag ab. ${res.hinweis}` };
     }
   },
   {
@@ -3338,7 +3347,8 @@ var writeTools = [
         title: str("Titel des Auftrags."),
         start: str(`Beginn. ${TIME_HINT}`),
         end: str(`Ende. ${TIME_HINT}`),
-        employees: { type: "array", items: { type: "string" }, description: "Namen der eingeteilten Mitarbeiter (die Namen zeigt status). Leer = der Inhaber des HERO-Schl\xFCssels." },
+        employees: { type: "array", items: { type: "string" }, description: "Namen der eingeteilten Mitarbeiter (die Namen zeigt status, oder 'ich'). Leer = die angemeldete Person, sonst der Inhaber des HERO-Schl\xFCssels; der Auftrag gilt dann als zugewiesen." },
+        confirm_duplicate: DUP,
         project_match_id: int("Optional: Projekt, zu dem der Auftrag geh\xF6rt."),
         job_type: str(`Einer von: ${JOB_TYPES.join(", ")}. Default maintenance.`),
         description: str("Beschreibung / Arbeitsauftrag.")
@@ -3706,7 +3716,7 @@ var writeTools = [
         { e: event }
       );
       const ev = d.create_calendar_event;
-      return { id: ev?.id, title: ev?.title, start: local(ev?.start), end: local(ev?.end), kategorie: ev?.category?.name, teilnehmer: (ev?.partners ?? []).map((x) => x.full_name),
+      return { id: ev?.id, titel: ev?.title, start: local(ev?.start), ende: local(ev?.end), kategorie: ev?.category?.name, mitarbeiter: (ev?.partners ?? []).map((x) => x.full_name),
         ...conflictNote(await conflicts(ctx, event.partner_ids, event.start, event.end, { art: "Termin", id: ev?.id })) };
     }
   },
@@ -3745,8 +3755,8 @@ var writeTools = [
           }
         }
       );
-      const { target_user_id, due_date, ...t } = d.update_task ?? {};
-      return { ...t, faellig: local(due_date), zugewiesen_an: (ctx.cfg.employees ?? []).find((e) => e.user_id === target_user_id)?.name ?? "niemand" };
+      const { target_user_id, due_date, title, comment, target_project_match_id, ...t } = d.update_task ?? {};
+      return { ...t, titel: title, ...(comment ? { kommentar: comment } : {}), project_match_id: target_project_match_id, faellig: local(due_date), zugewiesen_an: (ctx.cfg.employees ?? []).find((e) => e.user_id === target_user_id)?.name ?? "niemand" };
     }
   },
   {
@@ -3821,7 +3831,7 @@ var writeTools = [
   {
     name: "add_logbook_note",
     title: "Logbucheintrag",
-    description: "Logbucheintrag / Kommentar am Projekt: der richtige Ort f\xFCr 'notier am Projekt \u2026' (Gespr\xE4che, Absprachen, Hinweise; jeder Eintrag bleibt stehen). update_project.note ist dagegen EINE feste Notiz, die \xFCberschrieben wird. Erscheint in HERO als Kommentar des Inhabers des HERO-Schl\xFCssels, nicht der angemeldeten Person; bei Bedarf den Namen in den Text schreiben.",
+    description: "Logbucheintrag / Kommentar am Projekt: der richtige Ort f\xFCr 'notier am Projekt \u2026' (Gespr\xE4che, Absprachen, Hinweise; jeder Eintrag bleibt stehen). update_project.note ist dagegen EINE feste Notiz, die \xFCberschrieben wird. HERO zeigt als Verfasser den Inhaber des HERO-Schl\xFCssels; der Name der angemeldeten Person wird deshalb automatisch an den Text angeh\xE4ngt (nicht selbst dazuschreiben).",
     inputSchema: {
       type: "object",
       properties: {
@@ -3856,8 +3866,9 @@ var writeTools = [
       type: "object",
       properties: {
         document_id: int("Dokument-ID der Rechnung."),
+        invoice_document_id: int("Dasselbe wie document_id (eins von beiden)."),
         amount: num("Eingegangener Betrag brutto. Leer = der gesamte offene Restbetrag."),
-        skonto_percent: num("Alternativ zu skonto: der vereinbarte Skontosatz in %, z. B. 2. Der Betrag wird aus dem Rechnungsbetrag berechnet."),
+        skonto_percent: num("Alternativ zu skonto: der vereinbarte Skontosatz in %, z. B. 2 (h\xF6chstens 10; alles Skonto einer Rechnung zusammen h\xF6chstens 10 % des Rechnungsbetrags). Der Betrag wird aus dem Rechnungsbetrag berechnet."),
         skonto: num("Skonto in Euro, den der Kunde abgezogen hat und der gew\xE4hrt wird (z. B. 2 % von 1.190 \u20AC = 23,80). Die Rechnung gilt dann mit amount + skonto als bezahlt."),
         confirm_duplicate: DUP,
         date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute. Nicht in der Zukunft."),
@@ -3868,7 +3879,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
-      const id = req(args, "document_id");
+      const id = args.document_id ?? req(args, "invoice_document_id");
       const o = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr type date status_code value vat customer_document_booking { payments { value invoice_discount_value paid_date } } } }`,
         { i: [id] }

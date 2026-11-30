@@ -196,7 +196,7 @@ describe("create_lead", () => {
   it("the customer was there already, the project fails: the error says so instead of 'angelegt'", async () => {
     hero.anna.address_id = 70;
     hero.failNext(/create_project_match/, UNSURE);
-    await expect(run("create_lead", { ...lead, first_name: "Anna", last_name: "Muster", zip_code: "50667" })).rejects.toThrow(/^Kunde Anna Muster \(id 7\) war schon vorhanden, das Projekt aber nicht: HERO did not answer, so it is unclear/);
+    await expect(run("create_lead", { ...lead, first_name: "Anna", last_name: "Muster", street: "Hauptstr. 1", zip_code: "50667", city: "Köln" })).rejects.toThrow(/^Kunde Anna Muster \(id 7\) war schon vorhanden, das Projekt aber nicht: HERO did not answer, so it is unclear/);
     expect(sentNames()).toEqual(["create_project_match"]);
   });
 
