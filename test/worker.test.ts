@@ -202,10 +202,11 @@ describe("tools", () => {
     const { access_token } = await signIn();
     const { data } = await tool(access_token, "list_projects", { search: 'x") { id } }', limit: 2, offset: 1 });
     const q = lastQuery();
-    expect(q.variables).toEqual({ search: 'x") { id } }', first: 3, offset: 1 });
+    expect(q.variables).toEqual({ search: 'x") { id } }', last: 3, offset: 1 });
     expect(q.query).not.toContain("x\")");
     expect(q.query).not.toContain("secret");
-    expect(data.items.map((p: any) => p.project_nr)).toEqual(["P-2", "P-3"]);
+    // Newest first: offset 1 skips P-3.
+    expect(data.items.map((p: any) => p.project_nr)).toEqual(["P-2", "P-1"]);
     expect(data).toMatchObject({ returned: 2, offset: 1, has_more: false });
     expect(data.items[0]).toMatchObject({
       id: 2,
@@ -220,7 +221,7 @@ describe("tools", () => {
     const { data } = await tool(access_token, "list_projects", { limit: 2 });
     expect(data).toMatchObject({ returned: 2, has_more: true, next_offset: 2 });
     const next = await tool(access_token, "list_projects", { limit: 2, offset: data.next_offset });
-    expect(next.data.items.map((p: any) => p.id)).toEqual([3]);
+    expect(next.data.items.map((p: any) => p.id)).toEqual([1]);
     expect(next.data.has_more).toBe(false);
   });
 
@@ -261,7 +262,7 @@ describe("tools", () => {
   it("numbers sent as strings are coerced to the schema's types", async () => {
     const { access_token } = await signIn();
     await tool(access_token, "list_projects", { arguments: '{"ids": "3"}', limit: "5" });
-    expect(lastQuery().variables).toMatchObject({ ids: [3], first: 6 });
+    expect(lastQuery().variables).toMatchObject({ ids: [3], last: 6 });
   });
 
   it("describe_schema shows queries but never mutations", async () => {
@@ -391,6 +392,54 @@ describe("writes", () => {
       tool: "hero_write",
       arguments: { logbook_entry: { custom_text: "String!", target: "HistoryTargetEnum (one of: project_match, field_service_job)" } },
     });
+  });
+});
+
+describe("HERO's quirks", () => {
+  const asRole = async (role: string) => kv.put(`user:${await hashCode(CODE)}`, "Anna Muster", { metadata: { name: "Anna Muster", role } });
+
+  it("a write whose answer has one broken field counts as done, with a warning, not as failed", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu" } } });
+    expect(r.isError).toBe(false);
+    expect(r.data).toMatchObject({ done: true, result: { id: 99, last_name: "Neu" } });
+    expect(r.data.warnings[0]).toContain("broken");
+  });
+
+  it("result fields HERO's validation rejects are left out and the write asked again (nothing ran yet)", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    let rejected = false;
+    hero.respond = (body) => {
+      if (!body.query.startsWith("mutation") || rejected) return undefined;
+      rejected = true;
+      return Response.json({ errors: [{ message: 'Cannot query field "nr" on type "Contact".' }] });
+    };
+    const r = await tool(access_token, "hero_write", { write: "create_contact", arguments: { contact: { last_name: "Neu" } } });
+    expect(r.data).toMatchObject({ done: true, result: { id: 99 } });
+    const writes = hero.calls.filter((c) => c.query.startsWith("mutation"));
+    expect(writes).toHaveLength(2);
+    expect(writes[0].query).toMatch(/\bnr\b/);
+    expect(writes[1].query).not.toMatch(/\bnr\b/);
+  });
+
+  it("known HERO pitfalls are explained before anything is sent", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const before = hero.calls.filter((c) => c.query.startsWith("mutation")).length;
+    const doc = await tool(access_token, "hero_write", { write: "create_document", arguments: { input: { document_type_id: 1, project_match_id: 1, publish: true }, actions: [] } });
+    expect(doc.text).toContain("set_recipient");
+    const svc = await tool(access_token, "hero_write", { write: "update_supply_service", arguments: { supply_service: { id: 1, net_price_per_unit: 60 } } });
+    expect(svc.text).toContain("is_fixed_net_price");
+    expect(hero.calls.filter((c) => c.query.startsWith("mutation")).length).toBe(before);
+  });
+
+  it("graphql_query fits variables sent as text to the types the query declares", async () => {
+    const { access_token } = await signIn();
+    const r = await tool(access_token, "graphql_query", { query: "query($n: Int, $i: [Int]) { contacts(first: $n, ids: $i) { id } }", variables: { n: "1", i: "7" } });
+    expect(r.isError).toBe(false);
+    expect(lastQuery().variables).toEqual({ n: 1, i: [7] });
   });
 });
 

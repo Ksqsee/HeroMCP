@@ -1,5 +1,5 @@
 // Minimal read-only client for the HERO Software GraphQL API.
-import { Kind, parse } from "graphql";
+import { Kind, parse, type TypeNode } from "graphql";
 
 export class HeroError extends Error {
   constructor(
@@ -26,6 +26,8 @@ interface InputValue {
 }
 
 interface FieldDef extends InputValue {
+  isDeprecated?: boolean;
+  deprecationReason?: string | null;
   args: InputValue[];
 }
 
@@ -55,7 +57,7 @@ const INTROSPECTION = `query {
     mutationType { name }
     types {
       name kind description
-      fields { name description args { name description type { ${TYPE_REF} } } type { ${TYPE_REF} } }
+      fields(includeDeprecated: true) { name description isDeprecated deprecationReason args { name description type { ${TYPE_REF} } } type { ${TYPE_REF} } }
       inputFields { name description type { ${TYPE_REF} } }
       enumValues { name }
     }
@@ -166,8 +168,15 @@ export class Hero {
     if (resp.status === 429) throw new HeroError("HERO is rate-limiting requests. Wait a minute and try again.", 429);
     if (resp.status === 401 || resp.status === 403) throw new HeroError("HERO rejected the API key (check HERO_API_KEY).", resp.status);
     if (!resp.ok) throw new HeroError(`HERO HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`, resp.status);
-    const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string }[] };
-    if (body.errors?.length) throw new HeroError(`HERO: ${body.errors.map((e) => e.message).join("; ")}`);
+    const body = (await resp.json()) as { data?: Record<string, any>; errors?: { message: string; path?: (string | number)[] }[] };
+    if (body.errors?.length) {
+      // HERO fails on some single fields ("Internal server error" at path [operation, field]). The rest of the
+      // answer is valid then, and above all a write has already happened: report it as done, with a warning,
+      // instead of as failed (which would make Claude try again and create a duplicate).
+      const fieldOnly = body.data && Object.values(body.data).some((v) => v != null) && body.errors.every((e) => (e.path?.length ?? 0) > 1);
+      if (!fieldOnly) throw new HeroError(`HERO: ${body.errors.map((e) => e.message).join("; ")}`);
+      return { ...body.data, _warnings: body.errors.map((e) => `HERO could not give ${e.path!.slice(1).join(".")}: ${e.message}`) };
+    }
     return body.data ?? {};
   }
 
@@ -175,6 +184,15 @@ export class Hero {
     if (schemaCache && schemaCache.url === this.url && Date.now() - schemaCache.at < SCHEMA_TTL_MS) return schemaCache.schema;
     const data = await this.query(INTROSPECTION);
     const types = new Map<string, TypeDef>((data.__schema.types as TypeDef[]).map((t) => [t.name, t]));
+    // Deprecated operations still work (and some, like create_calendar_event, are the only way to do a thing), so
+    // they stay, marked; deprecated fields of other types are dropped: several are broken ("invalid type").
+    const roots = new Set([data.__schema.queryType.name, data.__schema.mutationType?.name]);
+    for (const t of types.values()) {
+      if (!t.fields) continue;
+      if (roots.has(t.name)) {
+        for (const f of t.fields) if (f.isDeprecated) f.description = `[deprecated: ${f.deprecationReason ?? "no reason given"}] ${f.description ?? ""}`.trim();
+      } else t.fields = t.fields.filter((f) => !f.isDeprecated);
+    }
     const root = types.get(data.__schema.queryType.name);
     if (!root) throw new HeroError("HERO schema has no query type.");
     const mutation = data.__schema.mutationType ? types.get(data.__schema.mutationType.name) : undefined;
@@ -230,6 +248,24 @@ function coerce(schema: Schema, ref: TypeRef, value: unknown): unknown {
     return out;
   }
   return value;
+}
+
+/** Variables of a hand-written query, made to fit the types it declares (numbers sent as text, one item for a list). */
+export function coerceVariables(schema: Schema, source: string, variables: Record<string, unknown>): Record<string, unknown> {
+  const toRef = (t: TypeNode): TypeRef =>
+    t.kind === Kind.NON_NULL_TYPE
+      ? { kind: "NON_NULL", name: null, ofType: toRef(t.type) }
+      : t.kind === Kind.LIST_TYPE
+        ? { kind: "LIST", name: null, ofType: toRef(t.type) }
+        : { kind: schema.types.get(t.name.value)?.kind ?? "SCALAR", name: t.name.value, ofType: null };
+  const out = { ...variables };
+  for (const op of operations(source))
+    if (op.kind === Kind.OPERATION_DEFINITION)
+      for (const v of op.variableDefinitions ?? []) {
+        const name = v.variable.name.value;
+        if (name in out) out[name] = coerce(schema, toRef(v.type), out[name]);
+      }
+  return out;
 }
 
 /** Build an operation on one root field. Argument values travel as variables, never inside the query text. */

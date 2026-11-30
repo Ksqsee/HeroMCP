@@ -9,8 +9,8 @@ export const OWN_KEY = "own-hero-key-0123456789";
 export interface FakeState {
   calls: { url: string; auth: string | null; redirect: string | undefined; query: string; variables: Record<string, unknown> }[];
   mutated: boolean;
-  /** When set, HERO answers every request with this response instead. */
-  respond?: () => Response;
+  /** When set and it returns a response, HERO answers this request with it instead. */
+  respond?: (body: { query: string; variables?: Record<string, unknown> }) => Response | undefined;
 }
 
 export const newState = (): FakeState => ({ calls: [], mutated: false });
@@ -18,7 +18,7 @@ export const newState = (): FakeState => ({ calls: [], mutated: false });
 const schema = buildSchema(`
   type Query {
     contacts(ids: [Int], search: String, first: Int, offset: Int): [Contact]
-    project_matches(ids: [Int], search: String, status_code: Int, first: Int, offset: Int): [ProjectMatch]
+    project_matches(ids: [Int], search: String, status_code: Int, first: Int, last: Int, offset: Int): [ProjectMatch]
     customer_documents(ids: [Int], project_match_ids: [Int], first: Int, offset: Int): [CustomerDocument]
     calendar_events(start: String, end: String, project_match_id: Int, first: Int): [CalendarEvent]
     supply_product_versions(search: String, first: Int, offset: Int): [Product]
@@ -42,7 +42,7 @@ const schema = buildSchema(`
   enum HistoryTargetEnum { project_match field_service_job }
   input LogbookEntryInput { custom_text: String! target: HistoryTargetEnum target_id: Int }
   type Address { street: String city: String zipcode: String }
-  type Contact { id: Int is_deleted: Boolean nr: String first_name: String last_name: String company_name: String email: String phone_home: String address: Address }
+  type Contact { id: Int broken: String is_deleted: Boolean nr: String first_name: String last_name: String company_name: String email: String phone_home: String address: Address }
   type Measure { short: String name: String }
   type Status { status_code: Int name: String }
   type FileUpload { url: String filename: String temporary_url: String }
@@ -74,7 +74,9 @@ const projects = [1, 2, 3].map((i) => ({
   secret: () => "never selected",
 }));
 
-const page = <T>(items: T[], a: { first?: number; offset?: number }) => items.slice(a.offset ?? 0, (a.offset ?? 0) + (a.first ?? items.length));
+// Like HERO: "last" counts from the newest entry, newest first; offset skips from that end.
+const page = <T>(items: T[], a: { first?: number; last?: number; offset?: number }) =>
+  a.last !== undefined ? [...items].reverse().slice(a.offset ?? 0, (a.offset ?? 0) + a.last) : items.slice(a.offset ?? 0, (a.offset ?? 0) + (a.first ?? items.length));
 
 const root = (state: FakeState) => ({
   contacts: (a: any) => page([anna].filter((c) => (!a.ids || a.ids.includes(c.id)) && (!a.search || c.last_name.includes(a.search))), a),
@@ -87,7 +89,8 @@ const root = (state: FakeState) => ({
     page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
   company: () => ({ name: "Muster Bau GmbH" }),
   user: () => ({ email: "ben@muster-bau.test" }),
-  create_contact: (a: any) => ((state.mutated = true), { ...a.contact, id: 99 }),
+  // Like HERO: the write happens, then one field of the answer fails ("Internal server error" at [create_contact, broken]).
+  create_contact: (a: any) => ((state.mutated = true), { ...a.contact, id: 99, broken: () => { throw new Error("Internal server error"); } }),
   update_contact: (a: any) => ((state.mutated = true), { ...anna, ...a.contact }),
   // Like HERO: a project's is_deleted is accepted but ignored.
   update_project: (a: any) => ((state.mutated = true), { ...projects[0], id: a.id, is_deleted: false }),
@@ -102,7 +105,8 @@ export function fakeHero(state: FakeState) {
     if (req.url !== HERO) return new Response("not reachable", { status: 599 });
     const body = (await req.json()) as { query: string; variables?: Record<string, unknown> };
     state.calls.push({ url: req.url, auth: req.headers.get("Authorization"), redirect: init?.redirect, query: body.query, variables: body.variables ?? {} });
-    if (state.respond) return state.respond();
+    const instead = state.respond?.(body);
+    if (instead) return instead;
     if (![`Bearer ${KEY}`, `Bearer ${OWN_KEY}`].includes(req.headers.get("Authorization") ?? "")) return new Response("unauthorized", { status: 401 });
     const result = await graphql({ schema, source: body.query, variableValues: body.variables, rootValue: root(state) });
     return Response.json(result);

@@ -8,7 +8,8 @@
     "check": "tsc -p .",
     "deploy": "wrangler deploy",
     "user": "node scripts/user.mjs",
-    "schema-check": "node scripts/schema-check.mjs"
+    "schema-check": "node scripts/schema-check.mjs",
+    "capabilities": "esbuild scripts/capabilities.ts --bundle --platform=node --format=esm --outfile=.capabilities/run.mjs --log-level=warning && node .capabilities/run.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.3.7",
     "@cloudflare/workers-types": "^5.20261008.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "4.1.11",
     "wrangler": "^4.148.0"

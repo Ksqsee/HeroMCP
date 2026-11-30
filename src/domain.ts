@@ -879,10 +879,11 @@ var readTools = [
     async handler(args, ctx) {
       const d = await ctx.hero.gql(
         `query ($s: String, $n: Int) {
-           contacts(search: $s, first: $n) {
+           contacts(search: $s, first: $n, show_deleted: false) {
              id nr full_name first_name last_name company_name email
              phone_mobile phone_home category is_deleted
              address { street zipcode city } } }`,
+        // HERO counts deleted contacts into "first" unless told not to; filtering afterwards left the page empty.
         { s: args.search_term || null, n: clamp(args.limit, 25) }
       );
       return { kontakte: (d.contacts ?? []).filter((c) => !c.is_deleted) };
@@ -966,10 +967,12 @@ var readTools = [
              product_id nr base_price list_price vat_percent price_quantity is_deleted
              base_data { name description unit_type manufacturer ean category }
              stock_materials { id total_stock min_stock unit_type } } }`,
-        { s: args.search_term || null, n: clamp(args.limit, 25) }
+        // HERO has no show_deleted here and counts deleted articles into "first": fetch the most HERO
+        // allows and cut after filtering, so deleted ones cannot crowd out the live ones.
+        { s: args.search_term || null, n: MAX_LIMIT }
       );
       return {
-        artikel: (d.supply_product_versions ?? []).filter((a) => !a.is_deleted).map((a) => ({
+        artikel: (d.supply_product_versions ?? []).filter((a) => !a.is_deleted).slice(0, clamp(args.limit, 25)).map((a) => ({
           product_id: a.product_id,
           nr: a.nr,
           name: a.base_data?.name ?? null,

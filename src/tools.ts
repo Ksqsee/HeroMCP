@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { checkVariables, domainTools, getConfig } from "./domain";
 import { z } from "zod";
-import { argName, buildQuery, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
+import { argName, buildQuery, coerceVariables, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
 
 export interface Props {
   user: string;
@@ -34,7 +34,8 @@ export const isFinal = (name: string, args: Record<string, unknown>) => FINAL_NA
 
 // Argument names HERO might use for search and paging; the live schema decides which exist.
 const SEARCH_ARGS = ["search", "search_term", "searchTerm", "query", "q", "term"];
-const LIMIT_ARGS = ["first", "limit", "take", "per_page"];
+// "last" first: with it (and offset) HERO pages from the newest entries, which is what people look for.
+const LIMIT_ARGS = ["last", "first", "limit", "take", "per_page"];
 const OFFSET_ARGS = ["offset", "skip"];
 const ID_ARGS = ["ids", "id"];
 
@@ -244,6 +245,21 @@ function inputShape(schema: Schema, ref: TypeRef, depth = 2): unknown {
   return Object.fromEntries((t.inputFields ?? []).map((f) => [f.name, inputShape(schema, f.type, depth - 1)]));
 }
 
+/**
+ * Calls HERO answers only with "Internal server error"; found by the capability check (docs/CAPABILITIES.md).
+ * Caught before sending, with what to do instead.
+ */
+const PITFALLS: { when: (name: string, args: any) => boolean; say: string }[] = [
+  {
+    when: (n, a) => n === "create_document" && a?.input?.publish === true && !a?.actions?.some?.((x: any) => x?.set_recipient),
+    say: 'create_document with publish: true needs a set_recipient action (company_name, title, first_name, last_name, street, zipcode, city); without it HERO only answers "Internal server error". create_offer and create_document (the tools) set it for you.',
+  },
+  {
+    when: (n, a) => /^(create|update)_supply_service$/.test(n) && a?.supply_service?.net_price_per_unit != null && a.supply_service.is_fixed_net_price !== true,
+    say: "A service's net_price_per_unit is only saved together with is_fixed_net_price: true; without it HERO keeps the price it computes from the service's positions and still reports success. Add is_fixed_net_price: true.",
+  },
+];
+
 interface DomainTool {
   name: string;
   title?: string;
@@ -304,7 +320,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     server.registerTool(
       l.tool,
       {
-        description: `${l.description} Read-only. Results come in pages: when has_more is true, call again with offset = next_offset.`,
+        description: `${l.description} Read-only. Newest first. Results come in pages: when has_more is true, call again with offset = next_offset.`,
         inputSchema: listInput(l),
         annotations: readOnly,
       },
@@ -400,7 +416,8 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       },
       annotations: readOnly,
     },
-    ({ query, variables }) => run(() => hero.query(query, variables ?? {}), true),
+    ({ query, variables }) =>
+      run(async () => hero.query(query, variables ? coerceVariables(await hero.schema(), query, variables) : {}), true),
   );
 
   if (role === "read") return server;
@@ -415,14 +432,25 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
         role === "admin" ? `"${name}" deletes something or cannot be undone: use hero_delete.` : `"${name}" deletes something or cannot be undone, which needs the admin role.`,
       );
     if (!fin && final) throw new InputError(`"${name}" is not a delete: use hero_write.`);
-    const { query, variables } = buildQuery(schema, name, args, {}, "mutation");
-    const data = await hero.mutate(query, variables);
+    for (const p of PITFALLS) if (p.when(name, args)) throw new InputError(p.say);
+    let { query, variables } = buildQuery(schema, name, args, {}, "mutation");
+    let data: Record<string, any>;
+    try {
+      data = await hero.mutate(query, variables);
+    } catch (e) {
+      // HERO's introspection lists some result fields its validation then rejects ("Cannot query field x on
+      // type y"). Validation runs before anything is written, so asking again without them is safe.
+      const rejected = [...String((e as Error).message).matchAll(/Cannot query field "(\w+)" on type/g)].map((m) => m[1]);
+      if (!rejected.length) throw e;
+      query = query.replace(/\{([^{}]*)\} \}$/, (_, sel: string) => `{ ${sel.split(" ").filter((f) => f && !rejected.includes(f)).join(" ") || "__typename"} } }`);
+      data = await hero.mutate(query, variables);
+    }
     console.log(`write by ${props.user}: ${name}`); // who changed what, never the data itself
     const result = data[name];
     // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
     if (setsDelete(args) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)
       throw new InputError(`HERO did not delete it: "${name}" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself.`);
-    return { done: true, write: name, result };
+    return { done: true, write: name, result, ...(data._warnings ? { warnings: data._warnings } : {}) };
   }
 
   const writeInput = {
