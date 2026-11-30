@@ -52,6 +52,7 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `list_open_invoices`, `get_payment_status`, `list_receipts` (incoming invoices) | `record_payment` (reads it back) |
 | `list_articles`, `get_stock` | `schedule_appointment`, `add_task`, `log_time`, `add_logbook_note` |
 | `list_jobs`, `get_checklists`, `list_calendar`, `list_time` | `create_lead`, `upload_file`, `attach_pdf` |
+| | *admin:* `cancel_invoice` (Stornorechnung with reference and positions) |
 
 **Everything else:**
 
@@ -64,7 +65,7 @@ Claude (claude.ai / Desktop)  ──HTTPS + OAuth──▶  hero-mcp Worker (log
 | `describe_schema` | HERO's data model; with an operation's name (e.g. `create_contact`) every input field |
 | `graphql_query` | Any read-only GraphQL query |
 | `hero_write` | *write:* any of HERO's 85 create/change operations |
-| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
+| `hero_delete` | *admin:* deleting, soft deletes (`is_deleted: true`), sending e-mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts; marked destructive, so Claude asks first |
 
 Writes through `hero_write`/`hero_delete` are checked against HERO's schema before
 they are sent (misspelt field, missing required argument → clear message). Known
@@ -173,6 +174,7 @@ MCP server itself: ✅ works, ⛔ HERO refuses (with HERO's own message as evide
 ```bash
 HERO_API_KEY=... npm run capabilities              # everything: creates, changes, deletes test data
 HERO_API_KEY=... npm run capabilities -- --reads   # read side only, changes nothing
+HERO_API_KEY=... npm run capabilities -- --with-mails  # also what sends e-mail (exports, send_mail)
 ```
 
 Only ever run the full check against a **test account**. HERO cannot delete projects,

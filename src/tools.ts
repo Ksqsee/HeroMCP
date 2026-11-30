@@ -16,7 +16,8 @@ export type Role = "read" | "write" | "admin";
 // Never offered to anyone: these end the whole HERO account or lock a person out.
 const BLOCKED = new Set(["delete_company_account", "set_user_password"]);
 // Final or outward-facing: deleting, sending e-mail, sharing data with other systems, approving, status transitions.
-const FINAL_NAME = /delete|remove|send_mail|webhook|share_link|transition_|approve/i;
+// project_export: HERO e-mails every export, so it leaves HERO like send_mail does.
+const FINAL_NAME = /delete|remove|send_mail|project_export|webhook|share_link|transition_|approve/i;
 
 /** Also final: a normal update that sets delete / is_deleted (HERO's soft delete), at any depth. */
 const setsDelete = (v: unknown): boolean =>
@@ -355,7 +356,8 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     })());
   for (const t of domainTools as DomainTool[]) {
     const writes = !t.annotations?.readOnlyHint;
-    if (writes && role === "read") continue; // all domain writes only create, so the write role is enough
+    if (writes && role === "read") continue;
+    if (t.annotations?.destructiveHint && role !== "admin") continue; // cannot be undone (cancel_invoice): admin only
     server.registerTool(
       t.name,
       {
@@ -490,7 +492,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_delete",
     {
       description:
-        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true, send_mail, webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
+        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true, send_mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

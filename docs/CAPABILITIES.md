@@ -5,13 +5,14 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (43 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (44 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
 | ✅ | `add_logbook_note` | object with 2 fields |
 | ✅ | `add_task` | object with 5 fields |
 | ✅ | `attach_pdf` | object with 6 fields |
+| ✅ | `cancel_invoice` | object with 8 fields |
 | ✅ | `create_article` | object with 6 fields |
 | ✅ | `create_checklist` | object with 5 fields |
 | ✅ | `create_customer` | object with 6 fields |
@@ -53,7 +54,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `status` | object with 5 fields |
 | ✅ | `upload_file` | object with 4 fields |
 
-## HERO write operations (78 works · 0 quirk · 12 limit · 2 blocked · 7 untested)
+## HERO write operations (77 works · 0 quirk · 11 limit · 2 blocked · 9 untested)
 
 | | Operation | Result |
 | --- | --- | --- |
@@ -81,7 +82,6 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_field_service_checklist_template (empty)` | without entries; with entries HERO fails on every format tried (label/type, +options, +id/uuid, text, headline): object with 5 fields |
 | ✅ | `create_field_service_job` | object with 16 fields |
 | ✅ | `create_payment` | object with 21 fields |
-| ✅ | `create_project_export` | true |
 | ✅ | `create_project_match` | object with 21 fields |
 | ✅ | `create_project_type` | object with 7 fields |
 | ✅ | `create_supply_product_version` | object with 9 fields |
@@ -142,7 +142,6 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ⛔ | `create_webhook` | HERO: External webhook access is not enabled for this company. |
 | ⛔ | `Receipt_ApproveReceipt` | (receipt without file and supplier, which the API cannot provide; see Receipt_CreateReceipt): HERO: Der Beleg kann erst freigegeben werden, wenn alle Pflichtangaben vorliegen. |
 | ⛔ | `Receipt_SetPositionDivision` | HERO: Positionen lassen sich noch nicht auf mehrere Projekte aufteilen. |
-| ⛔ | `send_mail` | (context "customer", to example.com, which delivers nowhere) HERO: Ein Fehler ist beim Senden der E-Mail aufgetreten: Benutzername oder Passwort falsch |
 | ⛔ | `transition_payment_relevance_status` | invoice: HERO: This document type does not support payment relevance status. |
 | ⛔ | `update_field_service_object` | (no id: creates) HERO: A service object id is required. |
 | ⛔ | `update_project_match → soft delete` | HERO did not delete it: "update_project_match" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself. |
@@ -150,8 +149,10 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | 🛑 | `delete_company_account` | "delete_company_account" is blocked by this server: it would delete the whole HERO account or lock someone out. |
 | 🛑 | `set_user_password` | "set_user_password" is blocked by this server: it would delete the whole HERO account or lock someone out. |
 | ⏭ | `add_partner` | not run on purpose: adds an employee login to the company, which can cost a HERO licence |
+| ⏭ | `create_project_export` | not run by default: HERO e-mails the account owner for every export (worked on 2026-11-30; run with --with-mails) |
 | ⏭ | `delete_calendar_import` | needs data an earlier step should have created (see above) |
 | ⏭ | `delete_webhook` | needs data an earlier step should have created (see above) |
+| ⏭ | `send_mail` | not run by default: sends an e-mail (run with --with-mails) |
 | ⏭ | `update_calendar_import` | needs data an earlier step should have created (see above) |
 | ⏭ | `update_partner` | not run on purpose: changes an employee's login data (no test employee to change) |
 | ⏭ | `update_stock_material` | needs data an earlier step should have created (see above) |

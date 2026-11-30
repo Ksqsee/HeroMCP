@@ -1484,6 +1484,51 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
 }
 var writeTools = [
   {
+    name: "cancel_invoice",
+    title: "Rechnung stornieren",
+    description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Hinweis: HERO setzt die Rechnung selbst dabei nicht auf bezahlt/erledigt; ihr Status bleibt, wie er ist.",
+    inputSchema: {
+      type: "object",
+      properties: { invoice_document_id: int("Die document_id der Rechnung (aus list_documents oder search).") },
+      required: ["invoice_document_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    async handler(args, ctx) {
+      const id = req(args, "invoice_document_id");
+      const d = await ctx.hero.gql(
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
+           id nr type project_match_id published_customer_document_draft { data } } }`,
+        { i: [id] }
+      );
+      const inv = d.customer_documents?.[0];
+      if (!inv) throw new HeroError(`Dokument ${id} nicht gefunden.`);
+      if (inv.type !== "invoice") throw new HeroError(`${inv.nr || id} ist keine Rechnung (Typ ${inv.type}); storniert werden k\xF6nnen nur Rechnungen.`);
+      // Positions are copied by their uids from the published invoice's document tree.
+      const uids = [];
+      const walk = (n) => {
+        if (Array.isArray(n)) return n.forEach(walk);
+        if (!n || typeof n !== "object") return;
+        if (n.uid && ["product", "service"].includes(n.type)) uids.push(n.uid);
+        Object.values(n).forEach(walk);
+      };
+      const data = inv.published_customer_document_draft?.data;
+      walk(typeof data === "string" ? JSON.parse(data) : data);
+      if (!uids.length) throw new HeroError(`${inv.nr || id} hat keine ver\xF6ffentlichten Positionen (Entwurf?). Nur ver\xF6ffentlichte Rechnungen lassen sich stornieren.`);
+      const storno = (ctx.cfg.documentTypeList ?? [])
+        .filter((t) => t.base_type === "reversal_invoice")
+        .sort((a, b) => Number(norm(b.name).startsWith("storno")) - Number(norm(a.name).startsWith("storno")))[0];
+      if (!storno) throw new HeroError("Dieser HERO-Account hat keinen aktiven Dokumenttyp f\xFCr Stornorechnungen.");
+      const actions = [
+        { set_recipient: await recipientFor(ctx, inv.project_match_id) },
+        { set_reference_documents: { referenceDocumentIds: [inv.id], referenceDocuments: inv.nr } },
+        { add_positions_from_document: { documentId: inv.id, selectedPositions: uids } }
+      ];
+      const res = await createDocument(ctx, storno.id, inv.project_match_id, actions, true);
+      return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}. ${res.hinweis}` };
+    }
+  },
+  {
     name: "create_customer",
     title: "Kontakt anlegen",
     description: "Kontakt mit Adresse anlegen. Wird \xFCber die Stammdaten dedupliziert \u2014 ein bereits vorhandener Kontakt wird zur\xFCckgegeben statt doppelt angelegt. Liefert id UND address_id; die address_id braucht create_project zwingend.",

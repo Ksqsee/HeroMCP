@@ -4,6 +4,9 @@
 import type { Schema } from "../src/hero";
 import { type Called, fx, judge, record, sleep, type Status, tool, toolNames, write } from "./capabilities";
 
+/** Operations that send e-mail run only with --with-mails, so routine runs don't fill anyone's inbox. */
+const WITH_MAILS = process.argv.includes("--with-mails");
+
 const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
 const at = (offset: number, hour: number) => `${day(offset)}T${String(hour).padStart(2, "0")}:00:00+01:00`;
 const done = new Set<string>();
@@ -77,7 +80,9 @@ export async function mutationCases(schema: Schema) {
   await step("delete_project_match_assignments", () => need(fx.projectId, fx.userId) && { project_match_id: fx.projectId, assigned_user_ids: [fx.userId] });
   await step("add_logbook_entry", () => need(fx.projectId) && { logbook_entry: { target: "project_match", target_id: fx.projectId, custom_text: "MCP-Check Logbuch" } });
   await step("add_weather_logbook_entry", () => need(fx.projectId) && { project_match_id: fx.projectId });
-  await step("create_project_export", () => need(fx.projectId) && { match_id: fx.projectId, options: ["details"] }, { worked: (r) => r === true });
+  // HERO e-mails the account owner for every export: only on request (verified working on 2026-11-30).
+  if (WITH_MAILS) await step("create_project_export", () => need(fx.projectId) && { match_id: fx.projectId, options: ["details"] }, { worked: (r) => r === true });
+  else skip("create_project_export", "untested", "not run by default: HERO e-mails the account owner for every export (worked on 2026-11-30; run with --with-mails)");
 
   // --- Tasks, times, appointments --------------------------------------------------------------
   await step("update_task", () => need(fx.projectId) && { task: { title: "MCP-Check Aufgabe", target_project_match_id: fx.projectId, due_date: at(3, 10) } }, {
@@ -262,7 +267,8 @@ export async function mutationCases(schema: Schema) {
   await step("update_user_data", () => need(me.user?.partner) && { user_data: { first_name: me.user.partner.first_name, last_name: me.user.partner.last_name } }, { note: "(same name, no change)" });
   await step("read_notifications", () => need(setup.notifications?.[0]?.id) && { ids: [setup.notifications[0].id] });
   await step("unreadNotifications", () => need(setup.notifications?.[0]?.id) && { ids: [setup.notifications[0].id] });
-  await step("send_mail", () => need(fx.contactId) && { email: { context: "customer", context_id: fx.contactId, recipient_email: "mcp-check@example.com", subject: "MCP-Check", body: "Test" } }, {
+  if (!WITH_MAILS) skip("send_mail", "untested", "not run by default: sends an e-mail (run with --with-mails)");
+  else await step("send_mail", () => need(fx.contactId) && { email: { context: "customer", context_id: fx.contactId, recipient_email: "mcp-check@example.com", subject: "MCP-Check", body: "Test" } }, {
     note: "(context \"customer\", to example.com, which delivers nowhere)",
   });
   await step("create_calendar_share_link", { categories: "events", events: "own" });
@@ -359,6 +365,7 @@ export async function toolCases(readsOnly: boolean) {
     await sleep(2000);
     const inv = offer.data?.document_id ? await check("create_invoice_from_offer", { offer_document_id: offer.data.document_id, project_match_id: pm }, (d) => d?.document_id) : undefined;
     if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id, amount: 47.36, date: day(0) }, (d) => d?.ist_offen === false || d?.restbetrag === 0);
+    if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id }, (d) => d?.storniert === inv.data.nr);
     const ls = await check("create_document", { project_match_id: pm, doc_type: "lieferschein", positions: [{ name: "MCP-Check", unit: "Stk", quantity: 1, unit_price: 1 }] }, (d) => d?.document_id);
     await check("log_time", { project_match_id: pm, start: at(0, 7), end: at(0, 8), comment: "MCP-Check" }, (d) => d?.id);
     await check("create_timesheet", { project_match_id: pm }, (d) => d?.document_id);
@@ -386,4 +393,4 @@ export async function toolCases(readsOnly: boolean) {
   for (const name of await toolNames()) if (!seen.has(name) && !(readsOnly && WRITE_TOOLS.has(name))) record("tool", name, { status: "untested", note: "no test case written yet" });
 }
 
-const WRITE_TOOLS = new Set(["create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "create_lead", "upload_file", "attach_pdf", "hero_write", "hero_delete"]);
+const WRITE_TOOLS = new Set(["cancel_invoice", "create_customer", "create_project", "create_offer", "create_invoice_from_offer", "record_payment", "create_document", "log_time", "create_timesheet", "create_job", "create_checklist", "create_article", "schedule_appointment", "add_task", "add_logbook_note", "create_lead", "upload_file", "attach_pdf", "hero_write", "hero_delete"]);

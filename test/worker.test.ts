@@ -312,9 +312,11 @@ describe("writes", () => {
     await asRole("write");
     expect(await toolNames(access_token)).toEqual(expect.arrayContaining(["hero_write", "create_offer", "add_logbook_note"]));
     expect(await toolNames(access_token)).not.toContain("hero_delete");
+    expect(await toolNames(access_token)).not.toContain("cancel_invoice"); // cannot be undone: admin only
     await asRole("admin");
     const tools = (await mcp(access_token, "tools/list")).body.result.tools;
     expect(tools.find((t: any) => t.name === "hero_delete").annotations.destructiveHint).toBe(true);
+    expect(tools.find((t: any) => t.name === "cancel_invoice").annotations.destructiveHint).toBe(true);
     expect(tools.find((t: any) => t.name === "hero_write").annotations.readOnlyHint).toBe(false);
   });
 
