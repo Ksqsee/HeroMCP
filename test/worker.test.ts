@@ -349,6 +349,7 @@ describe("writes", () => {
     for (const args of [
       { write: "delete_contact", arguments: { id: 7 } },
       { write: "update_contact", arguments: { contact: { id: 7, is_deleted: true } } },
+      { write: "update_tracking_time", arguments: { tracking_time: { id: 1, status_code: "500" } } },
     ]) {
       const r = await tool(access_token, "hero_write", args);
       expect(r.text).toContain("needs the admin role");

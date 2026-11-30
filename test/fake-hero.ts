@@ -31,11 +31,13 @@ const schema = buildSchema(`
     create_contact(contact: ContactInput): Contact
     update_contact(contact: ContactInput): Contact
     update_project(id: Int!, is_deleted: Boolean): ProjectMatch
+    update_tracking_time(tracking_time: TrackingTimeInput): Boolean
     delete_contact(id: Int): Boolean
     delete_company_account(password: String!): Boolean
     add_logbook_entry(logbook_entry: LogbookEntryInput): History
   }
   input AddressInput { city: String zipcode: String }
+  input TrackingTimeInput { id: Int status_code: Int }
   input ContactInput { id: Int last_name: String is_deleted: Boolean address: AddressInput }
   enum HistoryTargetEnum { project_match field_service_job }
   input LogbookEntryInput { custom_text: String! target: HistoryTargetEnum target_id: Int }

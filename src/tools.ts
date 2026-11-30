@@ -22,7 +22,13 @@ const FINAL_NAME = /delete|remove|send_mail|webhook|share_link|transition_|appro
 const setsDelete = (v: unknown): boolean =>
   !!v &&
   typeof v === "object" &&
-  Object.entries(v).some(([k, x]) => ((k === "delete" || k === "is_deleted") && (x === true || x === "true")) || setsDelete(x));
+  Object.entries(v).some(
+    ([k, x]) =>
+      ((k === "delete" || k === "is_deleted") && (x === true || x === "true")) ||
+      // HERO deletes a tracked time by status: "500 = deleted" (Employees_TrackingTimeInput.status_code).
+      (k === "tracking_time" && !!x && typeof x === "object" && Number((x as { status_code?: unknown }).status_code) === 500) ||
+      setsDelete(x),
+  );
 
 export const isFinal = (name: string, args: Record<string, unknown>) => FINAL_NAME.test(name) || setsDelete(args);
 
