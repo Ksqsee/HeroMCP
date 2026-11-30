@@ -67,6 +67,22 @@ async function projectDocs(ctx, pm) {
 }
 var TIME_HINT = "Uhrzeit als '2026-12-01T09:00' (deutsche Ortszeit) oder ISO mit Offset.";
 
+/** Reminders (Mahnungen) per invoice: invoice id -> ["M-12 vom 2026-11-30", ...], newest first. */
+async function reminders(ctx) {
+  const types = (ctx.cfg.documentTypeList ?? []).filter((t) => t.base_type === "dunning").map((t) => t.id);
+  const map = new Map();
+  if (!types.length) return map;
+  const docs = await allPages(async (n, o) => (await ctx.hero.gql(
+    `query ($t: [Int], $n: Int, $o: Int) { customer_documents(document_type_ids: $t, last: $n, offset: $o, orderBy: "date") { nr date status_code published_customer_document_draft { data } } }`,
+    { t: types, n, o }
+  )).customer_documents ?? []).catch(() => []);
+  for (const m of docs) {
+    if (m.status_code === DELETED_STATUS) continue;
+    const ref = draftData(m)?.reference_document?.document_id;
+    if (ref) map.set(ref, [...(map.get(ref) ?? []), `${m.nr} vom ${m.date}`]);
+  }
+  return map;
+}
 /** Invoices that a Stornorechnung refers to: invoice id -> number of the Stornorechnung. */
 async function cancelledInvoices(ctx) {
   const types = ctx.cfg.reversalTypeIds ?? [];
@@ -262,6 +278,8 @@ var MAX_LIMIT = 200;
 var clamp = (n, def) => Math.min(MAX_LIMIT, Math.max(1, Number.isFinite(Number(n)) ? Number(n) : def));
 var DELETED_STATUS = 1e3;
 // HERO's document "value" is net, while payments are gross: what is owed is value + vat.
+/** What a list of payments settles of an invoice: the money received plus the Skonto granted with it. */
+var settled = (payments) => Math.round((payments ?? []).reduce((sum, p) => sum + (p.value ?? 0) + (p.invoice_discount_value ?? 0), 0) * 100) / 100;
 var gross = (doc) => Math.round(((doc?.value ?? 0) + (doc?.vat ?? 0)) * 100) / 100;
 // Owed is only what was really invoiced: not a draft (status 0), not deleted, and booked by HERO.
 var isBilled = (r) => r.status_code !== DELETED_STATUS && (r.status_code ?? 0) >= 100 && r.customer_document_booking != null;
@@ -276,7 +294,7 @@ function invoiceDocs(ctx) {
          id nr value vat date status_code status_name project_match_id
          contact { id full_name company_name email }
          customer_document_booking { is_open status_name due_date paid_date balance
-           payments { id value paid_date } } } }`,
+           payments { id value invoice_discount_value paid_date } } } }`,
     { t: t.length ? t : null, n, o }
   )).customer_documents ?? []);
 }
@@ -489,7 +507,7 @@ var readTools = [
       const storniert = await cancelledInvoices(ctx);
       const offen = (d.rechnungen ?? []).filter((r) => isBilled(r) && !storniert.has(r.id)).map((r) => {
         const b = r.customer_document_booking;
-        const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
+        const bezahlt = settled(b?.payments);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
         const faellig = b?.due_date ?? null;
         const tage = faellig && rest > 0 ? Math.floor((ref.getTime() - new Date(faellig).getTime()) / 864e5) : null;
@@ -1100,7 +1118,7 @@ var readTools = [
            contact { full_name company_name }
            document_type { name }
            file_upload { uuid }
-           customer_document_booking { is_open due_date payments { value paid_date } }
+           customer_document_booking { is_open due_date payments { value invoice_discount_value paid_date } }
            published_customer_document_draft { data } } }`,
         { i: [id] }
       );
@@ -1108,7 +1126,7 @@ var readTools = [
       if (!doc) throw new HeroError(`Dokument ${id} nicht gefunden.`);
       const data = draftData(doc);
       const b = doc.customer_document_booking;
-      const paid = Math.round((b?.payments ?? []).reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
+      const paid = Math.round(settled(b?.payments) * 100) / 100;
       const storno = doc.type === "invoice" ? (await cancelledInvoices(ctx)).get(doc.id) : void 0;
       const positions = docPositions(data);
       const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
@@ -1215,12 +1233,13 @@ var readTools = [
     async handler(args, ctx) {
       const d = { customer_documents: await invoiceDocs(ctx) };
       const storniert = await cancelledInvoices(ctx);
+      const gemahnt = await reminders(ctx);
       const now = Date.now();
       // HERO's own is_open wins, as in dashboard: an invoice set to "Bezahlt" without a recorded payment is not open.
       // HERO keeps a cancelled invoice "open"; the Stornorechnung referring to it is what settles it.
       const posten = (d.customer_documents ?? []).filter((r) => isBilled(r) && r.customer_document_booking?.is_open !== false && !storniert.has(r.id)).map((r) => {
         const b = r.customer_document_booking;
-        const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
+        const bezahlt = settled(b?.payments);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
         const tage = b?.due_date ? Math.floor((now - new Date(b.due_date).getTime()) / 864e5) : null;
         return {
@@ -1236,7 +1255,8 @@ var readTools = [
           bezahlt,
           restbetrag: rest,
           faellig_am: b?.due_date ?? null,
-          ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {})
+          ...(tage !== null && tage > 0 ? { tage_ueberfaellig: tage } : tage !== null ? { faellig_in_tagen: -tage } : {}),
+          ...(gemahnt.has(r.id) ? { mahnungen: gemahnt.get(r.id).length, letzte_mahnung: gemahnt.get(r.id)[0] } : {})
         };
       }).filter((r) => r.restbetrag > 5e-3).filter((r) => !args.overdue_only || r.tage_ueberfaellig > 0)
         .filter((r) => !args.customer_id || r.customer_id === Number(args.customer_id))
@@ -1251,6 +1271,78 @@ var readTools = [
         posten,
         ...(d.customer_documents.capped ? { hinweis: "Nur die neuesten 5000 Rechnungen wurden gepr\xFCft; \xE4ltere offene Posten k\xF6nnen fehlen." } : {})
       };
+    }
+  },
+  {
+    name: "list_payments",
+    title: "Zahlungseing\xE4nge",
+    description: "Zahlungseing\xE4nge der Kunden in einem Zeitraum ('was ist diese Woche reingekommen?'): je Zahlung Datum, Betrag, Skonto, Rechnung und Kunde, mit Summe. start/end als 'YYYY-MM-DD'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: str("Von 'YYYY-MM-DD'. Default: Monatsanfang."),
+        end: str("Bis 'YYYY-MM-DD' (einschlie\xDFlich). Default: heute."),
+        customer_id: int("Nur Zahlungen dieses Kunden.")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const to = String(args.end || today()).slice(0, 10);
+      const from = String(args.start || `${today().slice(0, 8)}01`).slice(0, 10);
+      const rows = [];
+      for (const r of await invoiceDocs(ctx)) {
+        if (args.customer_id && r.contact?.id !== Number(args.customer_id)) continue;
+        for (const pay of r.customer_document_booking?.payments ?? []) {
+          const day = String(pay.paid_date ?? "").slice(0, 10);
+          if (day < from || day > to) continue;
+          rows.push({ datum: day, betrag: pay.value, ...(pay.invoice_discount_value ? { skonto: pay.invoice_discount_value } : {}), rechnung: r.nr, document_id: r.id, kunde: r.contact?.company_name || r.contact?.full_name || null });
+        }
+      }
+      rows.sort((a, b) => b.datum.localeCompare(a.datum));
+      return { zeitraum: `${from} bis ${to}`, anzahl: rows.length, summe: Math.round(rows.reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100, zahlungen: rows.slice(0, 200), ...(rows.length > 200 ? { hinweis: "Einzeln gezeigt sind die neuesten 200; die Summe z\xE4hlt alle." } : {}) };
+    }
+  },
+  {
+    name: "revenue_report",
+    title: "Umsatz",
+    description: "Umsatz aus den Rechnungen eines Zeitraums ('Umsatz im November', 'Umsatz dieses Jahr je Monat', 'mit welchen Kunden machen wir den meisten Umsatz?'): Summe netto und brutto, davon bezahlt und offen, gruppiert nach Monat, Kunde oder Projekt. Gez\xE4hlt wird nach Rechnungsdatum; stornierte Rechnungen z\xE4hlen nicht. Das ist eine Auswertung der Rechnungen in HERO, keine Buchhaltung: f\xFCr Steuer und Abschluss z\xE4hlt die Buchf\xFChrung.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: str("Von 'YYYY-MM-DD'. Default: Jahresanfang."),
+        end: str("Bis 'YYYY-MM-DD' (einschlie\xDFlich). Default: heute."),
+        group_by: { type: "string", enum: ["monat", "kunde", "projekt"], description: "Default 'monat'." }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const to = String(args.end || today()).slice(0, 10);
+      const from = String(args.start || `${today().slice(0, 4)}-01-01`).slice(0, 10);
+      const by = args.group_by ?? "monat";
+      const all = await invoiceDocs(ctx);
+      const storniert = await cancelledInvoices(ctx);
+      const labels = new Map();
+      if (by === "projekt") {
+        const ids = [...new Set(all.map((r) => r.project_match_id).filter(Boolean))].slice(0, 200);
+        if (ids.length) for (const pm of (await ctx.hero.gql(`query ($i: [Int]) { project_matches(ids: $i, first: 200) { id project_nr name } }`, { i: ids })).project_matches ?? []) labels.set(pm.id, projectLabel(pm));
+      }
+      const groups = new Map();
+      const total = { rechnungen: 0, netto: 0, brutto: 0, bezahlt: 0, offen: 0 };
+      for (const r of all) {
+        const day = String(r.date ?? "").slice(0, 10);
+        if (!isBilled(r) || storniert.has(r.id) || day < from || day > to) continue;
+        const key = by === "monat" ? day.slice(0, 7) : by === "kunde" ? (r.contact?.company_name || r.contact?.full_name || "(ohne Kunde)") : (labels.get(r.project_match_id) ?? `Projekt ${r.project_match_id ?? "?"}`);
+        const paid = Math.min(settled(r.customer_document_booking?.payments), gross(r));
+        const g = groups.get(key) ?? { rechnungen: 0, netto: 0, brutto: 0, bezahlt: 0, offen: 0 };
+        for (const t of [g, total]) { t.rechnungen++; t.netto += r.value ?? 0; t.brutto += gross(r); t.bezahlt += paid; t.offen += r.customer_document_booking?.is_open === false ? 0 : gross(r) - paid; }
+        groups.set(key, g);
+      }
+      const round = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, k === "rechnungen" ? v : Math.round(v * 100) / 100]));
+      const rows = [...groups].map(([name, g]) => ({ [by]: name, ...round(g) }));
+      rows.sort((a, b) => (by === "monat" ? String(a.monat).localeCompare(String(b.monat)) : b.netto - a.netto));
+      return { zeitraum: `${from} bis ${to}`, gesamt: round(total), [`nach_${by}`]: rows.slice(0, 100), ...(all.capped ? { hinweis: "Nur die neuesten 5000 Rechnungen wurden ausgewertet." } : {}) };
     }
   },
   {
@@ -1272,13 +1364,13 @@ var readTools = [
              contact { id full_name company_name }
              customer_document_booking { id is_open status status_name due_date paid_date
                discount_rate discount_date balance
-               payments { id value paid_date created } } } }`,
+               payments { id value invoice_discount_value paid_date created } } } }`,
         { i: [req(args, "document_id")] }
       );
       const doc = d.customer_documents?.[0];
       if (!doc) throw new HeroError(`Dokument ${args.document_id} nicht gefunden.`);
       const b = doc.customer_document_booking;
-      const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
+      const bezahlt = settled(b?.payments);
       if (doc.type === "reversal_invoice") return { document_id: doc.id, nr: doc.nr, hinweis: "Das ist eine Stornorechnung: Sie hebt eine Rechnung auf und ist selbst keine Forderung." };
       const stornoNr = (await cancelledInvoices(ctx)).get(doc.id);
       if (stornoNr) return { document_id: doc.id, nr: doc.nr, betrag: gross(doc), bezahlt, ist_offen: false, storniert_durch: stornoNr, hinweis: `Storniert durch ${stornoNr}; es ist nichts mehr offen.` + (bezahlt > 0 ? ` Bereits gezahlte ${bezahlt} \u20AC sind zu erstatten.` : "") };
@@ -1302,34 +1394,56 @@ var readTools = [
   {
     name: "list_receipts",
     title: "Belege (Eingangsseite)",
-    description: "Eingangsbelege (Lieferantenrechnungen) inklusive Zahlungsstand, neueste zuerst. Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen: create_receipt.",
+    description: "Eingangsbelege (Lieferantenrechnungen) mit Zahlungsstand, neueste zuerst, mit Summe der offenen Betr\xE4ge ('was m\xFCssen wir noch bezahlen?'). status: zu_pruefen (Entw\xFCrfe), zu_zahlen (freigegeben und offen), ueberfaellig, bezahlt, alle (Default). Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen: create_receipt; freigeben: approve_receipt (Admin).",
     inputSchema: {
       type: "object",
       properties: {
+        status: { type: "string", enum: ["alle", "zu_pruefen", "zu_zahlen", "ueberfaellig", "bezahlt"], description: "Default 'alle'." },
         search: str("Freitext: Belegnummer, Lieferant, Projekt."),
-        limit: int("Maximale Trefferzahl (1\u2013200, Default 50).")
+        limit: int("Maximale Trefferzahl (1–200, Default 50).")
       },
       additionalProperties: false
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
+      const f = {};
+      if (args.search) f.searchTerm = { contains: String(args.search) };
+      const want = args.status ?? "alle";
+      if (want === "zu_pruefen") f.preset = "TO_REVIEW";
+      else if (want === "zu_zahlen") f.preset = "TO_PAY";
+      else if (want === "ueberfaellig") f.listStatuses = ["OVERDUE"];
+      else if (want === "bezahlt") f.listStatuses = ["PAID"];
       // HERO's receipt plugin (Receipt_Receipts); the older "receipts" query is slated for removal.
       const d = await ctx.hero.gql(
         `query ($n: Int, $f: Receipt_ReceiptFiltersInput) {
            Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
-             edges { node { id number internalNumber type category statusCode listStatus receiptDate dueDate paidDate
-               netValue value paidSum openAmount customerCompanyName currency } } } }`,
-        { n: clamp(args.limit, 50), f: args.search ? { searchTerm: { contains: String(args.search) } } : null }
+             edges { node { id number internalNumber listStatus receiptDate dueDate paidDate
+               netValue value paidSum openAmount customerCompanyName receiptPositions { description bookAccount { name } } } } } }`,
+        { n: clamp(args.limit, 50), f: Object.keys(f).length ? f : null }
       );
       const c = d.Receipt_Receipts;
+      const names = { TO_REVIEW: "Entwurf (zu pr\xFCfen)", AWAITING_APPROVAL: "wartet auf Freigabe", OPEN: "freigegeben, offen", OVERDUE: "\xFCberf\xE4llig", PARTLY_PAID: "teilweise bezahlt", PAID: "bezahlt", SKONTO: "offen, Skonto noch m\xF6glich", IN_TRANSIT: "Zahlung unterwegs", CAPTURING: "wird erfasst", CAPTURE_FAILED: "Erfassung fehlgeschlagen", FAILED: "fehlgeschlagen" };
+      const belege = (c?.edges ?? []).map(({ node: r }) => ({
+        receipt_id: Number(r.id),
+        beleg_nr: r.internalNumber,
+        nummer: r.number,
+        lieferant: r.customerCompanyName,
+        datum: r.receiptDate,
+        faellig_am: r.dueDate,
+        netto: r.netValue,
+        brutto: r.value,
+        bezahlt: r.paidSum,
+        offen: r.openAmount,
+        status: names[r.listStatus] ?? r.listStatus,
+        ...(r.paidDate ? { bezahlt_am: r.paidDate } : {}),
+        ...((r.receiptPositions ?? [])[0]?.description ? { wofuer: r.receiptPositions[0].description } : {}),
+        ...((r.receiptPositions ?? [])[0]?.bookAccount?.name ? { buchungskonto: r.receiptPositions[0].bookAccount.name } : {})
+      }));
       return {
         anzahl: c?.totalCount ?? 0,
-        belege: (c?.edges ?? []).map(({ node: { id, customerCompanyName, statusCode, listStatus, type, ...r } }) => ({
-          receipt_id: Number(id),
-          ...r,
-          lieferant: customerCompanyName,
-          status: { TO_REVIEW: "Entwurf (zu pr\xFCfen)", OPEN: "freigegeben, offen", PAID: "bezahlt" }[listStatus] ?? listStatus
-        }))
+        summe_offen_brutto: Math.round(belege.reduce((sum, x) => sum + (x.status.startsWith("Entwurf") ? 0 : x.offen ?? 0), 0) * 100) / 100,
+        belege,
+        ...(belege.length < (c?.totalCount ?? 0) ? { hinweis: `Gezeigt und summiert sind die neuesten ${belege.length} von ${c.totalCount}.` } : {})
       };
     }
   },
@@ -1886,6 +2000,46 @@ var writeTools = [
     }
   },
   {
+    name: "approve_receipt",
+    title: "Beleg freigeben",
+    description: "Einen Eingangsbeleg (Entwurf) freigeben, damit er als offene Verbindlichkeit z\xE4hlt. Braucht ein Buchungskonto: book_account ist ein Teil des Kontonamens (z. B. 'Wareneingang', 'Fremdleistungen', 'B\xFCrobedarf'); ohne Angabe oder bei mehreren Treffern nennt die Antwort die passenden Konten. Freigeben l\xE4sst sich nicht einfach zur\xFCcknehmen: vorher Lieferant, Betrag und Konto nennen und best\xE4tigen lassen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        receipt_id: int("Die receipt_id des Belegs (aus list_receipts)."),
+        book_account: str("Teil des Namens des Buchungskontos.")
+      },
+      required: ["receipt_id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    async handler(args, ctx) {
+      const id = req(args, "receipt_id");
+      const r = (await ctx.hero.gql(`query ($i: Int!) { Receipt_Receipt(id: $i) { id number internalNumber listStatus value customerCompanyName receiptPositions { id description bookAccountId bookAccount { name } } } }`, { i: id })).Receipt_Receipt;
+      if (!r) throw new HeroError(`Beleg ${id} nicht gefunden.`);
+      if (!["TO_REVIEW", "AWAITING_APPROVAL"].includes(r.listStatus)) throw new HeroError(`Beleg ${r.internalNumber} ist kein Entwurf mehr (${r.listStatus}).`);
+      const missing = (r.receiptPositions ?? []).filter((x) => !x.bookAccountId);
+      if (missing.length) {
+        const accounts = (await ctx.hero.gql(`query { bookaccounts(first: 500) { id name type } }`)).bookaccounts ?? [];
+        const want = norm(args.book_account ?? "");
+        const hits = want ? accounts.filter((a) => norm(a.name).includes(want)) : [];
+        const exact = hits.filter((a) => norm(a.name) === want);
+        const pick = exact.length === 1 ? exact[0] : hits.length === 1 ? hits[0] : null;
+        if (!pick) {
+          const show = (hits.length ? hits : accounts.filter((a) => a.type !== "INCOME")).slice(0, 40).map((a) => a.name);
+          throw new HeroError(`${args.book_account ? (hits.length ? `'${args.book_account}' passt auf mehrere Konten` : `Kein Buchungskonto passt auf '${args.book_account}'`) : "F\xFCr die Freigabe fehlt das Buchungskonto"}. Nichts wurde freigegeben. Die Person fragen, auf welches Konto gebucht wird. Konten: ${show.join("; ")}`);
+        }
+        await ctx.hero.gql(
+          `mutation ($i: Receipt_UpdateReceiptInput!) { Receipt_UpdateReceipt(input: $i) { id } }`,
+          { i: { id, receiptPositions: missing.map((x) => ({ id: Number(x.id), bookAccountId: pick.id })) } }
+        );
+      }
+      const d = await ctx.hero.gql(`mutation ($i: Receipt_ApproveReceiptInput!) { Receipt_ApproveReceipt(input: $i) { id internalNumber listStatus openAmount dueDate receiptPositions { bookAccount { name } } } }`, { i: { receiptId: id } });
+      const a = d.Receipt_ApproveReceipt;
+      return { receipt_id: id, beleg_nr: a.internalNumber, lieferant: r.customerCompanyName, freigegeben: true, offen: a.openAmount, faellig_am: a.dueDate, buchungskonto: a.receiptPositions?.[0]?.bookAccount?.name ?? null };
+    }
+  },
+  {
     name: "cancel_invoice",
     title: "Rechnung stornieren",
     description: "Storniert eine ver\xF6ffentlichte Rechnung: legt eine Stornorechnung mit Verweis auf die Rechnung und ihren Positionen an. Endg\xFCltig \u2014 vorher ausdr\xFCcklich best\xE4tigen lassen. Danach z\xE4hlt die Rechnung in list_open_invoices, dashboard und get_payment_status nicht mehr als offen. Verschickt wird nichts.",
@@ -1900,7 +2054,7 @@ var writeTools = [
       const id = req(args, "invoice_document_id");
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
-           id nr type value vat project_match_id customer_document_booking { payments { value } } published_customer_document_draft { data } } }`,
+           id nr type value vat project_match_id customer_document_booking { payments { value invoice_discount_value } } published_customer_document_draft { data } } }`,
         { i: [id] }
       );
       const inv = d.customer_documents?.[0];
@@ -1930,7 +2084,7 @@ var writeTools = [
         ...carriedDiscount(data, inv)
       ];
       const res = sameAmount(await createDocument(ctx, storno.id, inv.project_match_id, actions, true), inv, "Rechnung");
-      const gezahlt = Math.round((inv.customer_document_booking?.payments ?? []).reduce((sum, p) => sum + (p.value ?? 0), 0) * 100) / 100;
+      const gezahlt = Math.round(settled(inv.customer_document_booking?.payments) * 100) / 100;
       return { ...res, storniert: inv.nr, hinweis: `Stornorechnung zu ${inv.nr}; ${inv.nr} ist damit kein offener Posten mehr. ${gezahlt > 0 ? `ACHTUNG: Auf ${inv.nr} sind schon ${gezahlt} \u20AC gezahlt; das Geld muss erstattet oder verrechnet werden. Der Person sagen. ` : ""}${res.hinweis}` };
     }
   },
@@ -2694,7 +2848,7 @@ var writeTools = [
       const type = (ctx.cfg.documentTypeList ?? []).find((t) => t.base_type === "dunning");
       if (!type) throw new HeroError("In diesem HERO-Konto gibt es keinen Dokumenttyp f\xFCr Mahnungen (Einstellungen → Dokumente).");
       const inv = (await ctx.hero.gql(
-        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type date value vat status_code project_match_id customer_document_booking { is_open due_date payments { value } } } }`,
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type date value vat status_code project_match_id customer_document_booking { is_open due_date payments { value invoice_discount_value } } } }`,
         { i: [id] }
       )).customer_documents?.[0];
       if (!inv) throw new HeroError(`Dokument ${id} nicht gefunden.`);
@@ -2703,7 +2857,7 @@ var writeTools = [
       const storno = (await cancelledInvoices(ctx)).get(id);
       if (storno) throw new HeroError(`${inv.nr} ist storniert (${storno}).`);
       const b = inv.customer_document_booking;
-      const rest = Math.round((gross(inv) - (b.payments ?? []).reduce((sum, x) => sum + (x.value ?? 0), 0)) * 100) / 100;
+      const rest = Math.round((gross(inv) - settled(b.payments)) * 100) / 100;
       if (b.is_open === false || rest <= 0.005) throw new HeroError(`${inv.nr} ist bezahlt; es gibt nichts zu mahnen.`);
       if (b.due_date && b.due_date >= today() && args.confirm_duplicate !== true) throw new HeroError(`${inv.nr} ist noch nicht \xFCberf\xE4llig (f\xE4llig am ${b.due_date}). Nichts wurde angelegt. Soll trotzdem gemahnt werden, mit confirm_duplicate: true wiederholen.`);
       const before = await projectDocs(ctx, inv.project_match_id);
@@ -3394,7 +3548,8 @@ var writeTools = [
       type: "object",
       properties: {
         document_id: int("Dokument-ID der Rechnung."),
-        amount: num("Betrag brutto. Leer = der gesamte offene Restbetrag."),
+        amount: num("Eingegangener Betrag brutto. Leer = der gesamte offene Restbetrag."),
+        skonto: num("Skonto in Euro, den der Kunde abgezogen hat und der gew\xE4hrt wird (z. B. 2 % von 1.190 \u20AC = 23,80). Die Rechnung gilt dann mit amount + skonto als bezahlt."),
         confirm_duplicate: DUP,
         date: str("Zahlungsdatum 'YYYY-MM-DD'. Leer = heute.")
       },
@@ -3405,7 +3560,7 @@ var writeTools = [
     async handler(args, ctx) {
       const id = req(args, "document_id");
       const o = await ctx.hero.gql(
-        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr type status_code value vat customer_document_booking { payments { value paid_date } } } }`,
+        `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { nr type status_code value vat customer_document_booking { payments { value invoice_discount_value paid_date } } } }`,
         { i: [id] }
       );
       const doc0 = o.customer_documents?.[0];
@@ -3415,7 +3570,7 @@ var writeTools = [
       const storno = (await cancelledInvoices(ctx)).get(id);
       if (storno) throw new HeroError(`${doc0.nr} ist storniert (${storno}); darauf wird nichts mehr gezahlt.`);
       const paid = doc0.customer_document_booking?.payments ?? [];
-      const rest = Math.round((gross(doc0) - paid.reduce((s, p) => s + (p.value ?? 0), 0)) * 100) / 100;
+      const rest = Math.round((gross(doc0) - settled(paid)) * 100) / 100;
       const date = args.date || today();
       let amount = args.amount;
       if (amount === void 0 || amount === null) {
@@ -3423,30 +3578,34 @@ var writeTools = [
         if (amount <= 0) throw new HeroError(`${doc0.nr} ist bereits vollst\xE4ndig bezahlt.`);
       }
       if (!(amount > 0)) throw new HeroError("amount muss gr\xF6\xDFer als 0 sein.");
-      if (amount > rest + 5e-3) throw new HeroError(`${doc0.nr}: offen sind nur noch ${rest} \u20AC brutto, ${amount} \u20AC w\xE4re eine \xDCberzahlung. Nichts wurde gebucht. Betrag pr\xFCfen (brutto?) oder nachfragen.`);
+      const skonto = args.skonto ?? 0;
+      if (typeof skonto !== "number" || skonto < 0) throw new HeroError("skonto muss eine Zahl ab 0 sein.");
+      if (skonto > gross(doc0) * 0.1 + 5e-3) throw new HeroError(`Ein Skonto von ${skonto} \u20AC w\xE4re mehr als 10 % der Rechnung (${gross(doc0)} \u20AC). Nichts wurde gebucht. Bitte pr\xFCfen: skonto ist der Betrag in Euro, nicht der Prozentsatz.`);
+      if (amount + skonto > rest + 5e-3) throw new HeroError(`${doc0.nr}: offen sind nur noch ${rest} \u20AC brutto, ${amount} \u20AC${skonto ? ` plus ${skonto} \u20AC Skonto` : ""} w\xE4re eine \xDCberzahlung. Nichts wurde gebucht. Betrag pr\xFCfen (brutto?) oder nachfragen.`);
       const same = paid.find((p) => Math.abs((p.value ?? 0) - amount) < 5e-3 && String(p.paid_date ?? "").slice(0, 10) === date);
       if (same) duplicate(args, `eine Zahlung \xFCber ${amount} \u20AC vom ${date} auf ${doc0.nr}`);
       await ctx.hero.gql(
         `mutation ($d: Int!, $p: PaymentInput!) { create_payment(document_id: $d, payment: $p) {
            id nr } }`,
-        { d: id, p: { paid_date: date, value: amount } }
+        { d: id, p: { paid_date: date, value: amount, ...(skonto ? { invoice_discount_value: skonto } : {}) } }
       );
       await sleep(1e3);
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
            id nr value vat
            customer_document_booking { is_open due_date paid_date balance
-             payments { id value paid_date } } } }`,
+             payments { id value invoice_discount_value paid_date } } } }`,
         { i: [id] }
       ).catch(() => null);
       if (!d) return { document_id: id, nr: doc0.nr, erfasst: amount, hinweis: "Die Zahlung ist GEBUCHT, der Stand lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal buchen; mit get_payment_status nachsehen." };
       const doc = d.customer_documents?.[0];
       const b = doc?.customer_document_booking;
-      const bezahlt = (b?.payments ?? []).reduce((s, p) => s + (p.value ?? 0), 0);
+      const bezahlt = settled(b?.payments);
       return {
         document_id: id,
         nr: doc?.nr ?? null,
         erfasst: amount,
+        ...(skonto ? { skonto_gewaehrt: skonto } : {}),
         bezahlt_gesamt: bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
         ist_offen: b?.is_open ?? null,
