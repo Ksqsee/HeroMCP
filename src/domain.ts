@@ -319,6 +319,13 @@ async function resolveProject(ctx, nrOrId) {
   if (typeof nrOrId === "number") return nrOrId;
   const raw = String(nrOrId).trim();
   if (/^\d+$/.test(raw)) return Number(raw);
+  // Not a number like "PRJ-153": take it as (part of) the project's name.
+  if (!/^[A-Za-z\xC4\xD6\xDC]{1,6}-?\d+$/.test(raw)) {
+    const found = ((await ctx.hero.gql(`query ($s: String) { project_matches(search: $s, first: 20) { id project_nr name is_deleted customer { full_name company_name } } }`, { s: raw })).project_matches ?? []).filter((x) => !x.is_deleted);
+    if (found.length === 1) return found[0].id;
+    if (!found.length) throw new HeroError(`Kein Projekt mit '${raw}' gefunden. Mit search suchen, oder die Projektnummer bzw. project_match_id angeben.`);
+    throw new HeroError(`'${raw}' passt auf mehrere Projekte: ${found.slice(0, 10).map((x) => `${x.project_nr} '${x.name}' (${x.customer?.company_name || x.customer?.full_name || "?"}, project_match_id ${x.id})`).join("; ")}. Nachfragen, welches gemeint ist.`);
+  }
   const d = await ctx.hero.gql(
     `query ($r: String) { project_matches(relative_id: $r, first: 1) { id } }`,
     { r: raw }
@@ -506,6 +513,7 @@ var docOut = (x) => {
     netto: x.value == null ? null : sign * x.value,
     mwst: x.vat == null ? null : sign * x.vat,
     brutto: sign * gross(x),
+    ...(x.type === "invoice" && x.customer_document_booking ? { bezahlt: settled(x.customer_document_booking.payments), offen: x.customer_document_booking.is_open === false ? 0 : Math.max(0, Math.round((gross(x) - settled(x.customer_document_booking.payments)) * 100) / 100) } : {}),
     date: x.date,
     status: x.status_name,
     ...(x.status_code === DELETED_STATUS ? { geloescht: true } : {}),
@@ -653,10 +661,10 @@ var readTools = [
   {
     name: "get_project",
     title: "Projektakte",
-    description: "Projektakte in einem Aufruf: Stufe, Kunde, Baustellen-Adresse, Notiz, Zust\xE4ndige, Dokumente (netto/brutto), offene Rechnungen, Dateien, offene Aufgaben, kommende Termine, gebuchte Stunden und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153') oder project_match_id (das ist die 'id' aus list_projects und search).",
+    description: "Projektakte in einem Aufruf (auch f\xFCr 'was ist beim Projekt X offen?'): Stufe, Kunde, Baustellen-Adresse, Notiz, Zust\xE4ndige, Dokumente (netto/brutto), offene Rechnungen, Dateien, offene Aufgaben, kommende Termine, gebuchte Stunden und die letzten 10 Logbucheintr\xE4ge. Akzeptiert Projektnummer ('PRJ-153'), project_match_id oder einen eindeutigen Teil des Projektnamens.",
     inputSchema: {
       type: "object",
-      properties: { nr_or_id: { type: ["string", "integer"], description: "Projektnummer wie 'PRJ-153' oder die project_match_id." } },
+      properties: { nr_or_id: { type: ["string", "integer"], description: "Projektnummer wie 'PRJ-153', die project_match_id, oder ein eindeutiger Teil des Projektnamens." } },
       required: ["nr_or_id"],
       additionalProperties: false
     },
@@ -670,7 +678,7 @@ var readTools = [
            customer { id full_name company_name email phone_mobile phone_home }
            address { street zipcode city }
            project_match_assignments { user_id }
-           customer_documents(last: 100, orderBy: "date") { id nr type value vat date status_code status_name }
+           customer_documents(last: 100, orderBy: "date") { id nr type value vat date status_code status_name customer_document_booking { is_open payments { value invoice_discount_value } } }
            file_uploads(first: 30) { uuid filename type created } }
            project_histories(project_match_id: $i, last: 10, show_system_histories: false) { created author_name custom_title custom_text } }`,
         { i: id }
@@ -680,7 +688,7 @@ var readTools = [
       const { customer_documents, current_project_match_status, is_deleted, partner_notes, project_match_assignments, ...rest } = p;
       const names = new Map((ctx.cfg.employees ?? []).map((e) => [e.user_id, e.name]));
       const storniert = await cancelledInvoices(ctx);
-      const docs = (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id) } : {}) }));
+      const docs = (customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id), offen: 0 } : {}) }));
       // Planning and hours are extras: if one of them fails, the file is still worth having.
       const [aufgaben, termine, zeiten, offen, belege] = await Promise.all([
         openTasks(ctx, { p: id, d: false, u: null, n: 50 }).catch(() => null),
@@ -775,7 +783,7 @@ var readTools = [
   {
     name: "list_documents",
     title: "Dokumente",
-    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Mit Summen netto/brutto je Dokumentart (summen_ohne_stornierte; ohne stornierte und gel\xF6schte), z. B. f\xFCr 'was haben wir dem Kunden in Rechnung gestellt'. Stornierte Rechnungen sind markiert. Ob eine Rechnung bezahlt ist, zeigt get_payment_status.",
+    description: "Dokumente (Angebote, Rechnungen, \u2026) mit Status, netto und brutto, neueste zuerst: eines Projekts (project_match_id), aller Projekte eines Kunden (customer_id), oder ohne beides die neuesten \xFCberhaupt. Rechnungen zeigen bezahlt und offen. Mit Summen je Dokumentart (summen_ohne_stornierte: netto, brutto, bei Rechnungen bezahlt und offen; ohne stornierte, gel\xF6schte und abgelehnte), also die Antwort auf 'was haben wir dem Kunden berechnet, was ist bezahlt'. Einzelne Zahlungen zeigt get_payment_status.",
     inputSchema: {
       type: "object",
       properties: {
@@ -798,6 +806,7 @@ var readTools = [
         `query ($p: [Int], $n: Int) {
            customer_documents(project_match_ids: $p, last: $n, orderBy: "date") {
              id nr type value vat date status_code status_name
+             customer_document_booking { is_open payments { value invoice_discount_value } }
              project_match { id project_nr name }
              contact { full_name company_name }
              document_type { name }
@@ -809,13 +818,16 @@ var readTools = [
       const storniert = await cancelledInvoices(ctx);
       const docs = (d.customer_documents ?? []).filter(
         (x) => !only || x.status_code !== DELETED_STATUS
-      ).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id) } : {}) }));
+      ).map((x) => ({ ...docOut(x), ...(storniert.has(x.id) ? { status: "Storniert", storniert_durch: storniert.get(x.id), offen: 0 } : {}) }));
       const total = docs.length;
       const capped = (d.customer_documents ?? []).length >= MAX_LIMIT;
       const summen = {};
       for (const x of docs) {
         if (x.storniert_durch || x.geloescht || x.type === "reversal_invoice") continue;
-        const t = (summen[x.type] ??= { anzahl: 0, summe_netto: 0, summe_brutto: 0 });
+        // an offer that was turned down (or replaced by a new version) is not part of "what we offered"
+        if (x.type === "offer" && x.status === "Abgelehnt") continue;
+        const t = (summen[x.type] ??= { anzahl: 0, summe_netto: 0, summe_brutto: 0, ...(x.type === "invoice" ? { bezahlt: 0, offen: 0 } : {}) });
+        if (x.type === "invoice") { t.bezahlt = Math.round((t.bezahlt + (x.bezahlt ?? 0)) * 100) / 100; t.offen = Math.round((t.offen + (x.offen ?? 0)) * 100) / 100; }
         t.anzahl++;
         t.summe_netto = Math.round((t.summe_netto + (x.netto ?? 0)) * 100) / 100;
         t.summe_brutto = Math.round((t.summe_brutto + (x.brutto ?? 0)) * 100) / 100;
@@ -963,7 +975,7 @@ var readTools = [
   {
     name: "list_calendar",
     title: "Termine",
-    description: "Termine im Zeitraum, nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). H\xF6chstens 13 Monate. employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
+    description: "Nur die Kalendertermine im Zeitraum (f\xFCr 'was steht an?' besser get_schedule: dort sind Auftr\xE4ge, Abwesenheiten und Aufgaben dabei), nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). H\xF6chstens 13 Monate. employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1168,7 +1180,10 @@ var readTools = [
     description: "Ein Angebot, eine Rechnung oder ein anderes Dokument mit seinen Positionen (Nummer, Name, Menge, Einheit, Einzelpreis, Summe), Summen, Status und Bezug. Vor einer Rechnung aus einem Angebot und vor copy_offer hiermit die Positionen ansehen und der Person nennen.",
     inputSchema: {
       type: "object",
-      properties: { document_id: int("Die Dokument-ID (aus search, list_documents, get_project).") },
+      properties: {
+        document_id: int("Die Dokument-ID (aus search, list_documents, get_project)."),
+        with_texts: bool("true: auch die Texte des Dokuments (Einleitung, Schlusstext mit Zahlungsbedingungen, Zusatztexte). Default false.")
+      },
       required: ["document_id"],
       additionalProperties: false
     },
@@ -1209,7 +1224,7 @@ var readTools = [
         ...(data?.receiver ? { empfaenger: [data.receiver.company_name, [data.receiver.title, data.receiver.first_name, data.receiver.last_name].filter(Boolean).join(" "), data.receiver.street, [data.receiver.zipcode, data.receiver.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") } : {}),
         ...(data?.project_address_text ? { baustelle: String(data.project_address_text).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() } : {}),
         positionen: positions.map(({ uid, ...x }) => x),
-        ...(texts.length ? { texte: texts } : {}),
+        ...(args.with_texts === true && texts.length ? { texte: texts } : {}),
         ...(rabatt > 0.004 ? { rabatt_netto: rabatt, rabatt_prozent: Math.round((rabatt / data.totals.net) * 10000) / 100 } : {}),
         ...(doc.type === "invoice" && b ? { bezahlt: paid, restbetrag: Math.round((gross(doc) - paid) * 100) / 100, faellig_am: b.due_date } : {}),
         ...(data ? {} : { hinweis: "Entwurf oder hochgeladenes Dokument: Positionen sind nicht lesbar." })
@@ -1469,7 +1484,7 @@ var readTools = [
   {
     name: "list_receipts",
     title: "Belege (Eingangsseite)",
-    description: "Eingangsbelege (Lieferantenrechnungen) mit Zahlungsstand, neueste zuerst, mit Summe der offenen Betr\xE4ge ('was m\xFCssen wir noch bezahlen?'). status: zu_pruefen (Entw\xFCrfe), zu_zahlen (freigegeben und offen), ueberfaellig, bezahlt, alle (Default). Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen: create_receipt; freigeben: approve_receipt (Admin).",
+    description: "Eingangsbelege (Lieferantenrechnungen) mit Zahlungsstand, neueste zuerst, mit zwei Summen: freigegeben und offen, und noch nicht freigegebene Entw\xFCrfe. F\xFCr 'was m\xFCssen wir noch bezahlen?' ohne status aufrufen (dann sind beide dabei). status: zu_pruefen (nur Entw\xFCrfe), zu_zahlen (nur freigegebene, offene), ueberfaellig, bezahlt, alle (Default). Suche \xFCber Nummer, Lieferant oder Projekt. Anlegen: create_receipt; freigeben: approve_receipt (Admin).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1523,7 +1538,8 @@ var readTools = [
       }));
       return {
         anzahl: c?.totalCount ?? 0,
-        summe_offen_brutto: Math.round(belege.reduce((sum, x) => sum + (x.status.startsWith("Entwurf") ? 0 : x.offen ?? 0), 0) * 100) / 100,
+        summe_freigegeben_offen: Math.round(belege.reduce((sum, x) => sum + (/^(Entwurf|wartet|wird|Erfassung|fehl)/.test(x.status) ? 0 : x.offen ?? 0), 0) * 100) / 100,
+        summe_entwuerfe: Math.round(belege.reduce((sum, x) => sum + (/^(Entwurf|wartet)/.test(x.status) ? x.brutto ?? 0 : 0), 0) * 100) / 100,
         belege,
         ...(belege.length < (c?.totalCount ?? 0) ? { hinweis: `Gezeigt und summiert sind die neuesten ${belege.length} von ${c.totalCount}.` } : {})
       };
@@ -2241,7 +2257,7 @@ var writeTools = [
     async handler(args, ctx) {
       const supplier = args.category === "supplier";
       if (!args.last_name && !args.company) throw new HeroError("Mindestens last_name oder company angeben.");
-      if (!supplier) for (const k of ["last_name", "street", "zip_code", "city"]) if (!args[k]) throw new HeroError(`'${k}' fehlt. Ein Kunde braucht Nachname und Adresse (ohne Adresse l\xE4sst sich kein Projekt anlegen); nachfragen, nicht erfinden.`);
+      if (!supplier) for (const k of [...(args.company ? [] : ["last_name"]), "street", "zip_code", "city"]) if (!args[k]) throw new HeroError(`'${k}' fehlt. Ein Kunde braucht Nachname (oder Firmenname) und Adresse (ohne Adresse l\xE4sst sich kein Projekt anlegen); nachfragen, nicht erfinden.`);
       const last = args.last_name ?? "";
       // Someone with this e-mail, or with this name at this postcode, is taken to be the same customer.
       const seen = new Map();
@@ -2581,19 +2597,19 @@ var writeTools = [
         project_match_id: int("Die Projekt-ID."),
         confirm_duplicate: DUP
       },
-      required: ["offer_document_id", "project_match_id"],
+      required: ["offer_document_id"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
       const offerId = req(args, "offer_document_id");
-      const pm = req(args, "project_match_id");
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
            id nr type value vat status_code project_match_id published_customer_document_draft { data } } }`,
         { i: [offerId] }
       );
       const doc = d.customer_documents?.[0];
+      const pm = args.project_match_id ?? doc?.project_match_id;
       if (!doc) throw new HeroError(`Angebot ${offerId} nicht gefunden.`);
       const data = draftData(doc);
       if (!data) {
@@ -3700,7 +3716,7 @@ var writeTools = [
   {
     name: "add_logbook_note",
     title: "Logbucheintrag",
-    description: "Logbucheintrag / Kommentar am Projekt. Erscheint in HERO als Kommentar des Inhabers des HERO-Schl\xFCssels, nicht der angemeldeten Person; bei Bedarf den Namen in den Text schreiben.",
+    description: "Logbucheintrag / Kommentar am Projekt: der richtige Ort f\xFCr 'notier am Projekt \u2026' (Gespr\xE4che, Absprachen, Hinweise; jeder Eintrag bleibt stehen). update_project.note ist dagegen EINE feste Notiz, die \xFCberschrieben wird. Erscheint in HERO als Kommentar des Inhabers des HERO-Schl\xFCssels, nicht der angemeldeten Person; bei Bedarf den Namen in den Text schreiben.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3778,7 +3794,7 @@ var writeTools = [
       const given = Math.round(paid.reduce((sum, x) => sum + (x.invoice_discount_value ?? 0), 0) * 100) / 100;
       if (skonto + given > gross(doc0) * 0.1 + 5e-3) throw new HeroError(`Mit ${skonto} \u20AC Skonto${given ? ` (zus\xE4tzlich zu schon gew\xE4hrten ${given} \u20AC)` : ""} w\xE4ren es mehr als 10 % der Rechnung (${gross(doc0)} \u20AC). Nichts wurde gebucht. Bitte pr\xFCfen: skonto ist der Betrag in Euro, nicht der Prozentsatz. Ein gr\xF6\xDFerer Nachlass ist eine Gutschrift und geh\xF6rt in HERO.`);
       if (amount + skonto > rest + 5e-3) throw new HeroError(`${doc0.nr}: offen sind nur noch ${rest} \u20AC brutto, ${amount} \u20AC${skonto ? ` plus ${skonto} \u20AC Skonto` : ""} w\xE4re eine \xDCberzahlung. Nichts wurde gebucht. Betrag pr\xFCfen (brutto?) oder nachfragen.`);
-      const same = paid.find((p) => Math.abs((p.value ?? 0) - amount) < 5e-3 && String(p.paid_date ?? "").slice(0, 10) === date);
+      const same = args.amount == null ? null : paid.find((p) => Math.abs((p.value ?? 0) - amount) < 5e-3 && String(p.paid_date ?? "").slice(0, 10) === date);
       if (same) duplicate(args, `eine Zahlung \xFCber ${amount} \u20AC vom ${date} auf ${doc0.nr}`);
       await ctx.hero.gql(
         `mutation ($d: Int!, $p: PaymentInput!) { create_payment(document_id: $d, payment: $p) {
