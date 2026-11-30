@@ -365,6 +365,19 @@ describe("writes", () => {
     expect(del.data).toMatchObject({ done: true, result: true });
   });
 
+  it("deleting a project archives it (HERO's way), and archiving by status needs admin too", async () => {
+    await asRole("write");
+    const { access_token } = await signIn();
+    const sneaky = await tool(access_token, "hero_write", { write: "update_project_match", arguments: { project_match: { id: 2, current_project_match_status: { status_code: 2100 } } } });
+    expect(sneaky.text).toContain("needs the admin role");
+    const rename = await tool(access_token, "hero_write", { write: "update_project_match", arguments: { project_match: { id: 2, name: "Neu" } } });
+    expect(rename.isError).toBe(false);
+    await asRole("admin");
+    const del = await tool(access_token, "hero_delete", { write: "update_project_match", arguments: { project_match: { id: 2, is_deleted: true } } });
+    expect(del.data).toMatchObject({ done: true, result: { id: 2, is_deleted: true } });
+    expect(lastQuery().variables).toEqual({ project_match: { id: 2, current_project_match_status: { step_id: 59, status_code: 2100 } } });
+  });
+
   it("a delete HERO ignores is reported as not done", async () => {
     await asRole("admin");
     const { access_token } = await signIn();

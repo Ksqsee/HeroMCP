@@ -15,8 +15,9 @@ konnten wir weder mit dem Schema noch mit Ihrer öffentlichen Doku klären:
 
 **Löschen und Stornieren**
 
-1. **Projekte löschen:** Es gibt keine Lösch-Mutation, und `update_project_match` mit
-   `is_deleted: true` antwortet erfolgreich, ändert aber nichts. Gibt es einen Weg?
+1. **Projekte endgültig löschen:** Über den Status „Archiviert" (Schritt mit
+   `is_archiving`) bekommen Projekte `is_deleted: true` und verschwinden aus den Listen.
+   Gibt es darüber hinaus ein endgültiges Löschen per API?
 2. **Leistungen löschen:** `update_supply_service` ignoriert `is_deleted: true` ebenso
    (bei Artikeln über `update_supply_product_version` funktioniert es). Gibt es einen Weg?
 3. **Stornorechnung:** Per `create_document` mit dem Typ „Stornorechnung“,
@@ -97,6 +98,10 @@ Vielen Dank!
 
 ## Inzwischen geklärt (nicht mehr fragen)
 
+- **Projekte löschen:** `update_project_match` mit `current_project_match_status` auf den
+  Archivierungs-Schritt des Projekttyps (`is_archiving: true`, Statuscode 2100). Das
+  Projekt hat danach `is_deleted: true`; ein normaler Status holt es zurück. Ein bloßes
+  `is_deleted: true` ignoriert HERO. Der MCP übersetzt das automatisch.
 - **Eingereichte Zeitbuchungen:** HERO lehnt Änderungen ausdrücklich ab („Bereits
   eingereichte Zeitabschnitte können nicht mehr geändert werden“). Neue Zeiten löscht
   `status_code: 500` (laut Schema-Beschreibung).

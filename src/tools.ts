@@ -437,11 +437,38 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
 
   if (role === "read") return server;
 
+  /**
+   * HERO deletes a project by moving it to its type's archiving status step ("Archiviert"): it then has
+   * is_deleted: true and leaves the lists; any other status brings it back. A plain is_deleted: true is
+   * ignored by HERO, so it is turned into that status here. Returns whether this call archives.
+   */
+  async function archiveProject(args: any): Promise<boolean> {
+    const pm = args?.project_match;
+    const wantsDelete = pm?.is_deleted === true || pm?.is_deleted === "true";
+    const status = pm?.current_project_match_status;
+    if (!pm || (!wantsDelete && !status)) return false;
+    const d = await hero.query(
+      "query($i: Int) { project_match(project_match_id: $i) { type_id } project_types { id project_status_steps { id status_code is_archiving } } }",
+      { i: Number(pm.id) || 0 },
+    );
+    const steps = (d.project_types ?? []).flatMap((t: any) => (t.project_status_steps ?? []).map((x: any) => ({ ...x, type: t.id })));
+    const archive = steps.filter((x: any) => x.is_archiving);
+    if (wantsDelete) {
+      const step = archive.find((x: any) => x.type === d.project_match?.type_id) ?? archive[0];
+      if (!step) throw new InputError("This HERO account has no archiving status step, so projects cannot be deleted through the API.");
+      delete pm.is_deleted;
+      pm.current_project_match_status = { step_id: step.id, status_code: step.status_code };
+      return true;
+    }
+    return archive.some((x: any) => x.id === Number(status.step_id) || x.status_code === Number(status.status_code));
+  }
+
   async function write(name: string, args: Record<string, unknown>, final: boolean) {
     name = name.trim();
     if (BLOCKED.has(name)) throw new InputError(`"${name}" is blocked by this server: it would delete the whole HERO account or lock someone out.`);
     const schema = await hero.schema();
-    const fin = isFinal(name, args);
+    const archiving = name === "update_project_match" && (await archiveProject(args));
+    const fin = archiving || isFinal(name, args);
     if (fin && !final)
       throw new InputError(
         role === "admin" ? `"${name}" deletes something or cannot be undone: use hero_delete.` : `"${name}" deletes something or cannot be undone, which needs the admin role.`,
@@ -463,7 +490,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     console.log(`write by ${props.user}: ${name}`); // who changed what, never the data itself
     const result = data[name];
     // HERO silently ignores is_deleted on some types (projects): say so instead of reporting success.
-    if (setsDelete(args) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)
+    if ((archiving || setsDelete(args)) && result && typeof result === "object" && (result as { is_deleted?: unknown }).is_deleted === false)
       throw new InputError(`HERO did not delete it: "${name}" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself.`);
     return { done: true, write: name, result, ...(data._warnings ? { warnings: data._warnings } : {}) };
   }
@@ -492,7 +519,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     "hero_delete",
     {
       description:
-        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true, send_mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
+        "Delete something in HERO, or do something that cannot be undone or leaves HERO: delete_*/remove_* operations, an update with delete/is_deleted true (a project: update_project_match with { project_match: { id, is_deleted: true } }, which archives it; it can be restored by giving it a normal status again), send_mail, project exports (HERO e-mails them), webhooks, calendar share links, document status transitions, approving receipts. Always tell the person exactly what will happen and get their clear yes first. First call describe_schema with the operation's name.",
       inputSchema: writeInput,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

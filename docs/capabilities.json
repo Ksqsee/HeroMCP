@@ -207,5 +207,5 @@
  "write:update_supply_product_version → soft delete": "works",
  "write:update_supply_service → soft delete": "limit",
  "write:update_contact → soft delete": "works",
- "write:update_project_match → soft delete": "limit"
+ "write:update_project_match → soft delete": "works"
 }

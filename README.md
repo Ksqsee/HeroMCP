@@ -71,7 +71,7 @@ Writes through `hero_write`/`hero_delete` are checked against HERO's schema befo
 they are sent (misspelt field, missing required argument → clear message). Known
 HERO pitfalls are explained before anything is sent: publishing a document without
 `set_recipient`, a service price without `is_fixed_net_price`, job status codes HERO
-would store as "unknown". Where HERO quietly ignores a delete (projects, services),
+would store as "unknown". Where HERO quietly ignores a delete (services),
 the tool says so. When HERO fails on a single field of an answer, the write still
 counts as done (it happened) and the answer carries a warning, so Claude does not
 try again and create a duplicate. Lists hide deleted
@@ -177,8 +177,8 @@ HERO_API_KEY=... npm run capabilities -- --reads   # read side only, changes not
 HERO_API_KEY=... npm run capabilities -- --with-mails  # also what sends e-mail (exports, send_mail)
 ```
 
-Only ever run the full check against a **test account**. HERO cannot delete projects,
-so each full run leaves a few "MCP-Check" projects behind. The report contains only
+Only ever run the full check against a **test account**. Every project a run creates
+is deleted again at its end. The report contains only
 the shape of each answer, and refuses to be written if anything in it looks like
 personal data.
 
@@ -202,8 +202,10 @@ lists what. Neither check changes anything in HERO.
 
 ## Good to know
 
-- HERO's API cannot delete projects, and cannot delete or withdraw published
-  invoices (cancel them in HERO with a Stornorechnung).
+- Projects are deleted the way HERO does it: `hero_delete` with `update_project_match`
+  and `is_deleted: true` moves the project to its archiving status ("Archiviert"); it
+  leaves the lists and can be restored with a normal status. Published invoices cannot
+  be deleted, only cancelled (`cancel_invoice`). Services cannot be deleted via the API.
 - `upload_file`, `attach_pdf` and `create_lead` go through HERO's lead API, which
   always creates a project (uploads land in an "Upload-Eingang" inbox project).
 - `send_mail` needs a working mail login in the HERO account (in the test account it

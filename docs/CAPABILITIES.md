@@ -42,7 +42,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_documents (all projects)` | object with 2 fields |
 | ✅ | `list_jobs` | auftraege → list of 1 |
 | ✅ | `list_open_invoices` | object with 3 fields |
-| ✅ | `list_projects` | object with 5 fields |
+| ✅ | `list_projects` | object with 4 fields |
 | ✅ | `list_receipts` | object with 2 fields |
 | ✅ | `list_services` | object with 5 fields |
 | ✅ | `list_tasks` | object with 4 fields |
@@ -54,7 +54,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `status` | object with 5 fields |
 | ✅ | `upload_file` | object with 4 fields |
 
-## HERO write operations (77 works · 0 quirk · 11 limit · 2 blocked · 9 untested)
+## HERO write operations (78 works · 0 quirk · 10 limit · 2 blocked · 9 untested)
 
 | | Operation | Result |
 | --- | --- | --- |
@@ -120,6 +120,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `update_field_service_job` | object with 16 fields |
 | ✅ | `update_file_upload` | object with 13 fields |
 | ✅ | `update_project_match` | object with 21 fields |
+| ✅ | `update_project_match → soft delete` | object with 21 fields |
 | ✅ | `update_project_match_assignments` | object with 21 fields |
 | ✅ | `update_project_type` | (deactivated again) object with 7 fields |
 | ✅ | `update_supply_product_version` | object with 15 fields |
@@ -144,7 +145,6 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ⛔ | `Receipt_SetPositionDivision` | HERO: Positionen lassen sich noch nicht auf mehrere Projekte aufteilen. |
 | ⛔ | `transition_payment_relevance_status` | invoice: HERO: This document type does not support payment relevance status. |
 | ⛔ | `update_field_service_object` | (no id: creates) HERO: A service object id is required. |
-| ⛔ | `update_project_match → soft delete` | HERO did not delete it: "update_project_match" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself. |
 | ⛔ | `update_supply_service → soft delete` | HERO did not delete it: "update_supply_service" ignores is_deleted for this kind of entry. HERO's API offers no way to delete it; do it in HERO itself. |
 | 🛑 | `delete_company_account` | "delete_company_account" is blocked by this server: it would delete the whole HERO account or lock someone out. |
 | 🛑 | `set_user_password` | "set_user_password" is blocked by this server: it would delete the whole HERO account or lock someone out. |

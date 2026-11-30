@@ -25,12 +25,19 @@ const schema = buildSchema(`
     supply_services(search: String, first: Int): [Service]
     company: Company
     user: User
+    project_match(project_match_id: Int): ProjectMatch
+    project_types: [ProjectType]
   }
   type User { email: String }
+  type Step { id: Int status_code: Int is_archiving: Boolean }
+  type ProjectType { id: Int project_status_steps: [Step] }
+  input StatusInput { step_id: Int status_code: Int }
+  input ProjectMatchInput { id: Int name: String is_deleted: Boolean current_project_match_status: StatusInput }
   type Mutation {
     create_contact(contact: ContactInput): Contact
     update_contact(contact: ContactInput): Contact
     update_project(id: Int!, is_deleted: Boolean): ProjectMatch
+    update_project_match(project_match: ProjectMatchInput): ProjectMatch
     update_tracking_time(tracking_time: TrackingTimeInput): Boolean
     delete_contact(id: Int): Boolean
     delete_company_account(password: String!): Boolean
@@ -50,7 +57,7 @@ const schema = buildSchema(`
   type History { custom_title: String custom_text: String created: String }
   type ProjectMatch {
     id: Int project_nr: String measure: Measure customer: Contact contact: Contact address: Address
-    current_project_match_status: Status customer_documents: [CustomerDocument] histories: [History] is_deleted: Boolean
+    current_project_match_status: Status customer_documents: [CustomerDocument] histories: [History] is_deleted: Boolean type_id: Int
     secret(level: Int!): String
   }
   type CalendarEvent { id: Int title: String start: String }
@@ -89,6 +96,10 @@ const root = (state: FakeState) => ({
     page(Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Leistung ${i + 1}`, description: `<div>Montage&nbsp;inkl.</div><div>${"x".repeat(1000)}</div>` })), a),
   company: () => ({ name: "Muster Bau GmbH" }),
   user: () => ({ email: "ben@muster-bau.test" }),
+  project_match: () => ({ id: 2, type_id: 5 }),
+  project_types: () => [{ id: 5, project_status_steps: [{ id: 50, status_code: 201, is_archiving: false }, { id: 59, status_code: 2100, is_archiving: true }] }],
+  // Like HERO: is_deleted itself is ignored; the archiving status step is what deletes a project.
+  update_project_match: (a: any) => ((state.mutated = true), { id: a.project_match.id, is_deleted: a.project_match.current_project_match_status?.step_id === 59 }),
   // Like HERO: the write happens, then one field of the answer fails ("Internal server error" at [create_contact, broken]).
   create_contact: (a: any) => ((state.mutated = true), { ...a.contact, id: 99, broken: () => { throw new Error("Internal server error"); } }),
   update_contact: (a: any) => ((state.mutated = true), { ...anna, ...a.contact }),

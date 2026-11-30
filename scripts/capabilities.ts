@@ -232,11 +232,17 @@ async function main() {
   console.error = () => {};
   const schema = await new Hero(URL_, KEY!).schema();
   await readFixtures(schema);
+  const projectIds = async () => ((await tool("graphql_query", { query: "{ project_matches(first: 1000) { id } }" })).data?.project_matches ?? []).map((p: any) => p.id as number);
+  const before = new Set(READS_ONLY ? [] : await projectIds());
   if (!READS_ONLY) await mutationCases(schema);
   await readFixtures(schema); // writes may have created what the reads need
   await queries(schema);
   await toolCases(READS_ONLY);
-  if (!READS_ONLY) await cleanupCases(schema);
+  if (!READS_ONLY) {
+    await cleanupCases(schema);
+    // Every project this run created (test cases, uploads and leads create them) is deleted again.
+    for (const id of await projectIds()) if (!before.has(id)) await write("update_project_match", { project_match: { id, is_deleted: true } });
+  }
 
   const order: Status[] = ["works", "quirk", "limit", "blocked", "untested"];
   const sum = (area: Result["area"]) =>
