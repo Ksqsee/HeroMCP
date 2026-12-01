@@ -58,7 +58,7 @@ function keyFor(env: Env, company?: string): string | undefined {
 const companyKeys = (env: Env) =>
   Object.entries(env as unknown as Record<string, unknown>).flatMap(([k, v]) => (/^HERO_API_KEY(_|$)/.test(k) && typeof v === "string" && v ? [v] : []));
 
-const VERSION = "4.0.7";
+const VERSION = "4.0.8";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

@@ -92,6 +92,23 @@ function money(v, name, min = 0, decimals = 4) {
   if (Math.abs(v * f - Math.round(v * f)) > 1e-6) throw new HeroError(`${name}: ${v} hat mehr als ${decimals} Nachkommastellen. Bitte runden.`);
   return v;
 }
+/** Time booked on the jobs of a project. HERO books a time on a project OR a job, so these are missing from
+ *  the project's own times; a timesheet or a total without them would quietly be too low. */
+async function jobTimes(ctx, pm, from = null, to = null, partnerIds = null) {
+  const d = await ctx.hero.gql(
+    `query ($p: Int) { field_service_jobs(project_match_id: $p, first: 50) { id display_nr title
+       tracking_times(first: 100) { id start end duration_in_seconds comment status_code partner { id full_name } tracking_times_category { name } } } }`,
+    { p: pm }
+  );
+  const out = [];
+  for (const j of d.field_service_jobs ?? []) for (const t of j.tracking_times ?? []) {
+    const day = (local(t.start) ?? "").slice(0, 10);
+    if (t.status_code === 500 || (from && day < from) || (to && day > to)) continue;
+    if (partnerIds && !partnerIds.includes(t.partner?.id)) continue;
+    out.push({ ...t, auftrag: `${j.display_nr ?? j.id} ${j.title ?? ""}`.trim() });
+  }
+  return out;
+}
 var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
 // The same request twice (a retry after a timeout, a second "mach die Rechnung") must not create a second
 // invoice, payment or time entry. Tools refuse the repeat and say what exists; confirm_duplicate overrides.
@@ -798,7 +815,7 @@ var readTools = [
       const [aufgaben, termine, zeiten, offen, belege] = await Promise.all([
         openTasks(ctx, { p: id, d: false, u: null, n: 50 }).catch(() => null),
         ctx.hero.gql(`query ($s: DateTime, $e: DateTime, $p: Int) { calendar_events(start: $s, end: $e, project_match_id: $p, first: 20, orderBy: "start") { ${EVENT_FIELDS} } }`, { s: berlin(today(), "00:00:00"), e: berlin(new Date(Date.now() + 380 * 864e5).toISOString().slice(0, 10), "23:59:59"), p: id }).then((x) => (x.calendar_events ?? []).map(eventOut), () => null),
-        allPages(async (n, o) => (await ctx.hero.gql(`query ($p: Int, $n: Int, $o: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: $n, offset: $o) { duration_in_seconds status_code } }`, { p: id, n, o })).tracking_times ?? []).then((all) => Math.round(all.filter((t) => t.status_code !== 500).reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100, () => null),
+        allPages(async (n, o) => (await ctx.hero.gql(`query ($p: Int, $n: Int, $o: Int) { tracking_times(project_match_id: $p, show_all_partners: true, first: $n, offset: $o) { duration_in_seconds status_code } }`, { p: id, n, o })).tracking_times ?? []).then(async (all) => { const own = all.filter((t) => t.status_code !== 500); const jobs = await jobTimes(ctx, id); return Math.round([...own, ...jobs].reduce((sum, t) => sum + (t.duration_in_seconds ?? 0), 0) / 36) / 100; }).catch(() => null),
         readTools.find((t) => t.name === "list_open_invoices").handler({ customer_id: p.customer?.id }, ctx).then((o) => o.posten.filter((x) => x.project_match_id === id), () => null),
         readTools.find((t) => t.name === "list_receipts").handler({ project_match_id: id }, ctx).then((r) => r.belege, () => null)
       ]);
@@ -1265,6 +1282,13 @@ var readTools = [
       )).tracking_times ?? []);
       // status 500 = deleted time entry
       const live = raw.filter((t) => t.status_code !== 500);
+      let jobNote = null;
+      if (args.project_match_id) {
+        const more = await jobTimes(ctx, args.project_match_id, args.start || null, args.end || null, who).catch(() => null);
+        if (more === null) jobNote = "Zeiten auf Auftr\xE4gen dieses Projekts lie\xDFen sich gerade nicht lesen; sie fehlen hier.";
+        else for (const t of more) if (!live.some((x) => x.id === t.id)) live.push(t);
+        live.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      }
       const hours = (sec) => Math.round(sec / 36) / 100;
       const group = (key) => {
         const m = new Map();
@@ -1282,12 +1306,13 @@ var readTools = [
         project_match_id: t.project_match?.id ?? null,
         ...(t.project_match?.is_deleted ? { projekt_archiviert: true } : {}),
         kategorie: t.tracking_times_category?.name ?? null,
+        ...(t.auftrag ? { auftrag: t.auftrag } : {}),
         ...(t.comment ? { kommentar: t.comment } : {})
       }));
       return {
         anzahl: zeiten.length,
-        summe_stunden: hours(sekunden),
-        je_projekt: group((t) => projectLabel(t.project_match) ?? "(ohne Projekt)"),
+        summe_stunden: hours(sekunden), ...(jobNote ? { hinweis_auftraege: jobNote } : {}),
+        je_projekt: group((t) => projectLabel(t.project_match) ?? (t.auftrag ? `Auftrag ${t.auftrag}` : "(ohne Projekt)")),
         je_mitarbeiter: group((t) => t.partner?.full_name ?? "(unbekannt)"),
         // The sums cover everything; the single entries are cut to keep the answer readable.
         zeiten: zeiten.slice(-100),
@@ -1754,6 +1779,7 @@ var UNITS = [
 var UNIT_ALIASES = {
   pauschal: "Satz",
   psch: "Satz",
+  wo: "Woche",
   st\u00FCck: "Stk",
   stueck: "Stk",
   stk: "Stk",
@@ -1776,7 +1802,7 @@ function unit(raw) {
   const alias = UNIT_ALIASES[norm(raw)];
   if (alias) return alias;
   throw new HeroError(
-    `Einheit '${raw}' gibt es bei HERO nicht. Erlaubt: ${UNITS.join(" ")}. ('Pauschal' hei\xDFt bei HERO 'Satz'.)`
+    `Einheit '${raw}' gibt es bei HERO nicht. Erlaubt: ${UNITS.join(" ")}. ('Pauschal' hei\xDFt bei HERO 'Satz'.) F\xFCr Liter, Monat, Tonne und \xC4hnliches: Einheit 'Stk' nehmen und die Einheit in den Namen schreiben, z. B. 'Fassadenfarbe wei\xDF, je Liter'.`
   );
 }
 var JOB_TYPES = ["maintenance", "repair", "emergency", "other"];
@@ -3391,6 +3417,8 @@ var writeTools = [
              partner { full_name } } }`,
         { p: pm, s: args.date_from || null, e: args.date_to || null, n, o }
       )).tracking_times ?? []).then((all) => all.filter((t) => t.status_code !== 500)); // 500 = deleted
+      for (const t of await jobTimes(ctx, pm, args.date_from ? dayArg(args.date_from, "date_from") : null, args.date_to ? dayArg(args.date_to, "date_to") : null)) if (!zeiten.some((x) => x.id === t.id)) zeiten.push(t);
+      zeiten.sort((a, b) => String(a.start).localeCompare(String(b.start)));
       if (!zeiten.length) {
         throw new HeroError(
           `F\xFCr Projekt ${pm} sind im Zeitraum keine Zeiten erfasst \u2014 es gibt nichts zu drucken.`
@@ -3405,7 +3433,7 @@ var writeTools = [
         return {
           add_product_position: {
             name: `${tag}${wer ? ` \xB7 ${wer}` : ""}`,
-            description: t.comment ?? "",
+            description: [t.auftrag ? `Auftrag ${t.auftrag}` : "", t.comment ?? ""].filter(Boolean).join(" \u2014 "),
             unit_type: "Std",
             quantity: stunden,
             net_price: 0,
@@ -3925,7 +3953,7 @@ var writeTools = [
         { t }
       );
       const r = d.update_tracking_time;
-      return { ...(args.job_id ? { hinweis_auftrag: `Gebucht auf den Auftrag ${args.job_id} (HERO nimmt Projekt ODER Auftrag). Die Zeit z\xE4hlt in get_job${droppedProject ? `, aber nicht in den Stunden und im Stundenzettel von Projekt ${droppedProject}` : ""}.` } : {}), ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
+      return { ...(args.job_id ? { hinweis_auftrag: `Gebucht auf den Auftrag ${args.job_id} (HERO nimmt Projekt ODER Auftrag). Die Zeit z\xE4hlt in get_job und, wenn der Auftrag an einem Projekt h\xE4ngt, in dessen Stunden und Stundenzettel.` } : {}), ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
     }
   },
   {

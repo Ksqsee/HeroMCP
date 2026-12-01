@@ -214,3 +214,26 @@ Abschlag krumm war (die Antwort nennt die Differenz); Projektnummer klein geschr
 
 **Im Testkonto geblieben:** die Testleistungen ZAHL-S5 (200 % MwSt.) und ZAHL-S6 (-7 %) lassen
 sich nicht löschen; bitte in HERO ausblenden.
+
+## Runde 8 (01.12.2026, Version 4.0.8)
+
+**Blickwinkel:** Haben die vielen neuen Sperren der Nacht etwas Normales verhindert? Eine
+Gegenlesung aller Änderungen der Runden 5 bis 7, und eine ganz normale Arbeitswoche im Testkonto
+(Maler, Gerüstbau, Service, Büro) mit vernünftigen Eingaben.
+
+**Ergebnis der Arbeitswoche:** kein schwerer Befund. Alle Beträge stimmten auf den Cent (Angebot
+mit Nachlass, Kopie, Auftragsbestätigung, Abschlag mit Skonto, Schlussrechnung, Teilzahlungen,
+Eingangsbelege, §13b-Rechnung). Urteil des Testers: am Montag einsetzbar.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch (eigener Folgefehler aus Runde 6) | Kalenderabfrage mit Uhrzeit ("ist Max von 9 bis 12 frei?") beachtete nur noch den Tag | die Uhrzeit gilt wieder |
+| hoch (eigener Folgefehler aus Runde 7) | Preise feiner als ein Cent wurden abgelehnt (Schraube 0,085 €, Diesel 1,459 €, aus Brutto errechnete Nettopreise) | bis vier Nachkommastellen erlaubt; ganze Cent nur bei Belegen und Zahlungen |
+| mittel | Stunden, die auf einen Auftrag gebucht sind, fehlten in Stunden, Zeitliste und Stundenzettel des Projekts | werden mitgezählt und mit dem Auftrag benannt |
+| mittel | Angebot nur aus Stammleistungen mit Preis 0 im Stamm wurde abgelehnt; Eingangsbeleg mit ausländischem Steuersatz (20 %) abgelehnt; stornierte Aufträge zählten als erledigt | behoben |
+| niedrig | Einheit Liter oder Monat gibt es in HERO nicht, die Meldung nannte keinen Ausweg; "Wo" unbekannt | Meldung nennt den Weg (Stk, Einheit in den Namen); "Wo" wird verstanden |
+
+**Bewusst nicht gemacht (niedrig):** ganztägige Termine (HERO-Feld nicht getestet; die Meldung
+fragt nach der Uhrzeit); Brutto-Angebote zeigen krumme Netto-Einzelpreise, damit die Endsumme
+stimmt; die Suche zeigt bei Rechnungen "Erstellt" statt Bezahlt/Offen; Auftragsbestätigung setzt
+die Projektstufe nicht selbst.
