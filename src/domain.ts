@@ -53,6 +53,13 @@ var today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Ber
 /** A document made today. HERO dates documents in UTC, so in the first hour or two after midnight a document
  *  just made still carries yesterday's date: both dates count, or a repeat at night would slip through. */
 var deDate = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d)) ? `${String(d).slice(8, 10)}.${String(d).slice(5, 7)}.${String(d).slice(0, 4)}` : d);
+/** The German calendar day a task is due (its due time is a UTC instant). */
+var dueDay = (t) => (t?.faellig ? (local(t.faellig) ?? "").slice(0, 10) : "");
+/** A point in time for an appointment or job: a day alone is not one (HERO would read it as midnight UTC). */
+function timed(v, name) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(v).trim())) throw new HeroError(`${name} braucht eine Uhrzeit, z. B. '${String(v).trim()}T08:00'. Nachfragen, um wie viel Uhr.`);
+  return berlin(v);
+}
 var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
 // The same request twice (a retry after a timeout, a second "mach die Rechnung") must not create a second
 // invoice, payment or time entry. Tools refuse the repeat and say what exists; confirm_duplicate overrides.
@@ -1096,11 +1103,11 @@ var readTools = [
       const tage = [];
       for (let day = from; day <= to; day = addDays(day, 1)) {
         const here = items.filter((x) => x.von.slice(0, 10) <= day && x.bis.slice(0, 10) >= day).map(({ partner_ids, ...x }) => x);
-        const due = tasks.filter((t) => String(t.faellig ?? "").slice(0, 10) === day).map((t) => ({ art: "Aufgabe f\xE4llig", id: t.id, titel: t.titel, ...(t.projekt ? { projekt: t.projekt } : {}), ...(t.zugewiesen_an ? { mitarbeiter: [t.zugewiesen_an] } : {}) }));
+        const due = tasks.filter((t) => dueDay(t) === day).map((t) => ({ art: "Aufgabe f\xE4llig", id: t.id, titel: t.titel, ...(t.projekt ? { projekt: t.projekt } : {}), ...(t.zugewiesen_an ? { mitarbeiter: [t.zugewiesen_an] } : {}) }));
         if (!here.length && !due.length && !holidays.has(day)) continue;
         tage.push({ tag: day, wochentag: dayName(day), ...(holidays.has(day) ? { feiertag: holidays.get(day) } : {}), eintraege: [...here, ...due] });
       }
-      const overdue = tasks.filter((t) => t.faellig && String(t.faellig).slice(0, 10) < today() && String(t.faellig).slice(0, 10) < from);
+      const overdue = tasks.filter((t) => t.faellig && dueDay(t) < today() && dueDay(t) < from);
       return {
         zeitraum: `${from} bis ${to}`,
         ...(who ? { mitarbeiter: who.name } : {}),
@@ -1138,7 +1145,7 @@ var readTools = [
       const from = asked < today() ? today() : asked;
       const to = String(args.end || addDays(from, 13)).slice(0, 10);
       if (to < from) return { mitarbeiter: people.map((p) => p.name), freie_tage: [], hinweis: "Der Zeitraum liegt in der Vergangenheit." };
-      if (addDays(from, 62) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
+      if (addDays(from, 61) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
       const minutes = (hm, fallback) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm ?? fallback)); if (!m) throw new HeroError("day_start/day_end als 'HH:MM'."); return Number(m[1]) * 60 + Number(m[2]); };
       const open = minutes(args.day_start, "07:00");
       const close = minutes(args.day_end, "16:00");
@@ -1397,7 +1404,8 @@ var readTools = [
         const b = r.customer_document_booking;
         const bezahlt = settled(b?.payments);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
-        const tage = b?.due_date ? Math.floor((now - new Date(b.due_date).getTime()) / 864e5) : null;
+        // whole German days, not hours since UTC midnight: just after midnight the invoice due yesterday is overdue
+        const tage = b?.due_date ? Math.round((Date.parse(`${today()}T12:00:00Z`) - Date.parse(`${String(b.due_date).slice(0, 10)}T12:00:00Z`)) / 864e5) : null;
         return {
           document_id: r.id,
           nr: r.nr,
@@ -2505,7 +2513,7 @@ var writeTools = [
         if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
         if (args.title) e.title = args.title;
         if (args.description !== void 0) e.description = args.description;
-        if (args.start) { e.start = berlin(args.start); e.end = berlin(args.end); if (!(new Date(e.end) > new Date(e.start))) throw new HeroError("end muss nach start liegen."); }
+        if (args.start) { e.start = timed(args.start, "start"); e.end = timed(req(args, "end"), "end"); if (!(new Date(e.end) > new Date(e.start))) throw new HeroError("end muss nach start liegen."); }
         if (args.category) {
           const c = ctx.cfg.calendarCategories[norm(String(args.category))];
           if (c === void 0) throw new HeroError(`Terminkategorie '${args.category}' unbekannt. Verf\xFCgbar: ${(ctx.cfg.calendarCategoryNames ?? []).join(", ")}`);
@@ -3141,7 +3149,7 @@ var writeTools = [
       const sameDay = earlier.find((x) => madeToday(x));
       if (sameDay) duplicate(args, `die Mahnung ${sameDay.nr} von heute zu ${inv.nr}`);
       const level = Number(args.level ?? 1);
-      const until = args.pay_until || new Date(Date.now() + 7 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+      const until = args.pay_until || addDays(today(), 7);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HeroError("pay_until muss 'YYYY-MM-DD' sein.");
       const de = (iso) => iso.split("-").reverse().join(".");
       const eur = (n) => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3389,8 +3397,8 @@ var writeTools = [
         title: req(args, "title"),
         type,
         description: args.description ?? "",
-        start: berlin(req(args, "start")),
-        end: berlin(req(args, "end"))
+        start: timed(req(args, "start"), "start"),
+        end: timed(req(args, "end"), "end")
       };
       if (args.project_match_id) {
         job.project_match_id = args.project_match_id;
@@ -3453,7 +3461,7 @@ var writeTools = [
       }
       if (args.description !== void 0) j.description = args.description;
       if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
-      if (args.start) { j.start = berlin(args.start); j.end = berlin(args.end); if (!(new Date(j.end) > new Date(j.start))) throw new HeroError("end muss nach start liegen."); }
+      if (args.start) { j.start = timed(args.start, "start"); j.end = timed(req(args, "end"), "end"); if (!(new Date(j.end) > new Date(j.start))) throw new HeroError("end muss nach start liegen."); }
       if (args.employees) {
         if (!args.employees.length) throw new HeroError("employees darf nicht leer sein.");
         j.partners = args.employees.map((n) => employee(ctx, n).partner_id);
@@ -3712,8 +3720,8 @@ var writeTools = [
       const event = {
         project_match_id: req(args, "project_match_id"),
         title: req(args, "title"),
-        start: berlin(req(args, "start")),
-        end: berlin(req(args, "end")),
+        start: timed(req(args, "start"), "start"),
+        end: timed(req(args, "end"), "end"),
         all_day: false
       };
       if (!(new Date(event.end) > new Date(event.start))) throw new HeroError("end muss nach start liegen.");

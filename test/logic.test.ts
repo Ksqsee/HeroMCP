@@ -742,6 +742,20 @@ describe("open invoices and revenue", () => {
     expect(res.posten).toMatchObject([{ document_id: open.id, kunde: "Anna Muster", betrag: 1190, netto: 1000, bezahlt: 0, restbetrag: 1190, tage_ueberfaellig: 7 }]);
   });
 
+  it("list_open_invoices: just after German midnight the invoice due yesterday is one day overdue", async () => {
+    open.customer_document_booking.due_date = "2026-12-01";
+    at("2026-12-01T23:30:00Z"); // 00:30 on 2 December in Germany
+    const res = await run("list_open_invoices", {});
+    expect(res.posten[0]).toMatchObject({ document_id: open.id, tage_ueberfaellig: 1 });
+    expect(res.anzahl_ueberfaellig).toBe(1);
+  });
+
+  it("an appointment or a job needs a time of day: a bare date is refused, nothing is written", async () => {
+    await expect(run("schedule_appointment", { project_match_id: 1, title: "Aufma\u00df", start: "2026-12-03", end: "2026-12-03T08:00", employee: "Max", category: "Baustelle" })).rejects.toThrow(/start braucht eine Uhrzeit/);
+    await expect(run("create_job", { customer_id: 1, title: "Wartung", start: "2026-12-03T08:00", end: "2026-12-03", employee: "Max" })).rejects.toThrow(/end braucht eine Uhrzeit/);
+    expect(hero.s.mutations).toEqual([]);
+  });
+
   it("list_open_invoices: a part payment leaves the rest, and Skonto counts as settled", async () => {
     open.customer_document_booking.payments.push(hero.paid(500, { invoice_discount_value: 10 }));
     const res = await run("list_open_invoices", {});
