@@ -750,6 +750,18 @@ describe("open invoices and revenue", () => {
     expect(res.anzahl_ueberfaellig).toBe(1);
   });
 
+  it("create_customer: the same firm and person told a second time, shorter, is not created again", async () => {
+    const full = { company: "Hausverwaltung Nordlicht GmbH", first_name: "Sabine", last_name: "Brinkmann", street: "Am Wall 120", zip_code: "28195", city: "Bremen" };
+    const first = await run("create_customer", full);
+    expect(first.bereits_vorhanden).toBeUndefined();
+    const { first_name, ...shorter } = full;
+    for (const again of [shorter, { ...shorter, last_name: undefined }, { ...full, company: undefined, street: "Am Wall" }])
+      expect(await run("create_customer", again), JSON.stringify(again)).toMatchObject({ bereits_vorhanden: true, id: first.id });
+    expect(hero.sent("create_contact")).toHaveLength(1);
+    // another Brinkmann at another firm is someone else
+    expect((await run("create_customer", { ...shorter, company: "Malerei Süd GmbH" })).bereits_vorhanden).toBeUndefined();
+  });
+
   it("numbers that are slips are refused before anything is written", async () => {
     const offer = (positions: Row[], more: Row = {}) => run("create_offer", { project_match_id: 1, positions, ...more });
     const line = (more: Row) => ({ name: "Montage", unit: "Std", quantity: 1, unit_price: 100, ...more });

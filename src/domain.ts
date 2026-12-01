@@ -1361,7 +1361,7 @@ var readTools = [
       (function walk(o) {
         if (Array.isArray(o)) return o.forEach(walk);
         if (!o || typeof o !== "object") return;
-        if (o.type === "text" && o.text) texts.push(String(o.text).replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\{\{[^}]*\}\}/g, "[wird von HERO eingesetzt]").replace(/\n{2,}/g, "\n").trim().slice(0, 700));
+        if (o.type === "text" && o.text) texts.push(String(o.text).replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\{\{[^}]*\}\}/g, "[Wert steht im PDF]").replace(/\n{2,}/g, "\n").trim().slice(0, 700));
         else Object.values(o).forEach(walk);
       })(data?.items);
       const rabatt = typeof data?.totals?.net === "number" && doc.value != null ? Math.round((data.totals.net - doc.value) * 100) / 100 : 0;
@@ -1876,6 +1876,7 @@ async function positionActions(ctx, positions, pricesAreGross) {
       continue;
     }
     if (typeof p.quantity !== "number" || !(p.quantity > 0)) throw new HeroError(`Position ${i + 1} (${p.nr}): 'quantity' muss eine Zahl gr\xF6\xDFer 0 sein.`);
+    if (p.description) throw new HeroError(`Position ${i + 1} (${p.nr}): Eine Stammleistung bringt ihren Text aus HERO mit; ein eigener Langtext w\xFCrde verworfen. Entweder description weglassen, oder die Position frei angeben (name, description, unit, quantity, unit_price), oder den Zusatz als note ans Dokument schreiben.`);
     if (p.unit_price != null) throw new HeroError(`Position ${i + 1} (${p.nr}): Eine Stammleistung hat ihren Preis aus HERO. F\xFCr einen abweichenden Preis als freie Position mit name, unit, quantity, unit_price angeben.`);
     const item = await catalogItem(ctx, p.nr);
     actions.push(item.action(p.quantity));
@@ -1999,6 +2000,8 @@ async function sameDocToday(ctx, args, typeId, pm, positions) {
   if (twin) duplicate(args, `${twin.nr} von heute in diesem Projekt mit derselben Summe (${twin.value} \u20AC netto)`);
 }
 async function createDocument(ctx, documentTypeId, projectMatchId, actions, publish) {
+  const stageOf = () => ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { name } } }`, { i: projectMatchId }).then((x) => x.project_match?.current_project_match_status?.name ?? null, () => null);
+  const stageBefore = await stageOf();
   const r = await ctx.hero.gql(
     `mutation ($i: Documents_CreateDocumentInput!, $a: [Documents_DocumentBuilderActionInput!]!) {
        create_document(input: $i, actions: $a) { customer_document_id } }`,
@@ -2025,7 +2028,7 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     if (!publish || doc?.file_upload?.uuid) break;
   }
   // HERO moves the project's stage on its own for some documents (an invoice sets "Kundenrechnung"): say where it stands.
-  const stage = await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { name } } }`, { i: projectMatchId }).then((x) => x.project_match?.current_project_match_status?.name ?? null, () => null);
+  const stage = await stageOf();
   return {
     document_id: id,
     nr: doc?.nr ?? null,
@@ -2035,6 +2038,8 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     status: doc?.status_name ?? null,
     pdf_bereit: Boolean(doc?.file_upload?.uuid),
     ...(stage ? { projektstufe: stage } : {}),
+    // HERO decides this by document type, not by what happened on site (an Abschlag before the work sets "Kundenrechnung").
+    ...(stage && stageBefore && stage !== stageBefore ? { projektstufe_hinweis: `HERO hat die Projektstufe selbst von '${stageBefore}' auf '${stage}' gesetzt. Der Person sagen; passt das nicht (z. B. Abschlag vor der Montage), mit set_project_stage zur\xFCckstellen.` } : {}),
     hinweis: (doc ? "" : `Das Dokument ${id} ist ANGELEGT, lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal anlegen; mit list_documents nachsehen. `) + (publish ? "Das Dokument ist fertig (ver\xF6ffentlicht), aber NICHT an den Kunden verschickt. " : "Entwurf. ") + (doc?.file_upload?.uuid ? "PDF-Link \xFCber download_document." : "Das PDF wird noch erzeugt; in ein paar Sekunden download_document aufrufen.")
   };
 }
@@ -2433,7 +2438,7 @@ var writeTools = [
       const last = args.last_name ?? "";
       // Someone with this e-mail, or with this name at this postcode, is taken to be the same customer.
       const seen = new Map();
-      for (const term of [args.email, last || args.company].filter(Boolean)) {
+      for (const term of [args.email, last, args.company].filter(Boolean)) {
         const f = await ctx.hero.gql(
           `query ($s: String) { contacts(search: $s, first: 50, show_deleted: false) { id nr full_name first_name last_name company_name email category address_id address { street zipcode city } } }`,
           { s: term }
@@ -2441,10 +2446,17 @@ var writeTools = [
         for (const c of f.contacts ?? []) seen.set(c.id, c);
       }
       const sameMail = (c) => args.email && norm(c.email ?? "") === norm(args.email);
+      // The same person: same last name at the same postcode, and the first names do not contradict each other
+      // (one of them missing is no contradiction). The same firm: same company name, at the same postcode
+      // or with the same contact person. Told twice, the second telling is often the shorter one.
+      const zip = (c) => String(c.address?.zipcode ?? "").trim();
+      const zipFits = (c) => !zip(c) || !args.zip_code || zip(c) === String(args.zip_code).trim();
+      const firstFits = (c) => !c.first_name || !args.first_name || norm(c.first_name) === norm(args.first_name);
+      const sameCompany = (c) => Boolean(args.company) && norm(c.company_name ?? "") === norm(args.company);
       const sameName = (c) =>
         last
-          ? norm(c.last_name ?? "") === norm(last) && norm(c.first_name ?? "") === norm(args.first_name ?? "") && String(c.address?.zipcode ?? "") === String(args.zip_code ?? "")
-          : norm(c.company_name ?? "") === norm(args.company);
+          ? norm(c.last_name ?? "") === norm(last) && firstFits(c) && (sameCompany(c) || (zipFits(c) && (!args.company || !c.company_name)))
+          : sameCompany(c) && zipFits(c);
       const there = [...seen.values()].find((c) => sameMail(c) || sameName(c));
       if (there && args.confirm_duplicate !== true) {
         const other = Boolean(last) && norm(there.last_name ?? "") !== norm(last);
@@ -3334,7 +3346,7 @@ var writeTools = [
         `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
         { d: offerId, t: "WON" }
       ).then((d) => d.transition_customer_document_status?.status_name ?? "Angenommen", () => "konnte nicht als angenommen markiert werden");
-      return { ...res, zu_angebot: offer.nr, angebot_status: status };
+      return { ...res, zu_angebot: offer.nr, angebot_status: status, ...(res.projektstufe && !res.projektstufe_hinweis ? { projektstufe_hinweis: `Die Projektstufe steht weiter auf '${res.projektstufe}'; HERO stellt sie bei einer Auftragsbest\xE4tigung nicht immer selbst um. Bei Bedarf set_project_stage.` } : {}) };
     }
   },
   {
@@ -3403,7 +3415,8 @@ var writeTools = [
         project_match_id: int("Die Projekt-ID."),
         date_from: str("Von-Datum 'YYYY-MM-DD'."),
         date_to: str("Bis-Datum 'YYYY-MM-DD'."),
-        title: str("\xDCberschrift, Default 'Stundenzettel'.")
+        title: str("\xDCberschrift, Default 'Stundenzettel'."),
+        hourly_rate: num("Optional: Stundensatz netto. Dann weist der Stundenzettel je Zeile und in der Summe Betr\xE4ge aus (Regiebericht zum Vorlegen; keine Rechnung und keine Rechnungsnummer).")
       },
       required: ["project_match_id"],
       additionalProperties: false
@@ -3426,6 +3439,7 @@ var writeTools = [
           `F\xFCr Projekt ${pm} sind im Zeitraum keine Zeiten erfasst \u2014 es gibt nichts zu drucken.`
         );
       }
+      const rate = args.hourly_rate == null ? 0 : money(args.hourly_rate, "hourly_rate");
       const positions = zeiten.map((t) => {
         const stunden = Math.round((t.duration_in_seconds ?? 0) / 3600 * 100) / 100;
         // German local day and times ("01.12.2026, 07:00\u201310:30"), not HERO's UTC stamp
@@ -3438,7 +3452,7 @@ var writeTools = [
             description: [t.auftrag ? `Auftrag ${t.auftrag}` : "", t.comment ?? ""].filter(Boolean).join(" \u2014 "),
             unit_type: "Std",
             quantity: stunden,
-            net_price: 0,
+            net_price: rate,
             vat_percent: 19
           }
         };
@@ -3955,7 +3969,7 @@ var writeTools = [
         { t }
       );
       const r = d.update_tracking_time;
-      return { ...(args.job_id ? { hinweis_auftrag: `Gebucht auf den Auftrag ${args.job_id} (HERO nimmt Projekt ODER Auftrag). Die Zeit z\xE4hlt in get_job und, wenn der Auftrag an einem Projekt h\xE4ngt, in dessen Stunden und Stundenzettel.` } : {}), ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
+      return { ...(new Date(t.start) > new Date() ? { hinweis_zukunft: `ACHTUNG: Diese Zeit liegt in der Zukunft (${local(t.start)}). Sie ist gebucht; der Person sagen und nachfragen, ob das Datum stimmt.` } : {}), ...(args.job_id ? { hinweis_auftrag: `Gebucht auf den Auftrag ${args.job_id} (HERO nimmt Projekt ODER Auftrag). Die Zeit z\xE4hlt in get_job und, wenn der Auftrag an einem Projekt h\xE4ngt, in dessen Stunden und Stundenzettel.` } : {}), ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
     }
   },
   {

@@ -21,14 +21,14 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `create_customer` | object with 6 fields |
 | ✅ | `create_document` | object with 9 fields |
 | ✅ | `create_invoice_from_offer` | (final invoice, partial deducted) object with 13 fields |
-| ✅ | `create_invoice_from_offer` | object with 9 fields |
+| ✅ | `create_invoice_from_offer` | object with 10 fields |
 | ✅ | `create_job` | object with 17 fields |
 | ✅ | `create_lead` | object with 8 fields |
 | ✅ | `create_offer` | (numbers as text) object with 9 fields |
 | ✅ | `create_offer` | (gross prices) object with 9 fields |
 | ✅ | `create_offer` | (from the catalogue) object with 10 fields |
-| ✅ | `create_order_confirmation` | object with 11 fields |
-| ✅ | `create_partial_invoice` | object with 14 fields |
+| ✅ | `create_order_confirmation` | object with 12 fields |
+| ✅ | `create_partial_invoice` | object with 15 fields |
 | ✅ | `create_project` | object with 6 fields |
 | ✅ | `create_receipt` | object with 12 fields |
 | ✅ | `create_reminder` | object with 8 fields |
@@ -52,7 +52,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
 | ✅ | `list_articles` | artikel → list of 1 |
-| ✅ | `list_calendar` | termine → list of 1 |
+| ✅ | `list_calendar` | termine → list of 2 |
 | ✅ | `list_changes` | aenderungen → list of 0 |
 | ✅ | `list_customers` | kontakte → list of 2 |
 | ✅ | `list_documents` | object with 3 fields |
@@ -234,7 +234,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `project_leads` | project_leads → list of 0 |
 | ✅ | `project_match` | project_match → object with 24 fields |
 | ✅ | `project_match_checklists` | project_match_checklists → list of 0 |
-| ✅ | `project_matches` | project_matches → list of 2 |
+| ✅ | `project_matches` | project_matches → list of 3 |
 | ✅ | `project_types` | project_types → list of 3 |
 | ✅ | `ProjectSource_ProjectSources` | ProjectSource_ProjectSources → totalCount → number |
 | ✅ | `ProjectType_ProjectTypes` | ProjectType_ProjectTypes → totalCount → number |

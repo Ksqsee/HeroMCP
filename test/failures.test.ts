@@ -58,7 +58,7 @@ describe("a document was created, and reading it back fails", () => {
   it("only the read of the project's stage fails: the document is reported in full, just without the stage", async () => {
     const stage = /project_match\(project_match_id: \$i\) \{ current_project_match_status/;
     expect(await run("create_offer", { project_match_id: 1, positions: [free] })).toMatchObject({ projektstufe: "Angebot" });
-    hero.failNext(stage, TIMEOUT);
+    hero.failNext(stage, TIMEOUT, { after: 1 }); // the read after the document exists (there is one before it too)
     const res = await run("create_offer", { project_match_id: 1, positions: [free], confirm_duplicate: true });
     expect(res).toMatchObject({ nr: expect.stringMatching(/^AN-/), netto: 500, brutto: 595, pdf_bereit: true });
     expect(res).not.toHaveProperty("projektstufe");

@@ -98,7 +98,7 @@ Aufträge lassen sich über HEROs Schnittstelle nicht löschen, nur ändern oder
 | „Aufgabe für Anna am Projekt Wintergarten: Material bestellen bis Freitag.“ / „Ist erledigt.“ | Aufgabe am Projekt angelegt oder abgehakt |
 | „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung; überlappende Zeiten werden abgelehnt |
 | „Wie viele Stunden im November, auf welche Projekte?“ | Summen je Projekt und Mitarbeiter |
-| „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten (im Layout eines HERO-Dokuments; die Preisspalten bleiben leer) |
+| „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten. Nennst du einen Stundensatz („mit 62 € die Stunde“), stehen Beträge dabei (Regiebericht, keine Rechnung) |
 
 Warum jemand abwesend ist (Urlaub, krank), sieht nur ein Admin.
 

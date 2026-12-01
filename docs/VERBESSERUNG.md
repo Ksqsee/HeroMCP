@@ -259,3 +259,19 @@ kopiertes Angebot hängt geänderte Positionen ans Ende; Auftragsbestätigung se
 nicht.
 
 **Damit ist die Regel erfüllt: eine Runde ohne Befund der Schwere hoch. Die Schleife endet hier.**
+
+## Nach dem Praxistest des Inhabers (01.12.2026, Version 4.1.2)
+
+| Befund aus dem Test | Was geändert wurde |
+|---|---|
+| Derselbe Kunde ließ sich ein zweites Mal anlegen (beim zweiten Mal ohne Vornamen) | Gleiche Firma oder gleicher Nachname an derselben PLZ gilt als derselbe Kunde, auch wenn beim zweiten Mal Angaben fehlen |
+| Projektstufe springt bei manchen Dokumenten von selbst, bei anderen nicht | Das entscheidet HERO je Dokumenttyp. Die Antwort sagt jetzt ausdrücklich, wenn HERO die Stufe umgestellt hat oder sie stehen blieb |
+| "[wird von HERO eingesetzt] Tagen" im Schlusstext | Im PDF steht der richtige Wert (geprüft: "innerhalb von 14 Tagen"). Nur die Textansicht kennt den Wert nicht; dort steht jetzt "[Wert steht im PDF]" |
+| Eigener Langtext zu einer Stammleistung wurde still verworfen | wird abgelehnt mit den drei Wegen (weglassen, freie Position, Notiz am Dokument) |
+| Zeiten in der Zukunft ohne Warnung | die Antwort warnt |
+| Stundenzettel mit 0 € | optional mit Stundensatz: Beträge je Zeile und Summe (Regiebericht) |
+| Testleistungen mit 200 % und -7 % MwSt. im Stamm | auf 19 % gestellt |
+
+Zur Abschlagsrechnung: Sie ist in HERO eine Rechnung mit der Position "ABSCHLAG" (HEROs eigene
+Abschlagsfunktion ist über die Schnittstelle nicht erreichbar). Die Schlussrechnung zieht sie ab;
+das ist in den Runden 2, 7, 8 und 9 mit nachgerechneten Beträgen geprüft.
