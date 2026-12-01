@@ -59,7 +59,7 @@ function keyFor(env: Env, company?: string): string | undefined {
 const companyKeys = (env: Env) =>
   Object.entries(env as unknown as Record<string, unknown>).flatMap(([k, v]) => (/^HERO_API_KEY(_|$)/.test(k) && typeof v === "string" && v ? [v] : []));
 
-const VERSION = "4.1.0";
+const VERSION = "4.1.1";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -193,7 +193,7 @@ async function catalog(origin: string, env: Env, ctx: ExecutionContext): Promise
 const landing = (origin: string) =>
   new Response(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HERO MCP</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/icon.png"><style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#18181b;line-height:1.5}code{background:#f4f4f5;padding:.15rem .35rem;border-radius:4px}</style></head><body>
+<title>HERO MCP</title><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="192x192" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#18181b;line-height:1.5}code{background:#f4f4f5;padding:.15rem .35rem;border-radius:4px}</style></head><body>
 <h1><img src="/icon.svg" alt="" width="40" height="40" style="vertical-align:middle;margin-right:.5rem">HERO MCP</h1>
 <p>Verbindet Claude mit der HERO-Handwerkersoftware: Projekte, Kunden, Angebote, Rechnungen, Termine, Zeiten, Aufträge und Dateien – lesen, anlegen, bearbeiten und (mit Admin-Rolle) löschen.</p>
 <p>In Claude unter <b>Einstellungen → Connectors</b> einen eigenen Connector mit dieser Adresse hinzufügen:<br><code>${esc(origin)}/mcp</code></p>
