@@ -158,3 +158,28 @@ Testkonto ausprobiert, alle Geldbeträge nachgerechnet)?
 
 **Offen:** Kurz nach Mitternacht landen Rechnungen in HERO noch auf dem Vortag (HEROs Datum),
 Zahlungen auf dem neuen Tag. Am Monatsende kann das den Umsatz um einen Tag verschieben.
+
+## Runde 6 (01.12.2026, Version 4.0.6)
+
+**Blickwinkel:** Datum und Uhrzeit. Eine Durchsicht des Codes auf jede Stelle, an der Weltzeit und
+deutsche Zeit verwechselt werden können; dazu ein Test im Testkonto mit Randzeiten (Mitternacht,
+Zeitumstellung, Jahreswechsel, Schalttag, deutsche Datumsschreibweise, Ende vor Anfang).
+
+**Ergebnis:** Termine, Aufträge und Zeiten um Mitternacht, am Jahreswechsel und am 29.02. werden
+richtig gespeichert und überall gleich angezeigt; Tages-, Wochen- und Monatssummen stimmen.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Umsatz und Zahlungseingänge mit deutschem Datum ("01.12.2026") oder einem Tag, den es nicht gibt: kein Fehler, sondern still der ganze Umsatz oder gar nichts | wird abgelehnt mit dem erwarteten Format; ebenso Ende vor Anfang (auch bei Zeiten und Kalender) |
+| hoch | Mahnung mit einer Zahlungsfrist in der Vergangenheit wurde angelegt | abgelehnt |
+| mittel | Termin um 02:30 in der Nacht der Zeitumstellung (die Uhrzeit gibt es nicht): HERO speicherte 03:30 und kürzte den Termin | abgelehnt mit Erklärung |
+| mittel | Offene Posten: kurz nach Mitternacht "Tage überfällig" um einen Tag zu niedrig, die gestern fällige Rechnung fehlte bei den überfälligen | zählt nach deutschen Tagen |
+| mittel | Termin oder Auftrag mit einem Tag ohne Uhrzeit ging als Mitternacht Weltzeit an HERO (01:00 oder 02:00 Uhr) | abgelehnt, Claude fragt nach der Uhrzeit |
+| mittel | Aufgabe mit Fälligkeit kurz nach Mitternacht stand im Tagesplan am Vortag | deutscher Tag |
+| niedrig | Standardfrist der Mahnung (heute + 7 Tage) in der Woche vor der Zeitumstellung zeitweise einen Tag daneben; freie Zeiten erlaubten 63 statt 62 Tage | behoben |
+
+**Bewusst nicht gemacht:** Hinweis, welche der beiden 02:30 in der Herbstnacht gemeint ist (es
+gilt die Winterzeit); Aufgaben als "überfällig" markieren und nach Fälligkeit sortieren (niedrig);
+Projektakte zeigt Termine der nächsten 12 Monate, höchstens 20.
+
+**Offen:** siehe Runde 5 (Rechnungsdatum kurz nach Mitternacht).

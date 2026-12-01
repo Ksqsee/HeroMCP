@@ -750,6 +750,22 @@ describe("open invoices and revenue", () => {
     expect(res.anzahl_ueberfaellig).toBe(1);
   });
 
+  it("periods: a German date, a day that does not exist or an end before the start is refused, not silently ignored", async () => {
+    for (const tool of ["revenue_report", "list_payments", "list_time", "get_schedule", "list_calendar"]) {
+      await expect(run(tool, { start: "01.12.2026", end: "31.12.2026" }), tool).rejects.toThrow(/als 'YYYY-MM-DD'/);
+      await expect(run(tool, { start: "2026-02-01", end: "2026-02-30" }), tool).rejects.toThrow(/gibt es nicht/);
+      await expect(run(tool, { start: "2026-12-10", end: "2026-12-01" }), tool).rejects.toThrow(/liegt vor start/);
+    }
+  });
+
+  it("02:30 in the night the clocks go forward does not exist and is refused; the second 02:30 in autumn is taken as winter time", async () => {
+    const base = { project_match_id: 1, title: "Notdienst", employee: "Max", category: "Baustelle" };
+    await expect(run("schedule_appointment", { ...base, start: "2027-03-28T02:30", end: "2027-03-28T04:00" })).rejects.toThrow(/Uhr von 2 auf 3 Uhr vorgestellt/);
+    expect(hero.s.mutations).toEqual([]);
+    await run("schedule_appointment", { ...base, start: "2027-10-31T02:30", end: "2027-10-31T03:30" });
+    expect(hero.sent("add_calendar_event").length + hero.s.mutations.length).toBeGreaterThan(0);
+  });
+
   it("an appointment or a job needs a time of day: a bare date is refused, nothing is written", async () => {
     await expect(run("schedule_appointment", { project_match_id: 1, title: "Aufma\u00df", start: "2026-12-03", end: "2026-12-03T08:00", employee: "Max", category: "Baustelle" })).rejects.toThrow(/start braucht eine Uhrzeit/);
     await expect(run("create_job", { customer_id: 1, title: "Wartung", start: "2026-12-03T08:00", end: "2026-12-03", employee: "Max" })).rejects.toThrow(/end braucht eine Uhrzeit/);

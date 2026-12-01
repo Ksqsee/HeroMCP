@@ -234,7 +234,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `project_leads` | project_leads → list of 0 |
 | ✅ | `project_match` | project_match → object with 24 fields |
 | ✅ | `project_match_checklists` | project_match_checklists → list of 0 |
-| ✅ | `project_matches` | project_matches → list of 3 |
+| ✅ | `project_matches` | project_matches → list of 2 |
 | ✅ | `project_types` | project_types → list of 3 |
 | ✅ | `ProjectSource_ProjectSources` | ProjectSource_ProjectSources → totalCount → number |
 | ✅ | `ProjectType_ProjectTypes` | ProjectType_ProjectTypes → totalCount → number |

@@ -44,7 +44,24 @@ function berlin(v, timeOfDay = "") {
   // The offset in force at that local time: guess it from the time read as UTC, then check with the result
   // (the two differ only in the hours around the clock change).
   const guess = offset(new Date(`${s}Z`));
-  return s + offset(new Date(`${s}${guess}`));
+  const out = s + offset(new Date(`${s}${guess}`));
+  // The night the clocks go forward has no 02:30: HERO would quietly store 03:30 and shorten the appointment.
+  if (new Date(out).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16) !== `${day} ${s.slice(11, 16)}`)
+    throw new HeroError(`'${v}' gibt es nicht: in dieser Nacht wird die Uhr von 2 auf 3 Uhr vorgestellt. Nachfragen, welche Uhrzeit gemeint ist.`);
+  return out;
+}
+/** A calendar day from a tool argument ('YYYY-MM-DD'; a time after it is dropped). Anything else is refused,
+ *  because a filter that HERO or a string comparison does not understand quietly returns everything or nothing. */
+function dayArg(v, name) {
+  const t = String(v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}([T ]|$)/.test(t)) throw new HeroError(`${name} '${v}' bitte als 'YYYY-MM-DD' angeben (z. B. '2026-12-31').`);
+  return berlin(t.slice(0, 10));
+}
+/** Both ends of a period, checked. */
+function period(from, to) {
+  const a = dayArg(from, "start"), b = dayArg(to, "end");
+  if (b < a) throw new HeroError(`end (${b}) liegt vor start (${a}).`);
+  return [a, b];
 }
 /** An ISO time as German local time ("2026-12-03 14:00"), for answers. */
 var local = (iso) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16) : iso);
@@ -1067,8 +1084,8 @@ var readTools = [
         `query ($s: DateTime, $e: DateTime, $p: Int, $u: [Int], $n: Int) {
            calendar_events(start: $s, end: $e, project_match_id: $p, partner_ids: $u, first: $n, orderBy: "start") { ${EVENT_FIELDS} is_done } }`,
         {
-          s: berlin(req(args, "start"), "00:00:00"),
-          e: berlin(req(args, "end"), "23:59:59"),
+          s: berlin(period(req(args, "start"), req(args, "end"))[0], "00:00:00"),
+          e: berlin(dayArg(args.end, "end"), "23:59:59"),
           p: args.project_match_id ?? null,
           u: args.employee ? [employee(ctx, args.employee).partner_id] : null,
           n: clamp(args.limit, 100)
@@ -1093,9 +1110,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const from = String(args.start || today()).slice(0, 10);
-      const to = String(args.end || addDays(from, 6)).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new HeroError("start und end als 'YYYY-MM-DD', end nicht vor start.");
+      const [from, to] = period(args.start || today(), args.end || addDays(dayArg(args.start || today(), "start"), 6));
       if (addDays(from, 30) < to) throw new HeroError("H\xF6chstens 31 Tage auf einmal.");
       const who = args.employee ? employee(ctx, args.employee) : null;
       const { items, holidays, cut } = await occupancy(ctx, from, to, who ? [who.partner_id] : null);
@@ -1204,6 +1219,9 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       if (!args.project_match_id && !args.start) throw new HeroError("Ohne project_match_id bitte einen Zeitraum angeben (start, end als 'YYYY-MM-DD').");
+      if (args.start) args = { ...args, start: dayArg(args.start, "start") };
+      if (args.end) args = { ...args, end: dayArg(args.end, "end") };
+      if (args.start && args.end && args.end < args.start) throw new HeroError(`end (${args.end}) liegt vor start (${args.start}).`);
       const who = args.employee ? [employee(ctx, args.employee).partner_id] : null;
       const raw = await allPages(async (n, o) => (await ctx.hero.gql(
         `query ($p: Int, $s: Date, $e: Date, $u: [Int], $all: Boolean, $n: Int, $o: Int) {
@@ -1452,8 +1470,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const to = String(args.end || today()).slice(0, 10);
-      const from = String(args.start || `${today().slice(0, 8)}01`).slice(0, 10);
+      const [from, to] = period(args.start || `${today().slice(0, 8)}01`, args.end || today());
       const rows = [];
       const storniert = await cancelledInvoices(ctx);
       for (const r of await invoiceDocs(ctx)) {
@@ -1487,8 +1504,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
-      const to = String(args.end || today()).slice(0, 10);
-      const from = String(args.start || `${today().slice(0, 4)}-01-01`).slice(0, 10);
+      const [from, to] = period(args.start || `${today().slice(0, 4)}-01-01`, args.end || today());
       const by = args.group_by ?? "monat";
       const all = await invoiceDocs(ctx);
       const storniert = await cancelledInvoices(ctx);
@@ -3151,6 +3167,8 @@ var writeTools = [
       const level = Number(args.level ?? 1);
       const until = args.pay_until || addDays(today(), 7);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HeroError("pay_until muss 'YYYY-MM-DD' sein.");
+      berlin(until);
+      if (until < today()) throw new HeroError(`Die neue Zahlungsfrist ${until} liegt in der Vergangenheit. Nichts wurde angelegt. Eine Frist ab heute nennen (ohne Angabe: heute + 7 Tage).`);
       const de = (iso) => iso.split("-").reverse().join(".");
       const eur = (n) => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const title = ["Zahlungserinnerung", "2. Mahnung", "Letzte Mahnung"][level - 1] ?? "Mahnung";
