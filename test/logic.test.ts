@@ -756,12 +756,15 @@ describe("open invoices and revenue", () => {
     await expect(offer([line({ vat_percent: 200 })])).rejects.toThrow(/kein g\u00fcltiger Mehrwertsteuersatz/);
     await expect(offer([line({ vat_percent: -19 })])).rejects.toThrow(/kein g\u00fcltiger Mehrwertsteuersatz/);
     await expect(offer([line({ quantity: -2 })])).rejects.toThrow(/Menge -2 ist negativ/);
-    await expect(offer([line({ unit_price: 0.3333 })])).rejects.toThrow(/mehr als zwei Nachkommastellen/);
+    await expect(offer([line({ unit_price: 0.33333 })])).rejects.toThrow(/mehr als 4 Nachkommastellen/);
+    await expect(run("create_receipt", { supplier: "Holz AG", number: "R-2", gross: 10.005, new_supplier: true })).rejects.toThrow(/mehr als 2 Nachkommastellen/);
     await expect(offer([line({ unit_price: 0 })])).rejects.toThrow(/null oder negativ/);
     await expect(run("create_partial_invoice", { offer_document_id: hero.offer(1000).id, percent: 100.01 })).rejects.toThrow(/mehr als das Angebot/);
     await expect(run("create_receipt", { supplier: "Holz AG", number: "R-1", gross: -50, new_supplier: true })).rejects.toThrow(/gross/);
     await expect(run("log_time", { project_match_id: 1, start: "2026-12-01T07:00", hours: 0.005, employee: "Max" })).rejects.toThrow(/Weniger als eine Minute/);
     expect(hero.s.mutations).toEqual([]);
+    // fine prices stay possible: a net price worked out from a gross one, a screw at 8.5 cents
+    await expect(offer([line({ quantity: 1200, unit_price: 0.085 })])).resolves.toMatchObject({ netto: 102 });
     // a discount line (negative price) stays possible
     await expect(offer([line({}), line({ name: "Nachlass", unit_price: -10 })])).resolves.toMatchObject({ netto: 90 });
   });

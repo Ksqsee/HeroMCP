@@ -84,9 +84,12 @@ function vatRate(v, where = "vat_percent") {
   return r;
 }
 /** An amount in euros and whole cents. HERO stores more decimals but prints two, so a line would no longer add up for the reader. */
-function money(v, name, min = 0) {
+function money(v, name, min = 0, decimals = 4) {
   if (typeof v !== "number" || !Number.isFinite(v) || v < min || Math.abs(v) > 1e7) throw new HeroError(`${name} muss eine Zahl ${min === 0 ? "ab 0" : min > 0 ? "gr\xF6\xDFer 0" : ""} sein (h\xF6chstens 10 Mio.).`.replace("  ", " "));
-  if (Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) throw new HeroError(`${name}: ${v} hat mehr als zwei Nachkommastellen. HERO druckt Preise auf den Cent, die Zeile ginge f\xFCr den Kunden nicht auf. Auf Cent runden (bei Kleinstpreisen die Einheit \xE4ndern, z. B. Preis je 100 Stk).`);
+  // Unit and purchase prices may be finer than a cent (0.085 per screw; a net price worked out from a gross one):
+  // HERO rounds each line. Amounts that are paid or booked as they stand are whole cents.
+  const f = 10 ** decimals;
+  if (Math.abs(v * f - Math.round(v * f)) > 1e-6) throw new HeroError(`${name}: ${v} hat mehr als ${decimals} Nachkommastellen. Bitte runden.`);
   return v;
 }
 var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
@@ -663,7 +666,7 @@ var readTools = [
         const bezahlt = settled(b?.payments);
         const rest = Math.round((gross(r) - bezahlt) * 100) / 100;
         const faellig = b?.due_date ?? null;
-        const tage = faellig && rest > 0 ? Math.floor((ref.getTime() - new Date(faellig).getTime()) / 864e5) : null;
+        const tage = faellig && rest > 0 ? Math.round((Date.parse(`${ref.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" })}T12:00:00Z`) - Date.parse(`${String(faellig).slice(0, 10)}T12:00:00Z`)) / 864e5) : null;
         return {
           document_id: r.id,
           nr: r.nr,
@@ -1030,7 +1033,9 @@ var readTools = [
           n: n + 1
         }
       );
-      const all = (d.field_service_jobs ?? []).map(jobOut).sort((x, y) => String(x.start ?? "9").localeCompare(String(y.start ?? "9")));
+      // A cancelled job is closed in HERO (there is no status for it) and carries STORNIERT in its title: not "done".
+      const done = /^erledigt$/i.test(String(args.status ?? "").trim());
+      const all = (d.field_service_jobs ?? []).filter((j) => !done || !/^STORNIERT/i.test(j.title ?? "")).map(jobOut).sort((x, y) => String(x.start ?? "9").localeCompare(String(y.start ?? "9")));
       return { auftraege: all.slice(0, n), anzahl: Math.min(all.length, n), ...(all.length > n ? { hinweis: `Es gibt mehr als ${n} Treffer; Zeitraum oder Filter eingrenzen.` } : {}) };
     }
   },
@@ -1107,8 +1112,9 @@ var readTools = [
         `query ($s: DateTime, $e: DateTime, $p: Int, $u: [Int], $n: Int) {
            calendar_events(start: $s, end: $e, project_match_id: $p, partner_ids: $u, first: $n, orderBy: "start") { ${EVENT_FIELDS} is_done } }`,
         {
-          s: berlin(period(req(args, "start"), req(args, "end"))[0], "00:00:00"),
-          e: berlin(dayArg(args.end, "end"), "23:59:59"),
+          // a day alone means the whole day; with a time of day the window is exactly that ("ist Max von 9 bis 12 frei?")
+          s: (period(req(args, "start"), req(args, "end")), berlin(String(args.start).trim(), "00:00:00")),
+          e: berlin(String(args.end).trim(), "23:59:59"),
           p: args.project_match_id ?? null,
           u: args.employee ? [employee(ctx, args.employee).partner_id] : null,
           n: clamp(args.limit, 100)
@@ -1592,7 +1598,7 @@ var readTools = [
         bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
         // HERO keeps is_open when Skonto was spread over several payments; nothing owed means not open
-        ist_offen: gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
+        ist_offen: gross(doc) > 0 && gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
         faellig_am: b?.due_date ?? null,
         bezahlt_am: b?.paid_date ?? null,
         status: b?.status_name ?? doc.status_name,
@@ -2032,9 +2038,12 @@ var writeTools = [
     async handler(args, ctx) {
       const name = String(req(args, "supplier")).trim();
       const number = String(req(args, "number")).trim();
-      const gross2 = money(req(args, "gross"), "gross", 0.01);
-      if (!(gross2 > 0)) throw new HeroError("gross muss gr\xF6\xDFer als 0 sein. Eine Gutschrift des Lieferanten bitte in HERO erfassen.");
-      const rate = vatRate(args.vat_percent);
+      const gross2 = req(args, "gross");
+      if (typeof gross2 === "number" && !(gross2 > 0)) throw new HeroError("gross muss gr\xF6\xDFer als 0 sein. Eine Gutschrift des Lieferanten bitte in HERO erfassen.");
+      money(gross2, "gross", 0.01, 2);
+      // an incoming invoice carries whatever rate the supplier printed (20 % from Austria), within reason
+      const rate = args.vat_percent ?? 19;
+      if (typeof rate !== "number" || rate < 0 || rate > 30) throw new HeroError(`vat_percent: ${rate} % ist kein plausibler Mehrwertsteuersatz (0 bis 30).`);
       const found = await ctx.hero.gql(
         `query ($s: String) { contacts(search: $s, category: supplier, first: 25, show_deleted: false) { id company_name full_name } }`,
         { s: name }
@@ -2710,7 +2719,8 @@ var writeTools = [
       const pos = await positionActions(ctx, args.positions, args.prices_are_gross);
       // With a discount on top HERO rounds once more: the gross total is then not promised to the cent.
       if (args.discount_percent) { pos.expectedGross = null; pos.inexact = false; }
-      if (!(pos.net > 0)) throw new HeroError(`Das Angebot h\xE4tte eine Summe von ${pos.net} \u20AC (null oder negativ). Nichts wurde angelegt. Mengen und Preise pr\xFCfen.`);
+      // only when every price is known here: a catalogue item may get its price from its calculation in HERO
+      if (!pos.stamm.length && !(pos.net > 0)) throw new HeroError(`Das Angebot h\xE4tte eine Summe von ${pos.net} \u20AC (null oder negativ). Nichts wurde angelegt. Mengen und Preise pr\xFCfen.`);
       actions.push(...pos);
       if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       if (args.discount_percent) {
@@ -3879,12 +3889,14 @@ var writeTools = [
       // Hours belong to a person. A login whose employee HERO does not know must not book them on the key's owner.
       else if (ctx.me && !myself(ctx)) throw new HeroError(`Diese Anmeldung ist dem Mitarbeiter '${ctx.me}' zugeordnet, den es in HERO nicht gibt. Den Mitarbeiter ausdr\xFCcklich nennen (Namen zeigt status); nachfragen, auf wen gebucht wird.`);
       else if (defaultPartner(ctx)) t.partner_id = defaultPartner(ctx);
+      let droppedProject = null;
       if (args.job_id) {
         const job = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { id project_match_id } }`, { i: args.job_id })).field_service_job;
         if (!job) throw new HeroError(`Auftrag ${args.job_id} nicht gefunden.`);
         if (job.project_match_id && t.project_match_id && job.project_match_id !== t.project_match_id) throw new HeroError(`Auftrag ${args.job_id} geh\xF6rt zu Projekt ${job.project_match_id}, nicht zu ${t.project_match_id}.`);
         t.field_service_job_id = args.job_id;
         // HERO takes a project OR a job, never both: the time then belongs to the job (and counts in get_job).
+        droppedProject = t.project_match_id ?? null;
         delete t.project_match_id;
       }
       if (args.category) {
@@ -3913,7 +3925,7 @@ var writeTools = [
         { t }
       );
       const r = d.update_tracking_time;
-      return { ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
+      return { ...(args.job_id ? { hinweis_auftrag: `Gebucht auf den Auftrag ${args.job_id} (HERO nimmt Projekt ODER Auftrag). Die Zeit z\xE4hlt in get_job${droppedProject ? `, aber nicht in den Stunden und im Stundenzettel von Projekt ${droppedProject}` : ""}.` } : {}), ...r, stunden: Math.round((r?.duration_in_seconds ?? 0) / 36) / 100, mitarbeiter: r?.partner?.full_name, kategorie: r?.tracking_times_category?.name, ...(!args.employee && !myself(ctx) ? { hinweis: `Es wurde kein Mitarbeiter genannt: gebucht auf ${r?.partner?.full_name}, den Inhaber des HERO-Schl\xFCssels. Stimmt das nicht, nachfragen, auf wen, und die Buchung korrigieren.` } : {}) };
     }
   },
   {
@@ -4029,7 +4041,7 @@ var writeTools = [
         bezahlt_gesamt: bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
         // HERO keeps is_open when Skonto was spread over several payments; nothing owed means not open
-        ist_offen: gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
+        ist_offen: gross(doc) > 0 && gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
         zahlungen: b?.payments ?? []
       };
     }
