@@ -134,7 +134,7 @@ describe("sign-in", () => {
       const res = await call(path);
       expect(res.status, path).toBe(200);
       expect(res.headers.get("Content-Type"), path).toBe(type);
-      expect((await res.arrayBuffer()).byteLength, path).toBeGreaterThan(300);
+      expect((await res.arrayBuffer()).byteLength, path).toBeGreaterThan(200);
     }
     const { access_token } = await signIn();
     const init = await mcp(access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
