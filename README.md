@@ -245,3 +245,13 @@ lists what. Neither check changes anything in HERO.
   [GraphQL guide](https://hero-software.de/api-doku/graphql-guide). If HERO
   renames something, the list tools skip the missing fields instead of failing.
   `describe_schema` and `graphql_query` always show the live model.
+
+## Abnahmetests
+
+```bash
+HERO_API_KEY=… HERO_EMPLOYEE="Vorname Nachname" npm run abnahme
+```
+
+Spielt 34 Fälle im HERO-Testbetrieb durch (falsches Geld, Sperren, Dubletten) und gibt Soll und Ist
+aus. Legt eigene Daten "TEST-AUTO-…" an und räumt sie wieder weg; Rechnungen werden storniert.
+Nur gegen einen Testbetrieb laufen lassen.

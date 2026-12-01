@@ -5,7 +5,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 
 ✅ works · ⚠️ answered, but not as asked · ⛔ HERO refuses (its message) · 🛑 blocked by this server on purpose · ⏭ not run (why)
 
-## MCP tools (75 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
+## MCP tools (76 works · 0 quirk · 0 limit · 0 blocked · 0 untested)
 
 | | Tool | Result |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `get_document` | object with 15 fields |
 | ✅ | `get_job` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
-| ✅ | `get_project` | (id as text) object with 19 fields |
+| ✅ | `get_project` | (id as text) object with 20 fields |
 | ✅ | `get_schedule` | object with 3 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
@@ -73,6 +73,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `schedule_appointment` | (employee by name) object with 6 fields |
 | ✅ | `search` | object with 4 fields |
 | ✅ | `set_offer_status` | object with 5 fields |
+| ✅ | `set_offer_status` | (accepted, so it can be invoiced) object with 5 fields |
 | ✅ | `set_project_stage` | object with 5 fields |
 | ✅ | `status` | object with 10 fields |
 | ✅ | `update_appointment` | object with 2 fields |

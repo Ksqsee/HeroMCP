@@ -87,6 +87,17 @@ describe("create_invoice_from_offer", () => {
     expect(res.abgezogene_abschlaege).toEqual([`${partial.nr} (300 € netto)`]);
   });
 
+  it("an offer that is only written or sent is not invoiced without a clear yes; once accepted it is", async () => {
+    const offer = hero.openOffer(1000);
+    const args = { offer_document_id: offer.id, project_match_id: 1 };
+    await expect(run("create_invoice_from_offer", args)).rejects.toThrow(/noch nicht angenommen \(Status: Erstellt\).*Nichts wurde angelegt/);
+    expect(hero.sent("create_document")).toEqual([]);
+    Object.assign(offer, { status_code: 300, status_name: "Angenommen" });
+    await expect(run("create_invoice_from_offer", args)).resolves.toMatchObject({ netto: 1000 });
+    const second = hero.openOffer(500);
+    await expect(run("create_invoice_from_offer", { offer_document_id: second.id, project_match_id: 1, confirm_not_accepted: true })).resolves.toMatchObject({ netto: 500 });
+  });
+
   it("an offer already invoiced in full: no new version without a clear yes, and the new version is not invoiced in full again", async () => {
     const first = hero.offer(1000);
     await run("create_partial_invoice", { offer_document_id: first.id, amount: 300 });

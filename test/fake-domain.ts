@@ -285,7 +285,9 @@ export function fakeHero() {
     doc,
     position,
     paid,
-    offer: (value: number, more: Row = {}) => doc("offer", value, more),
+    /** An offer the customer has accepted (what an invoice needs); `open` is one that is only written. */
+    offer: (value: number, more: Row = {}) => doc("offer", value, { status_code: 300, status_name: "Angenommen", ...more }),
+    openOffer: (value: number, more: Row = {}) => doc("offer", value, more),
     invoice: (value: number, more: Row = {}) => doc("invoice", value, more),
     /** An Abschlagsrechnung as create_partial_invoice writes it. */
     partial: (value: number, offerId: number, more: Row = {}) => doc("invoice", value, { ref: offerId, items: [position("ABSCHLAG", "1. Abschlagsrechnung", value)], ...more }),

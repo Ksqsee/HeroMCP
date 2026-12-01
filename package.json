@@ -1,6 +1,6 @@
 {
   "name": "hero-mcp",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,8 @@
     "user": "node scripts/user.mjs",
     "schema-check": "node scripts/schema-check.mjs",
     "tool": "esbuild scripts/tool.ts --bundle --platform=node --format=esm --outfile=.capabilities/tool.mjs --log-level=warning && node .capabilities/tool.mjs",
-    "capabilities": "esbuild scripts/capabilities.ts --bundle --platform=node --format=esm --outfile=.capabilities/run.mjs --log-level=warning && node .capabilities/run.mjs"
+    "capabilities": "esbuild scripts/capabilities.ts --bundle --platform=node --format=esm --outfile=.capabilities/run.mjs --log-level=warning && node .capabilities/run.mjs",
+    "abnahme": "esbuild scripts/tool.ts --bundle --platform=node --format=esm --outfile=.capabilities/tool.mjs --log-level=warning && node scripts/abnahme.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -25,7 +26,7 @@
     "@cloudflare/workers-types": "^5.20261008.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "4.2.01",
+    "vitest": "4.3.01",
     "wrangler": "^4.148.0"
   }
 }

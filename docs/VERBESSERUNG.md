@@ -297,3 +297,31 @@ das ist in den Runden 2, 7, 8 und 9 mit nachgerechneten Beträgen geprüft.
 Handwerk oft gewollt); Texte aus HERO werden nicht eigens markiert (die Anweisung an Claude, solche
 Texte nie als Auftrag zu lesen, hat im Test gehalten); "Kundennummer" und "BV" im PDF, die Überschrift
 "Abschlussrechnung" und die fehlende Frist im Mahntext sind HERO-Vorlagen.
+
+## Abarbeitungsliste aus 5 Testläufen (01.12.2026, Version 4.3.0)
+
+Jeder Punkt wurde umgesetzt und mit dem neuen Abnahme-Skript (`npm run abnahme`, 34 Fälle, legt
+eigene Daten "TEST-AUTO-…" an und räumt sie weg) im Testbetrieb geprüft.
+
+| Punkt | Stand | Was gilt jetzt |
+|---|---|---|
+| A1 | erledigt | Ein abgerechnetes Angebot bekommt keine neue Version ohne ausdrückliches Ja; die Rechnung auf eine solche Version wird abgelehnt. Offene Abschläge einer Vorversion werden abgezogen |
+| A2 | erledigt | Rechnung nur aus einem angenommenen Angebot; sonst Ablehnung mit dem Weg (Auftragsbestätigung oder Status setzen), oder ausdrückliche Bestätigung |
+| A3 | erledigt | Beschreibungen empfehlen den Nachtrag als eigenes Angebot |
+| B1 | erledigt | Mahnung über create_document gesperrt (Verweis auf create_reminder). Meldet HERO beim Anlegen eines Dokuments einen Fehler, wird nachgelesen, ob es doch entstanden ist |
+| B2 | erledigt | Bestellschein nur an einen Lieferanten, Stammartikel mit Einkaufspreis |
+| B3 | gesperrt | Aufmaßzeilen kann die Schnittstelle nicht schreiben; der Typ wird abgelehnt |
+| B4 | erledigt | PLZ ohne fünf Ziffern abgelehnt bei Kunde, Projekt und Anfrage (anlegen und ändern), außer mit Auslands-Angabe |
+| B5 | erledigt | Upload nur für Dokumente, Bilder und Pläne; Programme und Dateien, deren Inhalt nicht zur Endung passt, werden abgelehnt |
+| B6 | erledigt | höhere Mahnstufe am selben Tag erlaubt, gleiche Stufe ist Dublette |
+| C1 | (a) erledigt, (b) teilweise | Stammpositionen zu 0 %; Leistungszeitraum als Zeile im Dokument. Das Kopffeld "Leistungsdatum" füllt nur HERO |
+| C2 | nicht möglich | Kopffelder und Dauer des Baustellenberichts kennt die Schnittstelle nicht; die Antwort sagt es |
+| C3 | erledigt | Brief nur mit Text, ohne Preistabelle |
+| C4, C5, C6 | erledigt | Stufe behalten; Rechnung aus Auftragsbestätigung oder anerkanntem Regie-Dokument; Stundenzettel mit Stundensatz |
+| C7 | erledigt | Telefonnummer in jeder Schreibweise |
+| C8 | erledigt | "&" und "<" kommen in Antworten so zurück, wie sie getippt wurden |
+| C9, C10 | erledigt | Termin, der sich mit derselben Person überschneidet, und Termin in der Vergangenheit nur mit Bestätigung; Feiertag und Wochenende bleiben Hinweis |
+| D1–D4, D6–D13, D15, D18 | erledigt | siehe Liste; D16 als Hinweis an der Projektakte |
+| D5 | unverändert | Überschneidungen auf archivierten Projekten zählen weiter (die Zeit ist gebucht), sind aber gekennzeichnet |
+| D14 | offen | erlaubte Adressen stehen in der Fehlermeldung, nicht in der Beschreibung |
+| D17 | geklärt | die genannten Lieferanten sind gelöschte Kontakte aus früheren Tests |

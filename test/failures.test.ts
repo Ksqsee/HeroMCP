@@ -120,7 +120,7 @@ describe("the write itself gets no answer (unclear whether it arrived)", () => {
   });
 
   it("copy_offer: the old offer is not marked rejected when it is unclear whether the new version exists", async () => {
-    const old = hero.offer(1000);
+    const old = hero.openOffer(1000);
     hero.failNext(/create_document/, UNSURE);
     await expect(run("copy_offer", { offer_document_id: old.id, note: "gültig bis Januar" })).rejects.toThrow(UNSURE);
     expect(sentNames()).toEqual(["create_document"]);
@@ -230,7 +230,7 @@ describe("copy_offer", () => {
   });
 
   it("the new version exists, marking the old one rejected fails: the result comes back and says so", async () => {
-    const old = hero.offer(1000);
+    const old = hero.openOffer(1000);
     hero.failNext(/transition_customer_document_status/, SERVER_ERROR);
     const res = await run("copy_offer", { offer_document_id: old.id, note: "gültig bis Januar" });
     expect(res).toMatchObject({ nr: expect.stringMatching(/^AN-/), netto: 1000, ersetzt: old.nr, altes_angebot: "konnte nicht als abgelehnt markiert werden", positionen_uebernommen: 1 });
@@ -242,7 +242,7 @@ describe("copy_offer", () => {
 
 describe("create_order_confirmation", () => {
   it("the confirmation exists, marking the offer accepted fails: the result comes back and says so", async () => {
-    const offer = hero.offer(1000);
+    const offer = hero.openOffer(1000);
     hero.failNext(/transition_customer_document_status/, RATE_LIMIT);
     const res = await run("create_order_confirmation", { offer_document_id: offer.id });
     expect(hero.sent("create_document")[0].i.document_type_id).toBe(TYPE.confirmation);

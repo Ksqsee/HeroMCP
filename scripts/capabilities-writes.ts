@@ -406,6 +406,8 @@ export async function toolCases(readsOnly: boolean) {
     const lead = await check("create_lead", { last_name: "Leadcheck", first_name: "Lea", email: "mcp-check-lead@example.com", street: "Teststraße 5", zip_code: "20095", city: "Hamburg", project_name: "MCP-Check Anfrage", request_text: "MCP-Check" }, (d) => d?.project_match_id && d?.logbuch === true);
     if (lead.data?.project_match_id) await write("update_project_match", { project_match: { id: lead.data.project_match_id, is_deleted: true } }).catch(() => {});
     if (lead.data?.customer_id) await write("update_contact", { contact: { id: lead.data.customer_id, is_deleted: true } }).catch(() => {});
+    // an invoice needs an accepted offer
+    if (offer.data?.document_id) await check("set_offer_status", { offer_document_id: offer.data.document_id, status: "angenommen" }, (d) => d?.status === "Angenommen", "(accepted, so it can be invoiced)");
     const inv = offer.data?.document_id ? await check("create_invoice_from_offer", { offer_document_id: offer.data.document_id, project_match_id: pm }, (d) => d?.document_id) : undefined;
     if (inv?.data?.document_id) await check("record_payment", { document_id: inv.data.document_id }, (d) => d?.restbetrag === 0, "(no amount: pays the rest)");
     if (inv?.data?.document_id) await check("cancel_invoice", { invoice_document_id: inv.data.document_id, confirm_paid: true }, (d) => d?.storniert === inv.data.nr, "(paid invoice: needs confirm_paid)");

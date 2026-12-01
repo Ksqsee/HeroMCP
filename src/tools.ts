@@ -178,7 +178,8 @@ const isEmpty = (v: unknown) =>
 /** Drop empty values and noise, and put each object's id first, so answers stay small and readable. */
 export function compact(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(compact).filter((x) => !isEmpty(x));
-  if (typeof v === "string") return TAG.test(v) ? plain(v) : v;
+  // HERO stores "Müller & Söhne" as "Müller &amp; Söhne": give back what was typed
+  if (typeof v === "string") return TAG.test(v) ? plain(v) : /&(amp|lt|gt|quot|#39|nbsp);/.test(v) ? v.replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") : v;
   // 269.12666666666667 is HERO's arithmetic, not information
   if (typeof v === "number" && !Number.isInteger(v)) return Math.round(v * 10000) / 10000;
   if (!v || typeof v !== "object") return v;
@@ -246,6 +247,10 @@ async function run(fn: () => Promise<unknown>, raw = false) {
   }
 }
 
+// HERO stores "Müller & Söhne" as "Müller &amp; Söhne": answers give back what was typed.
+const unescapeHtml = (v: string) =>
+  /&(amp|lt|gt|quot|#39|nbsp);/.test(v) ? v.replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") : v;
+
 // HERO answers in UTC ("…T08:00:00+00:00" for 9 o'clock in winter), which read aloud is an hour off.
 // The tools' answers carry German local time instead ("2026-12-01 09:00").
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -253,7 +258,7 @@ export const localTimes = (v: unknown): unknown =>
   typeof v === "string"
     ? ISO_TIME.test(v)
       ? new Date(v).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16)
-      : v
+      : unescapeHtml(v)
     : Array.isArray(v)
       ? v.map(localTimes)
       : v && typeof v === "object"
@@ -504,7 +509,7 @@ const ORDER = Object.keys(TITLES);
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me, origin } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.2.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.3.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Every tool gets its title from TITLES, and the list a client shows follows that order.
   const register = server.registerTool.bind(server) as (...a: any[]) => any;
   const queued: [number, any[]][] = [];
@@ -789,7 +794,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     const fin = archiving || isFinal(name, args);
     if (fin && !final)
       throw new InputError(
-        role === "admin" ? `"${name}" deletes something or cannot be undone: use hero_delete.` : `"${name}" deletes something or cannot be undone, which needs the admin role.`,
+        role === "admin" ? `"${name}" löscht etwas oder lässt sich nicht rückgängig machen: dafür hero_delete nehmen (deletes something or cannot be undone: use hero_delete).` : `"${name}" löscht etwas oder lässt sich nicht rückgängig machen; das geht nur mit Admin-Zugang (needs the admin role). Nichts wurde geändert.`,
       );
     if (!fin && final) throw new InputError(`"${name}" is not a delete: use hero_write.`);
     for (const p of PITFALLS) if (p.when(name, args)) throw new InputError(p.say);
