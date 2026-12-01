@@ -237,3 +237,25 @@ Eingangsbelege, §13b-Rechnung). Urteil des Testers: am Montag einsetzbar.
 fragt nach der Uhrzeit); Brutto-Angebote zeigen krumme Netto-Einzelpreise, damit die Endsumme
 stimmt; die Suche zeigt bei Rechnungen "Erstellt" statt Bezahlt/Offen; Auftragsbestätigung setzt
 die Projektstufe nicht selbst.
+
+## Runde 9 (01.12.2026, Version 4.0.9) — Bestätigung
+
+**Blickwinkel:** Abnahme. Eine Arbeitswoche bei einem Fenster- und Türenbauer, zehn typische
+Fragen in der Nur-Lesen-Rolle, acht schlampige, aber ehrliche Eingaben.
+
+**Ergebnis: kein schwerer Befund.** Alle Beträge, Daten und Stunden stimmten (Angebot netto und
+brutto, Kopie mit Nachlass, Auftragsbestätigung, Lieferschein, 40 % Abschlag, Schlussrechnung,
+Skonto, Stunden auf Auftrag und Projekt, Stundenzettel). Neun von zehn Lese-Fragen brauchten einen
+Aufruf. Sieben von acht schlampigen Eingaben wurden mit klarer Meldung abgelehnt; die achte
+("12,50" als Text) wurde richtig als 12,50 gelesen. Urteil: kann an Kollegen gegeben werden.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| mittel | Die Suche zeigte bei Rechnungen "Erstellt" statt Bezahlt / Offen | zeigt jetzt denselben Status wie die anderen Werkzeuge |
+
+**Offen (niedrig):** Ablehnung von Schreibversuchen in der Nur-Lesen-Rolle ist englisch (die
+Werkzeuge gibt es dort gar nicht); "bezahlt" im Umsatzbericht enthält Skonto ohne eigenen Ausweis;
+kopiertes Angebot hängt geänderte Positionen ans Ende; Auftragsbestätigung setzt die Projektstufe
+nicht.
+
+**Damit ist die Regel erfüllt: eine Runde ohne Befund der Schwere hoch. Die Schleife endet hier.**

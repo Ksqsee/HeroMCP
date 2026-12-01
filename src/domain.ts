@@ -745,6 +745,7 @@ var readTools = [
                  current_project_match_status { name } } }
            dokumente: global_search(category: documents, term: $t, first: 12)
              { ... on CustomerDocument { id nr type value vat date status_code status_name
+                 customer_document_booking { is_open payments { value invoice_discount_value } }
                  project_match { id project_nr name is_deleted }
                  contact { full_name company_name } } }
            auftraege: global_search(category: jobs, term: $t, first: 8)
@@ -759,6 +760,7 @@ var readTools = [
         const more = await ctx.hero.gql(
           `query ($p: [Int]) { customer_documents(project_match_ids: $p, last: 12, orderBy: "date") {
              id nr type value vat date status_code status_name
+             customer_document_booking { is_open payments { value invoice_discount_value } }
              project_match { id project_nr name is_deleted }
              contact { full_name company_name } } }`,
           { p: found }
