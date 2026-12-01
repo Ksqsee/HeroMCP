@@ -430,6 +430,23 @@ var isPartial = (doc) => docPositions(draftData(doc)).some((x) => x.nr === PARTI
  * The project's Abschlagsrechnungen that no Schlussrechnung has deducted yet, whatever offer version they
  * were written for: after copy_offer the final invoice of the new version must still take them off.
  */
+/** An offer and the versions it replaced (copy_offer makes each new version refer to the one before). */
+function offerChain(docs, offerId) {
+  const offers = new Map(docs.filter((x) => x.type === "offer").map((x) => [x.id, x]));
+  const mine = new Set([offerId]);
+  for (let at = offers.get(offerId), hops = 0; at && hops < 20; hops++) {
+    const prev = draftData(at)?.reference_document?.document_id;
+    if (!prev || mine.has(prev)) break;
+    mine.add(prev);
+    at = offers.get(prev);
+  }
+  return mine;
+}
+/** The invoice over everything (not an Abschlag) that an earlier version of this offer already got. */
+function finalOfEarlierVersion(docs, offerId) {
+  const mine = offerChain(docs, offerId);
+  return docs.find((x) => x.type === "invoice" && !isPartial(x) && draftData(x)?.reference_document?.document_id !== offerId && mine.has(draftData(x)?.reference_document?.document_id)) ?? null;
+}
 function openPartials(docs, offerId) {
   // An Abschlag counts for the offer it was written for, for the versions that offer replaced (copy_offer
   // makes the new version refer to the old one), and for offers that are gone (rejected, deleted). It does
@@ -1543,7 +1560,7 @@ var readTools = [
       // Money that came in on an invoice which was cancelled afterwards is owed back, not earned.
       const valid = rows.filter((x) => !x.rechnung_storniert);
       const back = Math.round(rows.filter((x) => x.rechnung_storniert).reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100;
-      return { zeitraum: `${from} bis ${to}`, anzahl: valid.length, summe: Math.round(valid.reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100, ...(back ? { auf_stornierte_rechnungen: back, hinweis_storno: "Zahlungen auf sp\xE4ter stornierte Rechnungen z\xE4hlen nicht in die Summe: das Geld ist zu erstatten oder zu verrechnen." } : {}), zahlungen: rows.slice(0, 200), ...(rows.length > 200 ? { hinweis: "Einzeln gezeigt sind die neuesten 200; die Summe z\xE4hlt alle." } : {}) };
+      return { zeitraum: `${from} bis ${to}`, anzahl: valid.length, ...(back ? { anzahl_gelistet_mit_stornierten: rows.length } : {}), summe: Math.round(valid.reduce((sum, x) => sum + (x.betrag ?? 0), 0) * 100) / 100, ...(back ? { auf_stornierte_rechnungen: back, hinweis_storno: "Zahlungen auf sp\xE4ter stornierte Rechnungen z\xE4hlen nicht in die Summe: das Geld ist zu erstatten oder zu verrechnen." } : {}), zahlungen: rows.slice(0, 200), ...(rows.length > 200 ? { hinweis: "Einzeln gezeigt sind die neuesten 200; die Summe z\xE4hlt alle." } : {}) };
     }
   },
   {
@@ -1848,7 +1865,7 @@ async function catalogItem(ctx, nr) {
   }
   if (articles.length) {
     const x = articles[0];
-    return { action: (q) => ({ add_product_position_by_id: { product_id: x.product_id, quantity: q } }), name: x.base_data?.name, unit: x.base_data?.unit_type, price: x.list_price ?? 0, vat: x.vat_percent ?? 19, art: "Artikel", mehrfach: false };
+    return { action: (q) => ({ add_product_position_by_id: { product_id: x.product_id, quantity: q } }), name: x.base_data?.name, unit: x.base_data?.unit_type, price: x.list_price ?? 0, vat: x.vat_percent ?? 19, art: "Artikel", mehrfach: articles.length > 1 };
   }
   const near = [...(d.supply_services ?? []), ...(d.supply_product_versions ?? []).filter((x) => !x.is_deleted)].slice(0, 8).map((x) => `${x.nr} '${x.name ?? x.base_data?.name}'`);
   throw new HeroError(`Im Stamm gibt es keine Leistung und keinen Artikel mit der Nummer '${nr}'.${near.length ? ` \xC4hnlich: ${near.join(", ")}.` : ""} Mit list_services / list_articles suchen, oder als freie Position anlegen.`);
@@ -1895,6 +1912,26 @@ var withStamm = (pos, doc, discounted) => {
   const off = !discounted && doc.netto != null && Math.abs(doc.netto - pos.net) > 0.011;
   return { ...doc, aus_dem_stamm: pos.stamm, ...(off ? { hinweis: `ACHTUNG: Nach den Stammpreisen w\xE4ren es ${pos.net} \u20AC netto, das Dokument hat ${doc.netto} \u20AC (HERO rechnet eine Leistung evtl. aus ihrer Kalkulation). Mit get_document pr\xFCfen und der Person sagen. ` + doc.hinweis } : {}) };
 };
+/** A catalogue position written out as a free one (name, long text, unit from the Stamm), with another VAT
+ *  rate (§13b: 0 %) or the purchase price instead of the sales price (an order to a supplier). */
+async function catalogAsFree(ctx, p, { vat, purchase = false }) {
+  const want = String(p.nr).trim().toLowerCase();
+  const d = await ctx.hero.gql(
+    `query ($s: String) {
+       supply_services(search: $s, last: 200) { nr name description unit_type net_price_per_unit vat_percent }
+       supply_product_versions(search: $s, first: 200) { nr base_price list_price vat_percent is_deleted base_data { name description unit_type } } }`,
+    { s: String(p.nr) }
+  );
+  const sv = (d.supply_services ?? []).filter((x) => String(x.nr ?? "").trim().toLowerCase() === want);
+  const ar = (d.supply_product_versions ?? []).filter((x) => !x.is_deleted && String(x.nr ?? "").trim().toLowerCase() === want);
+  if (sv.length + ar.length !== 1) throw new HeroError(`Die Nummer '${p.nr}' ist im Stamm ${sv.length + ar.length ? "nicht eindeutig" : "nicht zu finden"}. Die Position frei angeben (name, unit, quantity, unit_price).`);
+  if (purchase && !ar.length) throw new HeroError(`'${p.nr}' ist eine Leistung; bestellen l\xE4sst sich nur Material (Artikel). Die Position frei angeben.`);
+  const x = sv[0] ?? ar[0];
+  const price = sv.length ? x.net_price_per_unit : purchase ? x.base_price : x.list_price;
+  if (!(price > 0)) throw new HeroError(`'${p.nr}' hat im Stamm keinen ${purchase ? "Einkaufspreis" : "Preis"}. Die Position frei mit unit_price angeben.`);
+  const clean = (t) => String(t ?? "").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").trim();
+  return { name: `${sv.length ? x.name : x.base_data?.name}`, description: clean(sv.length ? x.description : x.base_data?.description), unit: sv.length ? x.unit_type : x.base_data?.unit_type, quantity: p.quantity, unit_price: Math.round(price * 10000) / 10000, vat_percent: vat ?? x.vat_percent ?? 19 };
+}
 function buildPositions(positions, pricesAreGross) {
   if (!Array.isArray(positions) || positions.length === 0) {
     throw new HeroError("positions darf nicht leer sein.");
@@ -2000,8 +2037,10 @@ async function sameDocToday(ctx, args, typeId, pm, positions) {
   if (twin) duplicate(args, `${twin.nr} von heute in diesem Projekt mit derselben Summe (${twin.value} \u20AC netto)`);
 }
 async function createDocument(ctx, documentTypeId, projectMatchId, actions, publish) {
-  const stageOf = () => ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { name } } }`, { i: projectMatchId }).then((x) => x.project_match?.current_project_match_status?.name ?? null, () => null);
-  const stageBefore = await stageOf();
+  const stageRead = () => ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { current_project_match_status { name step_id } } }`, { i: projectMatchId }).then((x) => x.project_match?.current_project_match_status ?? null, () => null);
+  const stageOf = () => stageRead().then((x) => x?.name ?? null);
+  const stage0 = await stageRead();
+  const stageBefore = stage0?.name ?? null;
   const r = await ctx.hero.gql(
     `mutation ($i: Documents_CreateDocumentInput!, $a: [Documents_DocumentBuilderActionInput!]!) {
        create_document(input: $i, actions: $a) { customer_document_id } }`,
@@ -2028,7 +2067,13 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     if (!publish || doc?.file_upload?.uuid) break;
   }
   // HERO moves the project's stage on its own for some documents (an invoice sets "Kundenrechnung"): say where it stands.
-  const stage = await stageOf();
+  let stage = await stageOf();
+  // keep_stage: HERO moved the stage because of the document type; the person wants it where it was.
+  let kept = null;
+  if (ctx.keepStage && stage && stageBefore && stage !== stageBefore && stage0?.step_id) {
+    kept = await ctx.hero.gql(`mutation ($p: ProjectMatchInput) { update_project_match(project_match: $p) { id } }`, { p: { id: projectMatchId, current_project_match_status: { step_id: stage0.step_id } } }).then(() => stage, () => null);
+    if (kept) stage = stageBefore;
+  }
   return {
     document_id: id,
     nr: doc?.nr ?? null,
@@ -2039,6 +2084,7 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     pdf_bereit: Boolean(doc?.file_upload?.uuid),
     ...(stage ? { projektstufe: stage } : {}),
     // HERO decides this by document type, not by what happened on site (an Abschlag before the work sets "Kundenrechnung").
+    ...(kept ? { projektstufe_hinweis: `HERO hatte die Projektstufe auf '${kept}' gestellt; sie steht wie gew\xFCnscht wieder auf '${stage}'.` } : {}),
     ...(stage && stageBefore && stage !== stageBefore ? { projektstufe_hinweis: `HERO hat die Projektstufe selbst von '${stageBefore}' auf '${stage}' gesetzt. Der Person sagen; passt das nicht (z. B. Abschlag vor der Montage), mit set_project_stage zur\xFCckstellen.` } : {}),
     hinweis: (doc ? "" : `Das Dokument ${id} ist ANGELEGT, lie\xDF sich aber gerade nicht zur\xFCcklesen. Nicht noch einmal anlegen; mit list_documents nachsehen. `) + (publish ? "Das Dokument ist fertig (ver\xF6ffentlicht), aber NICHT an den Kunden verschickt. " : "Entwurf. ") + (doc?.file_upload?.uuid ? "PDF-Link \xFCber download_document." : "Das PDF wird noch erzeugt; in ein paar Sekunden download_document aufrufen.")
   };
@@ -2425,6 +2471,7 @@ var writeTools = [
         phone: str("Telefonnummer, Mobil oder Festnetz."),
         note: str("Notiz zum Kontakt, z. B. 'nur vormittags erreichbar'."),
         category: { type: "string", enum: ["customer", "supplier"], description: "Default 'customer'. 'supplier' legt einen Lieferanten an (dann gen\xFCgt der Firmenname; Adresse optional)." },
+        foreign_address: bool("true, wenn die Adresse im Ausland liegt (PLZ ohne f\xFCnf Ziffern)."),
         confirm_duplicate: DUP
       },
       required: [],
@@ -2435,6 +2482,7 @@ var writeTools = [
       const supplier = args.category === "supplier";
       if (!args.last_name && !args.company) throw new HeroError("Mindestens last_name oder company angeben.");
       if (!supplier) for (const k of [...(args.company ? [] : ["last_name"]), "street", "zip_code", "city"]) if (!args[k]) throw new HeroError(`'${k}' fehlt. Ein Kunde braucht Nachname (oder Firmenname) und Adresse (ohne Adresse l\xE4sst sich kein Projekt anlegen); nachfragen, nicht erfinden.`);
+      if (args.zip_code && !/^\d{5}$/.test(String(args.zip_code).trim()) && args.foreign_address !== true) throw new HeroError(`Die PLZ '${args.zip_code}' hat keine f\xFCnf Ziffern. HERO liest eine vierstellige PLZ als Schweiz. Nichts wurde angelegt. Nachfragen; ist die Adresse wirklich im Ausland, mit foreign_address: true wiederholen.`);
       const last = args.last_name ?? "";
       // Someone with this e-mail, or with this name at this postcode, is taken to be the same customer.
       const seen = new Map();
@@ -2605,7 +2653,9 @@ var writeTools = [
       const e = { id };
       if (args.cancel === true) e.deleted = true;
       else {
-        if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
+        if (args.end && !args.start) throw new HeroError("Beim Verschieben start angeben (end allein reicht nicht).");
+        // start alone: the appointment keeps its length
+        if (args.start && !args.end) args = { ...args, end: new Date(new Date(timed(args.start, "start")).getTime() + (new Date(cur.end) - new Date(cur.start))).toISOString() };
         if (args.title) e.title = args.title;
         if (args.description !== void 0) e.description = args.description;
         if (args.start) { e.start = timed(args.start, "start"); e.end = timed(req(args, "end"), "end"); if (!(new Date(e.end) > new Date(e.start))) throw new HeroError("end muss nach start liegen."); }
@@ -2785,8 +2835,9 @@ var writeTools = [
     inputSchema: {
       type: "object",
       properties: {
-        offer_document_id: int("Dokument-ID des Angebots."),
+        offer_document_id: int("Dokument-ID des Angebots (oder einer Auftragsbest\xE4tigung bzw. eines anerkannten Regie-/Nachtragsdokuments, z. B. 'Zeit und Material anerkannt')."),
         project_match_id: int("Die Projekt-ID."),
+        keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -2794,6 +2845,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.keepStage = args.keep_stage === true;
       const offerId = req(args, "offer_document_id");
       const d = await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) {
@@ -2818,13 +2870,19 @@ var writeTools = [
         }
       })(data);
       if (!uids.length) throw new HeroError(`Angebot ${doc.nr ?? offerId} enth\xE4lt keine Positionen.`);
-      if (doc.type && doc.type !== "offer") throw new HeroError(`${doc.nr} ist kein Angebot (${doc.type}).`);
-      liveOffer(doc);
+      // An offer, or another paper the customer agreed to (Auftragsbest\xE4tigung, "Zeit und Material anerkannt"): its positions become the invoice.
+      if (doc.type && !["offer", "confirmation", "information", "generic"].includes(doc.type)) throw new HeroError(`${doc.nr} ist kein Angebot (${doc.type}); eine Rechnung l\xE4sst sich aus einem Angebot, einer Auftragsbest\xE4tigung oder einem anerkannten Regie-/Nachtragsdokument \xFCbernehmen.`);
+      if (doc.type === "offer") liveOffer(doc);
+      else if (doc.status_code === DELETED_STATUS) throw new HeroError(`${doc.nr} ist gel\xF6scht.`);
       if (doc.project_match_id && doc.project_match_id !== pm) throw new HeroError(`Angebot ${doc.nr} geh\xF6rt zu einem anderen Projekt (project_match_id ${doc.project_match_id}), nicht zu ${pm}.`);
       const projectDocuments = await projectDocs(ctx, pm);
       const billed = projectDocuments.filter((x) => x.type === "invoice" && draftData(x)?.reference_document?.document_id === offerId);
       const already = billed.find((x) => !isPartial(x));
       if (already) duplicate(args, `Rechnung ${already.nr} vom ${already.date} zu Angebot ${doc.nr} (${gross(already)} \u20AC brutto)`);
+      // An earlier version of this offer was already invoiced in full (its Schlussrechnung took the Abschläge
+      // off). Invoicing the new version in full again would bill the customer twice.
+      const earlier = finalOfEarlierVersion(projectDocuments, offerId);
+      if (earlier && args.confirm_duplicate !== true) throw new HeroError(`${doc.nr} ist eine neue Version eines Angebots, das schon abgerechnet ist: Es gibt die Rechnung ${earlier.nr} vom ${earlier.date} (${gross(earlier)} \u20AC brutto) zur Vorversion. ${doc.nr} jetzt noch einmal ganz zu berechnen (${gross(doc)} \u20AC brutto) w\xE4re doppelt. Nichts wurde angelegt. Der Person sagen. Wege: (1) nur die Mehrleistung berechnen: ein eigenes Angebot (create_offer) \xFCber die zus\xE4tzlichen Positionen und daraus die Rechnung; (2) ${earlier.nr} stornieren lassen (cancel_invoice, Admin) und dann diese Rechnung neu erzeugen. Nur wenn wirklich beide Rechnungen gewollt sind: confirm_duplicate: true.`);
       // Abschlagsrechnungen to this offer are deducted: this becomes the Schlussrechnung.
       const partials = openPartials(projectDocuments, offerId);
       const deducted = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
@@ -2878,6 +2936,9 @@ var writeTools = [
         intro: str("Veraltet: wie note (der Text steht am Ende)."),
         prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto."),
         allow_cent_difference: bool("Nur mit prices_are_gross und nur nach R\xFCckfrage: anlegen, obwohl die Endsumme um 1 Cent abweicht."),
+        keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
+        recipient_contact_id: int("Empf\xE4nger, wenn es NICHT der Kunde des Projekts ist: Kontakt-ID, z. B. der Lieferant bei einem Bestellschein (dort Pflicht)."),
+        service_period: str("Leistungsdatum oder -zeitraum als Text, z. B. '03.11. bis 14.11.2026'. Steht als Zeile im Dokument (Pflichtangabe auf Rechnungen, wenn es vom Rechnungsdatum abweicht)."),
         confirm_duplicate: DUP
       },
       required: ["project_match_id", "doc_type", "positions"],
@@ -2885,28 +2946,54 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.keepStage = args.keep_stage === true;
       const pm = req(args, "project_match_id");
       const typeId = resolveDocumentType(ctx.cfg, req(args, "doc_type"));
       // A Stornorechnung must refer to its invoice, or the invoice stays open and the books are wrong.
       if ((ctx.cfg.reversalTypeIds ?? []).includes(typeId)) throw new HeroError("Eine Stornorechnung entsteht nur \xFCber cancel_invoice (Admin-Zugang), damit sie sich auf ihre Rechnung bezieht.");
-      const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
+      const typeName = norm((ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.name ?? "");
+      // HERO builds an Aufma\xDF from measurement lines the interface cannot write: the PDF would show a title and no lines.
+      if (/aufma/.test(typeName)) throw new HeroError("Ein Aufma\xDFdokument l\xE4sst sich \xFCber die Schnittstelle nicht f\xFCllen: HERO druckt nur die \xDCberschrift, die Positionen fehlen im PDF. Nichts wurde angelegt. Bitte das Aufma\xDF in HERO anlegen, oder die Mengen als Dokument vom Typ 'allgemein' festhalten.");
+      const order = /bestell/.test(typeName);
+      // An order goes to the supplier, at purchase prices; the project's customer must never get it with our sales prices.
+      if (order && !args.recipient_contact_id) throw new HeroError("Ein Bestellschein geht an den Lieferanten: recipient_contact_id angeben (Lieferant aus list_customers mit category 'supplier'). Nichts wurde angelegt.");
+      let recipient;
+      if (args.recipient_contact_id) {
+        const c = (await ctx.hero.gql(`query ($i: [Int]) { contacts(ids: $i, first: 1) { id category title first_name last_name company_name is_deleted address { street zipcode city } } }`, { i: [args.recipient_contact_id] })).contacts?.[0];
+        if (!c || c.is_deleted) throw new HeroError(`Kontakt ${args.recipient_contact_id} nicht gefunden.`);
+        if (order && c.category !== "supplier") throw new HeroError(`${c.company_name || c.last_name} ist kein Lieferant. Ein Bestellschein geht an einen Lieferanten (list_customers mit category 'supplier'). Nichts wurde angelegt.`);
+        recipient = { company_name: c.company_name ?? "", title: c.title ?? "", first_name: c.first_name ?? "", last_name: c.last_name ?? "", street: c.address?.street ?? "", zipcode: c.address?.zipcode ?? "", city: c.address?.city ?? "" };
+      }
+      const actions = [{ set_recipient: recipient ?? await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
 
       // §13b (reverse charge): the customer owes the VAT, so the invoice itself shows 0 %.
       const reverseCharge = (ctx.cfg.documentTypeList ?? []).some((t) => t.id === typeId && norm(t.name).includes("13b"));
       // §13b: the customer owes the VAT, so nothing on this invoice may carry any.
       if (reverseCharge && (args.positions ?? []).some((p) => p?.vat_percent)) throw new HeroError("Eine \xA713b-Rechnung weist keine Mehrwertsteuer aus: vat_percent weglassen (es gilt 0 %).");
-      const positions = reverseCharge ? (args.positions ?? []).map((p) => ({ ...p, vat_percent: 0 })) : args.positions;
+      const isCatalog = (p) => p && typeof p === "object" && p.nr && !p.name;
+      let positions = args.positions;
+      // §13b and orders: catalogue positions are written out (name, text and unit from the Stamm) with 0 % VAT / the purchase price.
+      if ((reverseCharge || order) && Array.isArray(positions)) {
+        positions = [];
+        for (const p of args.positions) positions.push(isCatalog(p) ? await catalogAsFree(ctx, p, { vat: reverseCharge ? 0 : void 0, purchase: order }) : reverseCharge ? { ...p, vat_percent: 0 } : p);
+      }
       const pos = await positionActions(ctx, positions, args.prices_are_gross);
       // An invoice over nothing or less is a cancellation in disguise: that is cancel_invoice, for admins.
       const base = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.base_type;
       if (base === "invoice" && ctx.role !== "admin" && !(pos.net > 0)) throw new HeroError(`Eine Rechnung \xFCber ${pos.net} \u20AC (null oder negativ) ist eine Gutschrift oder ein Storno. Das geht nur mit Admin-Zugang (cancel_invoice). Nichts wurde angelegt.`);
-      if (reverseCharge && pos.stamm.some((x) => x.mwst_prozent)) throw new HeroError(`Stammleistungen tragen ihren Mehrwertsteuersatz aus HERO (${pos.stamm.filter((x) => x.mwst_prozent).map((x) => x.nr).join(", ")}). F\xFCr eine \xA713b-Rechnung diese Positionen als freie Positionen (name, unit, quantity, unit_price) angeben.`);
       actions.push(...pos);
+      if (args.service_period) actions.push({ add_text: { text: `Leistungszeitraum: ${String(args.service_period)}` } });
       if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       exactGross(args, pos);
       await sameDocToday(ctx, args, typeId, pm, pos);
-      return withStamm(pos, grossNote(pos, await createDocument(ctx, typeId, pm, actions, true)));
+      const made = withStamm(pos, grossNote(pos, await createDocument(ctx, typeId, pm, actions, true)));
+      const notes = [
+        order ? "Bestellschein an den Lieferanten, Stammartikel mit Einkaufspreis." : "",
+        /baustellenbericht/.test(typeName) ? "ACHTUNG: Kopffelder des Baustellenberichts (Datum, Ort, Team, Anzahl AK) und die Dauer je Position l\xE4sst die Schnittstelle nicht f\xFCllen; im PDF bleiben sie leer. Bitte in HERO nachtragen; der Person sagen." : "",
+        base === "invoice" && !args.service_period ? "Das PDF nennt als Leistungsdatum das Rechnungsdatum. Wurde an anderen Tagen geleistet, service_period angeben (steht dann als Zeile im Dokument)." : ""
+      ].filter(Boolean).join(" ");
+      return notes ? { ...made, hinweis_dokumenttyp: notes } : made;
     }
   },
   {
@@ -3079,12 +3166,16 @@ var writeTools = [
       if (args.note) actions.push({ add_text: { text: String(args.note) } });
       // Read before creating: a failed read afterwards would look like a failed copy, and a retry would make a second one.
       const followUps = (await projectDocs(ctx, pm)).filter((x) => x.id !== id && draftData(x)?.reference_document?.document_id === id);
+      // Already invoiced in full: a new version cannot be invoiced again, what is new belongs in an offer of its own.
+      const allDocs = await projectDocs(ctx, pm);
+      const finalInv = allDocs.find((x) => x.type === "invoice" && !isPartial(x) && offerChain(allDocs, id).has(draftData(x)?.reference_document?.document_id));
+      if (finalInv && args.confirm_duplicate !== true) throw new HeroError(`${old.nr} ist schon abgerechnet (Rechnung ${finalInv.nr} vom ${finalInv.date}). Eine neue Version davon lie\xDFe sich nicht noch einmal berechnen, ohne den Kunden doppelt zu belasten. Nichts wurde angelegt. F\xFCr Mehrleistungen ein eigenes Angebot (create_offer) nur \xFCber die zus\xE4tzlichen Positionen anlegen; soll das ganze Angebot neu gefasst werden, erst ${finalInv.nr} stornieren lassen (Admin). Nur wenn die neue Version trotzdem gebraucht wird: confirm_duplicate: true.`);
       // The new version names the one it replaces; that is also how later invoices find its Abschlagsrechnungen.
       actions.push({ set_reference_documents: { referenceDocumentIds: [id], referenceDocuments: old.nr } });
       const res = await createDocument(ctx, old.document_type_id, pm, actions, true);
       let alt = "bleibt bestehen";
       const keepOld = old.status_code === 300 || followUps.length > 0;
-      if (keepOld) alt = `bleibt bestehen: ${old.nr} ist ${old.status_code === 300 ? "angenommen" : "schon weiterverwendet"}${followUps.length ? ` (${followUps.map((x) => x.nr).join(", ")} beziehen sich darauf)` : ""}. ACHTUNG: Diese Dokumente gelten weiter f\xFCr das alte Angebot; der Person sagen. Abschlagsrechnungen zieht die Schlussrechnung der neuen Version trotzdem ab.`;
+      if (keepOld) alt = `bleibt bestehen: ${old.nr} ist ${old.status_code === 300 ? "angenommen" : "schon weiterverwendet"}${followUps.length ? ` (${followUps.map((x) => x.nr).join(", ")} beziehen sich darauf)` : ""}. ACHTUNG: Diese Dokumente gelten weiter f\xFCr das alte Angebot; der Person sagen. Noch nicht verrechnete Abschlagsrechnungen zieht die Schlussrechnung der neuen Version ab.`;
       else if ((args.old_offer ?? "ablehnen") === "ablehnen" && old.status_code !== DELETED_STATUS) {
         alt = await ctx.hero.gql(
           `mutation ($d: Int!, $t: Documents_DocumentStatusCode!) { transition_customer_document_status(document_id: $d, target_status_code: $t) { status_name } }`,
@@ -3246,9 +3337,11 @@ var writeTools = [
       const before = await projectDocs(ctx, inv.project_match_id);
       const isFor = (x) => x.type === "dunning" && draftData(x)?.reference_document?.document_id === id;
       const earlier = before.filter(isFor);
-      const sameDay = earlier.find((x) => madeToday(x));
-      if (sameDay) duplicate(args, `die Mahnung ${sameDay.nr} von heute zu ${inv.nr}`);
       const level = Number(args.level ?? 1);
+      // The same level twice on one day is a repeat; the next level after it is the next step.
+      const levelOf = (x) => { const t = JSON.stringify(draftData(x) ?? ""); return t.includes("Letzte Mahnung") ? 3 : t.includes("2. Mahnung") ? 2 : 1; };
+      const sameDay = earlier.find((x) => madeToday(x) && levelOf(x) >= level);
+      if (sameDay) duplicate(args, `die Mahnung ${sameDay.nr} von heute zu ${inv.nr} (Stufe ${levelOf(sameDay)})`);
       const until = args.pay_until || addDays(today(), 7);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new HeroError("pay_until muss 'YYYY-MM-DD' sein.");
       berlin(until);
@@ -3301,6 +3394,7 @@ var writeTools = [
         offer_document_id: int("Dokument-ID des Angebots."),
         doc_type: str("Default 'auftragsbestaetigung'. Oder 'lieferschein' bzw. der Name eines Dokumenttyps aus status."),
         positions: { type: "array", items: { type: "integer" }, description: "Nur diese Positionsnummern des Angebots \xFCbernehmen (pos aus get_document), z. B. f\xFCr einen Lieferschein \xFCber einen Teil. Leer = alle." },
+        keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -3308,6 +3402,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.keepStage = args.keep_stage === true;
       const offerId = req(args, "offer_document_id");
       const offer = (await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type value status_code project_match_id published_customer_document_draft { data } } }`,
@@ -3359,6 +3454,7 @@ var writeTools = [
         offer_document_id: int("Dokument-ID des Angebots."),
         percent: num("Anteil am Angebot in %, z. B. 30."),
         amount: num("Alternativ: fester Betrag netto."),
+        keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -3366,6 +3462,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.keepStage = args.keep_stage === true;
       const offerId = req(args, "offer_document_id");
       if ((args.percent == null) === (args.amount == null)) throw new HeroError("Genau eins angeben: percent ODER amount.");
       if (args.percent != null && !(args.percent > 0)) throw new HeroError("percent muss gr\xF6\xDFer als 0 sein.");
@@ -3568,7 +3665,8 @@ var writeTools = [
         j.title = /^STORNIERT/i.test(cur.title ?? "") ? cur.title : `STORNIERT: ${args.title ?? cur.title ?? ""}`.trim();
       }
       if (args.description !== void 0) j.description = args.description;
-      if (Boolean(args.start) !== Boolean(args.end)) throw new HeroError("Beim Verschieben start UND end angeben.");
+      if (args.end && !args.start) throw new HeroError("Beim Verschieben start angeben (end allein reicht nicht).");
+      if (args.start && !args.end && cur.start && cur.end) args = { ...args, end: new Date(new Date(timed(args.start, "start")).getTime() + (new Date(cur.end) - new Date(cur.start))).toISOString() };
       if (args.start) { j.start = timed(args.start, "start"); j.end = timed(req(args, "end"), "end"); if (!(new Date(j.end) > new Date(j.start))) throw new HeroError("end muss nach start liegen."); }
       if (args.employees) {
         if (!args.employees.length) throw new HeroError("employees darf nicht leer sein.");
@@ -3764,6 +3862,9 @@ var writeTools = [
       money(req(args, "purchase_price"), "purchase_price");
       const have = ((await ctx.hero.gql(`query ($s: String) { supply_product_versions(search: $s, first: 50) { nr is_deleted base_data { name } } }`, { s: String(req(args, "nr")) })).supply_product_versions ?? []).find((x) => !x.is_deleted && norm(x.nr ?? "") === norm(String(args.nr)));
       if (have) duplicate(args, `den Artikel ${have.nr} '${have.base_data?.name}'`);
+      // HERO's search finds a new article only after some seconds: remember the number ourselves for a while.
+      const mark = `recent:article:${ctx.cfg?.partnerId ?? ""}:${norm(String(args.nr))}`;
+      if (ctx.kv && args.confirm_duplicate !== true && await ctx.kv.get(mark).catch(() => null)) duplicate(args, `den Artikel ${args.nr} (eben erst angelegt)`);
       const d = await ctx.hero.gql(
         `mutation ($p: Documents_SupplyProductVersionInput!) {
            create_supply_product_version(supply_product_version: $p) {
@@ -3789,6 +3890,7 @@ var writeTools = [
           }
         }
       );
+      if (ctx.kv) await ctx.kv.put(mark, "1", { expirationTtl: 600 }).catch(() => {});
       return d.create_supply_product_version;
     }
   },

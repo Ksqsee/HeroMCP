@@ -87,6 +87,18 @@ describe("create_invoice_from_offer", () => {
     expect(res.abgezogene_abschlaege).toEqual([`${partial.nr} (300 € netto)`]);
   });
 
+  it("an offer already invoiced in full: no new version without a clear yes, and the new version is not invoiced in full again", async () => {
+    const first = hero.offer(1000);
+    await run("create_partial_invoice", { offer_document_id: first.id, amount: 300 });
+    await run("create_invoice_from_offer", { offer_document_id: first.id, project_match_id: 1 });
+    const more = { offer_document_id: first.id, add_positions: [{ name: "Zusatz", unit: "Stk", quantity: 1, unit_price: 290 }] };
+    await expect(run("copy_offer", more)).rejects.toThrow(/schon abgerechnet .*Nichts wurde angelegt.*eigenes Angebot/);
+    const before = hero.sent("create_document").length;
+    const v2 = await run("copy_offer", { ...more, confirm_duplicate: true });
+    await expect(run("create_invoice_from_offer", { offer_document_id: v2.document_id, project_match_id: 1 })).rejects.toThrow(/neue Version eines Angebots, das schon abgerechnet ist.*w\u00e4re doppelt.*Nichts wurde angelegt/);
+    expect(hero.sent("create_document")).toHaveLength(before + 1); // only the copy
+  });
+
   it("does not take off an Abschlagsrechnung that an earlier Schlussrechnung already deducted", async () => {
     const first = hero.offer(1000);
     await run("create_partial_invoice", { offer_document_id: first.id, amount: 300 });
@@ -372,10 +384,13 @@ describe("create_document", () => {
     expect(hero.s.mutations).toHaveLength(0);
   });
 
-  it("§13b: catalogue positions are refused, because they bring their VAT rate from HERO", async () => {
-    hero.s.services.push({ id: 1, nr: "1.10", name: "Fliesen legen", unit_type: "m²", net_price_per_unit: 50, vat_percent: 19 });
-    await expect(run("create_document", { project_match_id: 1, doc_type: "rechnung_13b", positions: [{ nr: "1.10", quantity: 4 }] })).rejects.toThrow(/Stammleistungen tragen ihren Mehrwertsteuersatz aus HERO \(1\.10\)/);
-    expect(hero.s.mutations).toHaveLength(0);
+  it("§13b: a catalogue position is written out with its name and price from the Stamm, at 0 % VAT", async () => {
+    hero.s.services.push({ id: 1, nr: "1.10", name: "Fliesen legen", description: "<p>im Dünnbett</p>", unit_type: "m²", net_price_per_unit: 50, vat_percent: 19 });
+    const res = await run("create_document", { project_match_id: 1, doc_type: "rechnung_13b", positions: [{ nr: "1.10", quantity: 4 }] });
+    expect(res).toMatchObject({ netto: 200, mwst: 0, brutto: 200 });
+    const [sent] = hero.sent("create_document");
+    expect(sent.a).toContainEqual({ add_product_position: { name: "Fliesen legen", description: "im Dünnbett", unit_type: "m²", quantity: 4, net_price: 50, vat_percent: 0 } });
+    expect(JSON.stringify(sent.a)).not.toContain("add_existing_service");
   });
 
   it("an invoice over nothing or less needs the admin role", async () => {

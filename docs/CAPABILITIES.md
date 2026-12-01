@@ -47,7 +47,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `get_job` | object with 17 fields |
 | ✅ | `get_payment_status` | object with 12 fields |
 | ✅ | `get_project` | (id as text) object with 19 fields |
-| ✅ | `get_schedule` | object with 2 fields |
+| ✅ | `get_schedule` | object with 3 fields |
 | ✅ | `graphql_query` | (variable as text) contacts → list of 2 |
 | ✅ | `hero_delete` | object with 20 fields |
 | ✅ | `hero_write` | (id as text) object with 11 fields |
@@ -60,7 +60,7 @@ the MCP server itself. Every entry was run; a ⛔ quotes HERO's own answer as th
 | ✅ | `list_jobs` | object with 2 fields |
 | ✅ | `list_offers` | object with 3 fields |
 | ✅ | `list_open_invoices` | object with 5 fields |
-| ✅ | `list_payments` | object with 6 fields |
+| ✅ | `list_payments` | object with 7 fields |
 | ✅ | `list_projects` | object with 4 fields |
 | ✅ | `list_receipts` | object with 4 fields |
 | ✅ | `list_services` | object with 5 fields |

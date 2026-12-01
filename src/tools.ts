@@ -504,7 +504,7 @@ const ORDER = Object.keys(TITLES);
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me, origin } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.1.2", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.2.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Every tool gets its title from TITLES, and the list a client shows follows that order.
   const register = server.registerTool.bind(server) as (...a: any[]) => any;
   const queued: [number, any[]][] = [];

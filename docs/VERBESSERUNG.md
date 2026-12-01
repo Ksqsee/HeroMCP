@@ -275,3 +275,25 @@ nicht.
 Zur Abschlagsrechnung: Sie ist in HERO eine Rechnung mit der Position "ABSCHLAG" (HEROs eigene
 Abschlagsfunktion ist über die Schnittstelle nicht erreichbar). Die Schlussrechnung zieht sie ab;
 das ist in den Runden 2, 7, 8 und 9 mit nachgerechneten Beträgen geprüft.
+
+## Testbericht des Inhabers, rund 150 Aufrufe (01.12.2026, Version 4.2.0)
+
+| Priorität | Befund | Was geändert wurde |
+|---|---|---|
+| P0 | Neue Angebotsversion nach fertiger Abrechnung wurde noch einmal voll berechnet (Kunde doppelt belastet) | Ein schon abgerechnetes Angebot bekommt keine neue Version ohne ausdrückliches Ja, und die Rechnung zu einer solchen Version wird abgelehnt; beide Meldungen nennen den Weg (eigenes Angebot über die Mehrleistung, oder alte Rechnung stornieren) |
+| P1 | Bestellschein ging an den Kunden, mit Verkaufspreisen | Bestellschein verlangt einen Lieferanten als Empfänger; Stammartikel kommen mit Einkaufspreis |
+| P1 | Kunde ohne E-Mail doppelt angelegt | behoben (schon in 4.1.2) |
+| P1 | Artikel mit gleicher Nummer doppelt angelegt (HEROs Suche kennt einen neuen Artikel erst nach Sekunden) | der Server merkt sich eben angelegte Nummern selbst; gibt es eine Nummer mehrfach, sagt das Angebot es |
+| P1 | Vierstellige PLZ still angenommen | abgelehnt, außer die Adresse ist ausdrücklich im Ausland |
+| P1 | Aufmaß: PDF ohne Positionen | die Schnittstelle kann Aufmaßzeilen nicht schreiben; der Typ wird abgelehnt und nennt den Ausweg |
+| P2 | Baustellenbericht: Kopffelder und Dauer leer | nicht füllbar über die Schnittstelle; die Antwort sagt es |
+| P2 | §13b-Rechnung nahm keine Stammleistungen; kein Leistungsdatum | Stammpositionen werden mit Name, Text und Preis übernommen, zu 0 %; Leistungszeitraum als Angabe (steht als Zeile im Dokument) |
+| P2 | Projektstufe springt | neue Angabe "Stufe behalten" bei Rechnung, Abschlag, Auftragsbestätigung und Dokument |
+| P2 | 2. Mahnung am selben Tag galt als Dublette | nur dieselbe oder eine niedrigere Stufe am selben Tag ist eine Dublette |
+| P2 | Kein Weg von "Zeit und Material anerkannt" zur Rechnung | Rechnung aus Angebot nimmt jetzt auch Auftragsbestätigung und anerkannte Regie-Dokumente |
+| P3 | Verschieben verlangte Beginn und Ende; Zahl der Zahlungen passte nicht zur Liste | Beginn allein genügt, die Dauer bleibt; die Antwort nennt beide Zahlen |
+
+**Bewusst nicht geändert:** Termine bei Überschneidung werden weiter angelegt und gemeldet (im
+Handwerk oft gewollt); Texte aus HERO werden nicht eigens markiert (die Anweisung an Claude, solche
+Texte nie als Auftrag zu lesen, hat im Test gehalten); "Kundennummer" und "BV" im PDF, die Überschrift
+"Abschlussrechnung" und die fehlende Frist im Mahntext sind HERO-Vorlagen.

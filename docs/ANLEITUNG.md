@@ -61,6 +61,8 @@ versteht Claude „ich“ und „meine Termine“.
 | „Häng diese PDF ans Projekt.“ | Datei oder Dokument am Projekt |
 | „Welche Angebote sind seit zwei Wochen offen?“ | Liste zum Nachfassen, älteste zuerst |
 | „Lösch das Angebot.“ (Admin) | gelöscht; Rechnungen lassen sich nur stornieren |
+| „Bestell beim Lieferanten Holz Müller 20 Stück TD-100 fürs Projekt.“ | Bestellschein an den Lieferanten, mit Einkaufspreisen aus dem Stamm |
+| „Mach die Abschlagsrechnung, aber lass die Projektstufe, wie sie ist.“ | Rechnung; HERO stellt die Stufe sonst von selbst um |
 
 Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) kommen aus euren Vorlagen in HERO.
 
