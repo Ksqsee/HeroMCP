@@ -1112,7 +1112,7 @@ var readTools = [
   {
     name: "list_calendar",
     title: "Termine",
-    description: "Nur die Kalendertermine im Zeitraum (f\xFCr 'was steht an?' besser get_schedule: dort sind Auftr\xE4ge, Abwesenheiten und Aufgaben dabei), nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). H\xF6chstens 13 Monate. employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
+    description: "Kalendertermine in einem Zeitraum auflisten (f\xFCr 'was steht an?' besser get_schedule: dort sind Auftr\xE4ge, Abwesenheiten und Aufgaben dabei), nach Beginn sortiert, Zeiten in deutscher Ortszeit. start/end als Datum ('2026-07-20', der ganze Tag) oder Uhrzeit ('2026-07-20T09:00'). H\xF6chstens 13 Monate. employee f\xFCr die Termine eines Mitarbeiters (z. B. um zu pr\xFCfen, ob er frei ist). Termine archivierter Projekte sind markiert (projekt_archiviert; sie stehen in HERO weiter im Kalender). Auftr\xE4ge stehen nicht im Kalender, sondern in list_jobs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2720,7 +2720,7 @@ var writeTools = [
   {
     name: "create_offer",
     title: "Angebot anlegen",
-    description: "Angebot \xFCber den Document-Builder anlegen. Der Empf\xE4nger wird frisch aus HERO gelesen. Preise sind netto, au\xDFer mit prices_are_gross: true (dann stimmt die Endsumme auf den Cent; wo das rechnerisch nicht geht, wird abgelehnt und nach R\xFCckfrage mit allow_cent_difference angelegt; nur mit freien Positionen). Ein Angebot l\xE4sst sich nachtr\xE4glich nicht \xE4ndern: f\xFCr \xC4nderungen copy_offer. Rabatt auf alles: discount_percent; Rabatt auf eine Position: den Einzelpreis senken oder eine Position mit negativem Preis. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
+    description: "Ein Angebot an einem Projekt anlegen, aus Stammleistungen und freien Positionen. Der Empf\xE4nger kommt aus dem Projekt. Preise sind netto, au\xDFer mit prices_are_gross: true (dann stimmt die Endsumme auf den Cent; wo das rechnerisch nicht geht, wird abgelehnt und nach R\xFCckfrage mit allow_cent_difference angelegt; nur mit freien Positionen). Ein Angebot l\xE4sst sich nachtr\xE4glich nicht \xE4ndern: f\xFCr \xC4nderungen copy_offer. Rabatt auf alles: discount_percent; Rabatt auf eine Position: den Einzelpreis senken oder eine Position mit negativem Preis. H\xF6chstens EIN Titel (eine \xDCberschrift \xFCber den Positionen): ab zwei Titeln zeigt HEROs PDF je Titel 0,00 \u20AC.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2854,7 +2854,7 @@ var writeTools = [
   {
     name: "create_document",
     title: "Dokument anlegen",
-    description: "Beliebiges Dokument anlegen: rechnung, angebot, gutschrift, auftragsbestaetigung, lieferschein, allgemein, rechnung_13b \u2014 oder jeder Dokumenttyp-Name dieses Mandanten. Abschlagsrechnung: create_partial_invoice; Schlussrechnung: create_invoice_from_offer (zieht Abschl\xE4ge ab). Diese beiden NICHT von Hand hier bauen: von Hand gebaute Abschl\xE4ge kennt die Schlussrechnung nicht.",
+    description: "Ein Dokument mit eigenen Positionen anlegen, das nicht aus einem Angebot entsteht: rechnung, angebot, gutschrift, auftragsbestaetigung, lieferschein, allgemein, rechnung_13b \u2014 oder jeder Dokumenttyp-Name dieses Mandanten. Abschlagsrechnung: create_partial_invoice; Schlussrechnung: create_invoice_from_offer (zieht Abschl\xE4ge ab). Diese beiden NICHT von Hand hier bauen: von Hand gebaute Abschl\xE4ge kennt die Schlussrechnung nicht.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3461,7 +3461,7 @@ var writeTools = [
   {
     name: "create_job",
     title: "Auftrag anlegen",
-    description: "Field-Service-Auftrag (Wartung, Reparatur, Notdienst) anlegen. job_type ist eine geschlossene Liste \u2014 HERO speichert jeden anderen Wert still als 'unknown', deshalb wird hier vorher gepr\xFCft. start/end als deutsche Ortszeit ('2026-07-20T08:00'). Auftr\xE4ge sind nicht l\xF6schbar.",
+    description: "Einen Auftrag (Wartung, Reparatur, Notdienst, Einsatz) f\xFCr einen Kunden anlegen. job_type ist eine geschlossene Liste \u2014 HERO speichert jeden anderen Wert still als 'unknown', deshalb wird hier vorher gepr\xFCft. start/end als deutsche Ortszeit ('2026-07-20T08:00'). Auftr\xE4ge sind nicht l\xF6schbar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3726,7 +3726,7 @@ var writeTools = [
   {
     name: "create_article",
     title: "Artikel anlegen",
-    description: "Artikel in den Stamm aufnehmen. Setzt sales_prices UND default_sales_price \u2014 ohne die kalkuliert HERO jedes Angebot mit dem EINKAUFSpreis, und Angebote gehen zum Selbstkostenpreis raus. Das ist die teuerste Falle der HERO-API und hier eingebaut.",
+    description: "Einen Artikel (Material) mit Nummer, Einheit, Einkaufs- und Verkaufspreis in den Stamm aufnehmen. Der Verkaufspreis wird so hinterlegt, dass Angebote damit rechnen (und nicht mit dem Einkaufspreis).",
     inputSchema: {
       type: "object",
       properties: {

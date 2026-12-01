@@ -129,6 +129,25 @@ describe("sign-in", () => {
     expect(hero.calls.filter((c, i) => i >= before && !c.query.includes("__schema") && /customer_documents|contacts\(/.test(c.query))).toEqual([]);
   });
 
+  it("has an icon: served as a file, named in the server info, and every tool carries a title by area", async () => {
+    for (const [path, type] of [["/icon.svg", "image/svg+xml"], ["/icon.png", "image/png"], ["/favicon.ico", "image/png"]]) {
+      const res = await call(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Content-Type"), path).toBe(type);
+      expect((await res.arrayBuffer()).byteLength, path).toBeGreaterThan(300);
+    }
+    const { access_token } = await signIn();
+    const init = await mcp(access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    expect(init.body.result.serverInfo).toMatchObject({ name: "hero", title: "HERO Handwerkersoftware" });
+    expect(init.body.result.serverInfo.icons[0]).toMatchObject({ src: `${ORIGIN}/icon.png`, mimeType: "image/png" });
+    const tools = (await mcp(access_token, "tools/list")).body.result.tools;
+    expect(tools.every((t: any) => /^[A-ZÄÖÜ][a-zäöü]+: \S/.test(t.title)), tools.find((t: any) => !/^[A-ZÄÖÜ][a-zäöü]+: \S/.test(t.title ?? ""))?.name).toBe(true);
+    const areas = tools.map((t: any) => t.title.split(":")[0]);
+    // tools of one area stand together
+    expect(areas.filter((a: string, i: number) => a !== areas[i - 1]).length).toBe(new Set(areas).size);
+    expect(tools[0].name).toBe("status");
+  });
+
   it("wrong access code shows the form again and the same form still works afterwards", async () => {
     const login = await openLogin();
     const bad = await submit(login, "falsch");
@@ -591,7 +610,7 @@ describe("mcp-hub", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res.json()) as any;
-    expect(body.server).toMatchObject({ name: "hero", version: "4.0.9" });
+    expect(body.server).toMatchObject({ name: "hero", version: "4.1.0" });
     const names = body.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["dashboard", "create_offer", "hero_write", "hero_delete"]));
     expect(body.tools.find((t: any) => t.name === "create_offer").inputSchema.properties).toHaveProperty("positions");

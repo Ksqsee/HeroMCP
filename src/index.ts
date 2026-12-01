@@ -3,6 +3,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { env as globalEnv } from "cloudflare:workers";
 import { Hero } from "./hero";
 import { buildServer, type Props, type Role, slug } from "./tools";
+import { iconResponse } from "./icon";
 
 export interface Env {
   OAUTH_KV: KVNamespace;
@@ -58,7 +59,7 @@ function keyFor(env: Env, company?: string): string | undefined {
 const companyKeys = (env: Env) =>
   Object.entries(env as unknown as Record<string, unknown>).flatMap(([k, v]) => (/^HERO_API_KEY(_|$)/.test(k) && typeof v === "string" && v ? [v] : []));
 
-const VERSION = "4.0.9";
+const VERSION = "4.1.0";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -79,6 +80,7 @@ button{width:100%;padding:.7rem;font-size:1rem;background:#1d4ed8;color:#fff;bor
 <form method="post">
 <h1>HERO für Claude</h1>
 <p>Geben Sie Ihren persönlichen Zugangscode ein, oder Ihren eigenen HERO-API-Schlüssel (HERO → Einstellungen → API). Claude arbeitet danach in HERO mit Ihren Rechten: lesen, und wenn freigegeben auch anlegen, ändern oder löschen.</p>
+<p>Dies ist der eigene Connector Ihres Betriebs, keine Seite der HERO Software GmbH.</p>
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <input type="hidden" name="handle" value="${esc(handle)}">
 <label for="c">Zugangscode oder HERO-API-Schlüssel</label>
@@ -177,13 +179,13 @@ async function catalog(origin: string, env: Env, ctx: ExecutionContext): Promise
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Host: new URL(origin).host },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
-  const res = await createMcpHandler(() => buildServer(env.HERO_URL, "", { user: "catalog", codeHash: "" }, "admin"))(list, env, ctx);
+  const res = await createMcpHandler(() => buildServer(env.HERO_URL, "", { user: "catalog", codeHash: "" }, "admin", undefined, { origin }))(list, env, ctx);
   const text = await res.text();
   const body = JSON.parse(text.startsWith("{") ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? "{}"));
   if (!body.result) return Response.json({ error: "catalog unavailable", detail: body.error ?? text.slice(0, 300) }, { status: 502 });
   const tools = body.result.tools.map(({ name, title, description, inputSchema, annotations }: any) => ({ name, title, description, inputSchema, annotations }));
   return Response.json(
-    { server: { name: "hero", version: VERSION }, mcpUrl: `${origin}/mcp`, auth: "oauth2", tools },
+    { server: { name: "hero", title: "HERO Handwerkersoftware", version: VERSION, icon: `${origin}/icon.png` }, mcpUrl: `${origin}/mcp`, auth: "oauth2", tools },
     { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" } },
   );
 }
@@ -191,11 +193,12 @@ async function catalog(origin: string, env: Env, ctx: ExecutionContext): Promise
 const landing = (origin: string) =>
   new Response(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HERO MCP</title><style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#18181b;line-height:1.5}code{background:#f4f4f5;padding:.15rem .35rem;border-radius:4px}</style></head><body>
-<h1>HERO MCP</h1>
+<title>HERO MCP</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/icon.png"><style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#18181b;line-height:1.5}code{background:#f4f4f5;padding:.15rem .35rem;border-radius:4px}</style></head><body>
+<h1><img src="/icon.svg" alt="" width="40" height="40" style="vertical-align:middle;margin-right:.5rem">HERO MCP</h1>
 <p>Verbindet Claude mit der HERO-Handwerkersoftware: Projekte, Kunden, Angebote, Rechnungen, Termine, Zeiten, Aufträge und Dateien – lesen, anlegen, bearbeiten und (mit Admin-Rolle) löschen.</p>
 <p>In Claude unter <b>Einstellungen → Connectors</b> einen eigenen Connector mit dieser Adresse hinzufügen:<br><code>${esc(origin)}/mcp</code></p>
 <p>Beim Verbinden den persönlichen Zugangscode oder den eigenen HERO-API-Schlüssel eingeben. <a href="/tools.json">Alle Werkzeuge</a></p>
+<p style="color:#52525b;font-size:.85rem">Eigener Connector des Betriebs, kein Angebot der HERO Software GmbH. Das HERO-Logo ist deren Marke und zeigt nur, mit welcher Software der Connector arbeitet.</p>
 </body></html>`,
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
@@ -210,14 +213,14 @@ const mcp = {
     if (!(await env.MCP_LIMIT.limit({ key: ctx.props.codeHash })).success)
       return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Zu viele Anfragen in kurzer Zeit. Bitte eine Minute warten." }, id: null }, { status: 429 });
     // Own HERO key: HERO itself decides; revoking the key in HERO ends the access.
-    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, { uploadHosts: hosts(env) }))(request, env, ctx);
+    if (apiKey) return createMcpHandler(() => buildServer(env.HERO_URL, apiKey, ctx.props, "write", env.OAUTH_KV, { uploadHosts: hosts(env), origin: new URL(request.url).origin }))(request, env, ctx);
     // Removing a person's code ends their access, even for tokens already issued.
     // The role is read on every request too, so a changed role applies at once.
     const user = await userFor(env, ctx.props.codeHash);
     if (!user) return Response.json({ error: "invalid_token", error_description: "Access revoked" }, { status: 401 });
     const key = keyFor(env, user.company);
     if (!key) return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: `Für die Firma "${user.company ?? ""}" ist auf dem Server kein HERO-Schlüssel hinterlegt (${user.company ? keyName(user.company) : "HERO_API_KEY"}). Bitte der Verwaltung melden.` }, id: null }, { status: 503 });
-    return createMcpHandler(() => buildServer(env.HERO_URL, key, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV, { uploadHosts: hosts(env), company: user.company, employee: user.employee }))(request, env, ctx);
+    return createMcpHandler(() => buildServer(env.HERO_URL, key, { ...ctx.props, user: user.name }, user.role, env.OAUTH_KV, { uploadHosts: hosts(env), company: user.company, employee: user.employee, origin: new URL(request.url).origin }))(request, env, ctx);
   },
 };
 
@@ -230,6 +233,8 @@ const provider = new OAuthProvider<Env>({
       if (pathname === "/authorize") return authorize(request, env);
       if (pathname === "/tools.json") return catalog(origin, env, ctx);
       if (pathname === "/") return landing(origin);
+      const icon = iconResponse(pathname);
+      if (icon) return icon;
       return new Response("Nicht gefunden.", { status: 404 });
     },
   } as any,

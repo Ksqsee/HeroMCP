@@ -1,5 +1,6 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { domainTools, getConfig } from "./domain";
+import { serverIcons } from "./icon";
 import { z } from "zod";
 import { argName, assertAllowedFields, assertReadOnly, buildQuery, coerceVariables, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
 
@@ -29,6 +30,8 @@ export interface Options {
   company?: string;
   /** The HERO employee this person is ("Vorname Nachname"), so that "ich" and "meine Termine" work. */
   employee?: string;
+  /** Where this server is reached, for the icon in the server info. */
+  origin?: string;
 }
 
 /** What every model is told when it connects: how to work with these tools without doing damage. */
@@ -427,10 +430,92 @@ const noCache = { get: async () => null, put: async () => {} } as unknown as KVN
 
 const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_write");
 
+// What a person sees in the connector's settings: one line per tool, "Bereich: was es tut", in this order
+// (by area, reading before writing, the escape hatches last). The names stay as they are.
+export const TITLES: Record<string, string> = {
+  status: "Überblick: Verbindung, Rolle, Mitarbeiter",
+  dashboard: "Überblick: offene Posten, Aufträge, Termine",
+  search: "Überblick: Suche über alles",
+  list_customers: "Kontakte: suchen",
+  get_customer: "Kontakte: Akte ansehen",
+  create_customer: "Kontakte: anlegen",
+  update_customer: "Kontakte: ändern",
+  create_lead: "Kontakte: neue Anfrage aufnehmen",
+  list_projects: "Projekte: suchen",
+  get_project: "Projekte: Akte ansehen",
+  create_project: "Projekte: anlegen",
+  update_project: "Projekte: ändern",
+  set_project_stage: "Projekte: Stufe setzen",
+  add_logbook_note: "Projekte: Notiz ins Logbuch",
+  list_offers: "Angebote: offene nachfassen",
+  create_offer: "Angebote: anlegen",
+  copy_offer: "Angebote: ändern (neue Version)",
+  set_offer_status: "Angebote: Status setzen",
+  create_order_confirmation: "Angebote: Auftragsbestätigung oder Lieferschein",
+  create_invoice_from_offer: "Rechnungen: aus Angebot (auch Schlussrechnung)",
+  create_partial_invoice: "Rechnungen: Abschlagsrechnung",
+  list_open_invoices: "Rechnungen: offene Posten",
+  get_payment_status: "Rechnungen: Zahlungsstand",
+  record_payment: "Rechnungen: Zahlung erfassen",
+  create_reminder: "Rechnungen: Mahnung",
+  list_documents: "Dokumente: auflisten",
+  get_document: "Dokumente: Positionen ansehen",
+  download_document: "Dokumente: PDF-Link",
+  create_document: "Dokumente: anderes Dokument anlegen",
+  upload_file: "Dokumente: Datei hochladen",
+  list_jobs: "Aufträge: auflisten",
+  get_job: "Aufträge: ansehen",
+  get_checklists: "Aufträge: Checklisten ansehen",
+  create_job: "Aufträge: anlegen",
+  update_job: "Aufträge: ändern, erledigen, absagen",
+  create_checklist: "Aufträge: Checkliste anlegen",
+  get_schedule: "Planung: Einsatzplan",
+  find_free_slots: "Planung: freie Zeiten finden",
+  list_calendar: "Planung: Termine auflisten",
+  schedule_appointment: "Planung: Termin anlegen",
+  update_appointment: "Planung: Termin ändern oder absagen",
+  list_tasks: "Planung: Aufgaben auflisten",
+  add_task: "Planung: Aufgabe anlegen",
+  update_task: "Planung: Aufgabe ändern oder erledigen",
+  list_time: "Zeiten: auflisten",
+  log_time: "Zeiten: buchen",
+  create_timesheet: "Zeiten: Stundenzettel",
+  list_services: "Stamm: Leistungen suchen",
+  list_articles: "Stamm: Artikel suchen",
+  create_service: "Stamm: Leistung anlegen",
+  update_service: "Stamm: Leistung ändern",
+  create_article: "Stamm: Artikel anlegen",
+  update_article: "Stamm: Artikel ändern",
+  revenue_report: "Buchhaltung: Umsatz",
+  list_payments: "Buchhaltung: Zahlungseingänge",
+  list_receipts: "Buchhaltung: Eingangsbelege",
+  create_receipt: "Buchhaltung: Eingangsbeleg erfassen",
+  approve_receipt: "Admin: Eingangsbeleg freigeben",
+  cancel_invoice: "Admin: Rechnung stornieren",
+  delete_record: "Admin: löschen",
+  list_changes: "Admin: Änderungsprotokoll",
+  describe_schema: "Experten: HERO-Datenmodell nachschlagen",
+  graphql_query: "Experten: freie Abfrage (nur lesen)",
+  hero_write: "Experten: freier Schreibbefehl",
+  hero_delete: "Experten: freier Lösch-Befehl (Admin)",
+};
+const ORDER = Object.keys(TITLES);
+
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
-  const { uploadHosts = [], company: companyKey, employee: me } = opts;
+  const { uploadHosts = [], company: companyKey, employee: me, origin } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "4.0.9" }, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.1.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  // Every tool gets its title from TITLES, and the list a client shows follows that order.
+  const register = server.registerTool.bind(server) as (...a: any[]) => any;
+  const queued: [number, any[]][] = [];
+  (server as any).registerTool = (name: string, cfg: any, cb: any) => {
+    const at = ORDER.indexOf(name);
+    queued.push([at < 0 ? ORDER.length : at, [name, { ...cfg, title: TITLES[name] ?? cfg.title }, cb]]);
+  };
+  const flush = () => {
+    for (const [, args] of queued.sort((x, y) => x[0] - y[0])) register(...args);
+    return server;
+  };
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -668,7 +753,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       }, true),
   );
 
-  if (role === "read") return server;
+  if (role === "read") return flush();
 
   /**
    * HERO deletes a project by moving it to its type's archiving status step ("Archiviert"): it then has
@@ -764,7 +849,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     ({ write: name, arguments: args }) => run(() => write(name, args, false)),
   );
 
-  if (role !== "admin") return server;
+  if (role !== "admin") return flush();
 
   server.registerTool(
     "hero_delete",
@@ -777,5 +862,5 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
     ({ write: name, arguments: args }) => run(() => write(name, args, true)),
   );
 
-  return server;
+  return flush();
 }
