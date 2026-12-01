@@ -430,7 +430,7 @@ const tierOf = (name: string) => (FINAL_NAME.test(name) ? "hero_delete" : "hero_
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", version: "4.0.6" }, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", version: "4.0.7" }, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Which HERO write operations this person may see and run.
   const mayRun = (name: string) => !BLOCKED.has(name) && (role === "admin" || (role === "write" && tierOf(name) === "hero_write"));
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -579,6 +579,11 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
           let out: unknown;
           const before = sent;
           try {
+            // An id of 0 or a limit of 0 is never meant; several handlers would read it as "no filter" and return everything.
+            for (const [k, v] of Object.entries((args ?? {}) as Record<string, unknown>)) {
+              if (typeof v === "number" && (k === "id" || k.endsWith("_id")) && !(v > 0)) throw new HeroError(`${k}: ${v} ist keine gültige ID (IDs sind größer als 0).`);
+              if (k === "limit" && typeof v === "number" && v < 1) throw new HeroError("limit muss mindestens 1 sein.");
+            }
             out = await t.handler(args, await domainContext());
           } catch (e) {
             // A refusal before anything was sent is not worth an entry; an error after a write is.

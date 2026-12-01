@@ -183,3 +183,34 @@ gilt die Winterzeit); Aufgaben als "überfällig" markieren und nach Fälligkeit
 Projektakte zeigt Termine der nächsten 12 Monate, höchstens 20.
 
 **Offen:** siehe Runde 5 (Rechnungsdatum kurz nach Mitternacht).
+
+## Runde 7 (01.12.2026, Version 4.0.7)
+
+**Blickwinkel:** Zahlen (Beträge, Mengen, Prozente, Rundung; jede Summe nachgerechnet) und Filter,
+die still ignoriert werden (jeder Filter jedes Lese-Werkzeugs mit passenden und unsinnigen Werten).
+
+**Ergebnis:** Alle normalen Rechnungen stimmten auf den Cent, auch ein Angebot mit 60 Positionen
+und gemischten Steuersätzen. Die Fehler lagen bei Eingaben, die offensichtlich Vertipper sind.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Mehrwertsteuersatz 200 %, -19 % oder 16 % wurde angenommen, im Angebot und im Leistungsstamm (und stand dann im PDF) | nur 19, 7 oder 0 |
+| hoch | Zahlung über 0,004 € wurde als 0-€-Zahlung gebucht; 14,885 € auf offene 14,88 € ergab eine Überzahlung von 1 Cent | es wird zuerst auf Cent gerundet, dann geprüft |
+| hoch | Kunden- oder Projektnummer 0 als Filter lieferte alle offenen Posten, alle Zahlungen, alle Dokumente | eine ID von 0 oder darunter wird überall abgelehnt, ebenso limit 0 |
+| hoch | Freie Termine: ein deutsches Datum als Beginn wurde still ignoriert (es kamen Termine ab heute) | abgelehnt mit dem erwarteten Format |
+| mittel | Negative Menge, Angebot über 0 € oder weniger, Preise mit mehr als zwei Nachkommastellen (die Zeile im PDF ging nicht auf), negativer Artikelpreis, Eingangsbeleg über 0 oder weniger | abgelehnt; ein Abzug bleibt als Position mit negativem Preis möglich |
+| mittel | Zeitbuchung: Minuten wurden abgeschnitten (0,33 h = 19 statt 20 Minuten), 0,01 h ergab einen Eintrag mit 0 Minuten | auf die Minute gerundet, unter einer Minute abgelehnt |
+| mittel | Rechnung mit Skonto über mehrere Zahlungen blieb "Teilzahlung", obwohl nichts mehr offen war | gilt als bezahlt |
+| mittel | "Erledigte Aufträge" zeigte nur Status Erledigt, nicht Abgeschlossen (36 statt 85) | beide |
+| mittel | Belegliste mit limit: Summen nur über die gezeigten Belege | Summen über alle gelesenen, die Antwort sagt es |
+| mittel | Brutto-Angebot mit Nachlass fälschlich abgelehnt ("Endsumme null €") | wird angelegt, mit Hinweis auf möglichen Cent |
+| niedrig | Abschlag über 100,01 %; Checklisten zu einem Auftrag, den es nicht gibt; Dokumente mit Kunde und Projekt, die nicht zusammengehören; Auftragsliste mit Ende vor Anfang | abgelehnt mit Erklärung |
+
+**Bewusst nicht gemacht (niedrig, notiert):** englische Fehlermeldungen der Eingabeprüfung
+("must be integer"); Hinweis auf gekürzte Listen bei Kunden und Artikeln; Projektliste mit Suche
+UND Kunde (HERO beachtet dann nur die Suche); Suche zeigt nichts zu archivierten Projekten und
+sagt es nur in der Beschreibung; Schlussrechnung kann 1 Cent unter dem Angebot liegen, wenn der
+Abschlag krumm war (die Antwort nennt die Differenz); Projektnummer klein geschrieben ("wrt-365").
+
+**Im Testkonto geblieben:** die Testleistungen ZAHL-S5 (200 % MwSt.) und ZAHL-S6 (-7 %) lassen
+sich nicht löschen; bitte in HERO ausblenden.

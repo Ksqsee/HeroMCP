@@ -375,6 +375,8 @@ async function resolveJobStatus(ctx, wanted) {
   const verified = { offen: 0, zugewiesen: 100, erledigt: 500 };
   const n = norm(wanted);
   if (/^\d+$/.test(wanted)) return [Number(wanted)];
+  // "erledigt" as people say it: done and closed (HERO's 500 and 1000)
+  if (n === "erledigt") return [500, 1000];
   if (verified[n] !== void 0) return [verified[n]];
   const d = await ctx.hero.gql(`query { field_service_jobs(first: 200) { status_code status_name } }`);
   const seen = /* @__PURE__ */ new Map();
@@ -897,10 +899,14 @@ var readTools = [
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
       let projects = args.project_match_id ? [args.project_match_id] : null;
+      if (projects && args.customer_id) {
+        const owner = (await ctx.hero.gql(`query ($i: Int) { project_match(project_match_id: $i) { customer { id } } }`, { i: args.project_match_id })).project_match?.customer?.id;
+        if (owner && owner !== Number(args.customer_id)) throw new HeroError(`Projekt ${args.project_match_id} geh\xF6rt nicht zum Kunden ${args.customer_id}. Nur eins von beiden angeben, oder pr\xFCfen, welches stimmt.`);
+      }
       if (!projects && args.customer_id) {
         const pm = await ctx.hero.gql(`query ($c: Int) { project_matches(customer_id: $c, first: 200) { id } }`, { c: args.customer_id });
         projects = (pm.project_matches ?? []).map((x) => x.id);
-        if (!projects.length) return { dokumente: [], anzahl: 0, hinweis: "Dieser Kunde hat keine (nicht archivierten) Projekte." };
+        if (!projects.length) return { dokumente: [], anzahl: 0, hinweis: "Zu dieser customer_id gibt es keine aktiven Projekte (Kunde unbekannt, oder seine Projekte sind archiviert). Dokumente archivierter Projekte zeigt list_documents mit der project_match_id; offene Rechnungen des Kunden zeigen get_customer und list_open_invoices." };
       }
       const d = await ctx.hero.gql(
         `query ($p: [Int], $n: Int) {
@@ -1007,6 +1013,7 @@ var readTools = [
     },
     annotations: { readOnlyHint: true },
     async handler(args, ctx) {
+      if (args.start && args.end) period(args.start, args.end);
       const status = !args.status ? null : /^(unerledigt|anstehend|noch offen)$/i.test(String(args.status).trim()) ? [0, 100] : await resolveJobStatus(ctx, String(args.status));
       const n = clamp(args.limit, 50);
       const d = await ctx.hero.gql(
@@ -1071,6 +1078,10 @@ var readTools = [
              partner { id full_name } } }`,
         { j: req(args, "job_id") }
       );
+      if (!(d.job_checklists ?? []).length) {
+        const job = await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { id } }`, { i: args.job_id }).then((x) => x.field_service_job, () => null);
+        if (!job) throw new HeroError(`Auftrag ${args.job_id} nicht gefunden.`);
+      }
       return { checklisten: d.job_checklists ?? [] };
     }
   },
@@ -1168,9 +1179,10 @@ var readTools = [
       if (!people.length) throw new HeroError("Mindestens einen Mitarbeiter angeben.");
       const need = Math.round(req(args, "duration_hours") * 60);
       if (!(need > 0) || need > 24 * 60) throw new HeroError("duration_hours muss zwischen 0 und 24 liegen.");
-      const asked = String(args.start || today()).slice(0, 10);
+      const asked = dayArg(args.start || today(), "start");
+      if (args.end && dayArg(args.end, "end") < asked) throw new HeroError(`end (${dayArg(args.end, "end")}) liegt vor start (${asked}).`);
       const from = asked < today() ? today() : asked;
-      const to = String(args.end || addDays(from, 13)).slice(0, 10);
+      const to = dayArg(args.end || addDays(from, 13), "end");
       if (to < from) return { mitarbeiter: people.map((p) => p.name), freie_tage: [], hinweis: "Der Zeitraum liegt in der Vergangenheit." };
       if (addDays(from, 61) < to) throw new HeroError("end nicht vor start, h\xF6chstens 62 Tage.");
       const minutes = (hm, fallback) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm ?? fallback)); if (!m) throw new HeroError("day_start/day_end als 'HH:MM'."); return Number(m[1]) * 60 + Number(m[2]); };
@@ -1618,7 +1630,7 @@ var readTools = [
            Receipt_Receipts(first: $n, filters: $f, sortings: RECEIPT_DATE_DESC) { totalCount
              edges { node { id number internalNumber listStatus receiptDate dueDate paidDate
                netValue value paidSum openAmount customerCompanyName receiptPositions { description projectMatchId valueExclVat bookAccount { name } } } } } }`,
-        { n: args.project_match_id ? MAX_LIMIT : clamp(args.limit, 50), f: Object.keys(f).length ? f : null }
+        { n: MAX_LIMIT, f: Object.keys(f).length ? f : null }
       );
       const c = d.Receipt_Receipts;
       // HERO has no filter by project id: read the newest and keep those with a position on the project.
@@ -1645,12 +1657,13 @@ var readTools = [
         ...(args.project_match_id ? { davon_dieses_projekt_netto: Math.round((r.receiptPositions ?? []).filter((x) => x.projectMatchId === Number(args.project_match_id)).reduce((sum, x) => sum + (x.valueExclVat ?? 0), 0) * 100) / 100 } : {}),
         ...((r.receiptPositions ?? [])[0]?.bookAccount?.name ? { buchungskonto: r.receiptPositions[0].bookAccount.name } : {})
       }));
+      const shownReceipts = belege.slice(0, clamp(args.limit, 50));
       return {
         anzahl: c?.totalCount ?? 0,
         summe_freigegeben_offen: Math.round(belege.reduce((sum, x) => sum + (/^(Entwurf|wartet|wird|Erfassung|fehl)/.test(x.status) ? 0 : x.offen ?? 0), 0) * 100) / 100,
         summe_entwuerfe: Math.round(belege.reduce((sum, x) => sum + (/^(Entwurf|wartet)/.test(x.status) ? x.brutto ?? 0 : 0), 0) * 100) / 100,
-        belege,
-        ...(belege.length < (c?.totalCount ?? 0) ? { hinweis: `Gezeigt und summiert sind die neuesten ${belege.length} von ${c.totalCount}.` } : {})
+        belege: shownReceipts,
+        ...(belege.length < (c?.totalCount ?? 0) ? { hinweis: `Es gibt ${c.totalCount} Belege; summiert sind nur die neuesten ${belege.length}, einzeln gezeigt ${shownReceipts.length}. F\xFCr vollst\xE4ndige Summen mit status oder search eingrenzen.` } : shownReceipts.length < belege.length ? { hinweis: `Einzeln gezeigt sind die neuesten ${shownReceipts.length} von ${belege.length}; die Summen z\xE4hlen alle.` } : {})
       };
     }
   },

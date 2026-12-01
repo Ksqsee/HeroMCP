@@ -118,6 +118,17 @@ describe("sign-in", () => {
     expect(tools.every((t: any) => t.annotations?.readOnlyHint === true)).toBe(true);
   });
 
+  it("an id of 0 or a limit of 0 is refused before HERO is asked: it must never mean 'no filter'", async () => {
+    const { access_token } = await signIn();
+    const before = hero.calls.length;
+    for (const [name, args] of [["list_open_invoices", { customer_id: 0 }], ["list_payments", { customer_id: 0 }], ["list_documents", { project_match_id: -1 }], ["list_customers", { limit: 0 }]] as const) {
+      const r = await tool(access_token, name, args);
+      expect(r.isError, name).toBe(true);
+      expect(r.text, name).toMatch(/keine gültige ID|limit muss mindestens 1/);
+    }
+    expect(hero.calls.filter((c, i) => i >= before && !c.query.includes("__schema") && /customer_documents|contacts\(/.test(c.query))).toEqual([]);
+  });
+
   it("wrong access code shows the form again and the same form still works afterwards", async () => {
     const login = await openLogin();
     const bad = await submit(login, "falsch");
@@ -580,7 +591,7 @@ describe("mcp-hub", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res.json()) as any;
-    expect(body.server).toMatchObject({ name: "hero", version: "4.0.6" });
+    expect(body.server).toMatchObject({ name: "hero", version: "4.0.7" });
     const names = body.tools.map((t: any) => t.name);
     expect(names).toEqual(expect.arrayContaining(["dashboard", "create_offer", "hero_write", "hero_delete"]));
     expect(body.tools.find((t: any) => t.name === "create_offer").inputSchema.properties).toHaveProperty("positions");
