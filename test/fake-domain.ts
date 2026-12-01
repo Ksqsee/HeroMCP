@@ -202,7 +202,7 @@ export function fakeHero() {
       const positionsNet = round(items.reduce((sum, x) => sum + x.quantity * x.net_price_per_unit, 0));
       const value = round(discount(positionsNet));
       const vat = round(items.reduce((sum, x) => sum + (x.quantity * x.net_price_per_unit * x.vat_percent) / 100, 0) * (positionsNet ? value / positionsNet : 1));
-      const made = doc(base, value, { document_type_id: i.document_type_id, project_match_id: i.project_match_id, vat, date: berlinDay(new Date()), positionsNet, items, ref });
+      const made = doc(base, value, { document_type_id: i.document_type_id, project_match_id: i.project_match_id, vat, date: new Date().toISOString().slice(0, 10) /* HERO dates documents in UTC */, positionsNet, items, ref });
       return { customer_document_id: made.id };
     },
     create_payment: ({ d, p }) => {

@@ -129,5 +129,32 @@ vom Projekt übernommen. **Lese-Tag:** Geldbeträge überall gleich, bis auf die
 - Wartungsintervalle, Serviceobjekte, Zahlungsart, Rechnungsdatum: kann HEROs Schnittstelle nicht.
 - Checklisten abhaken: nur in der HERO-App.
 
-**Offen:** Suche nach einem Kundennamen findet dessen Dokumente nicht (HEROs Suche findet
+**Offen (in Runde 5 behoben):** Suche nach einem Kundennamen findet dessen Dokumente nicht (HEROs Suche findet
 Dokumente nur über ihre Nummer); dafür list_documents mit customer_id.
+
+## Runde 5 (01.12.2026, Version 4.0.5)
+
+**Blickwinkel:** Halten die Beschreibungen der Werkzeuge, was der Code tut (jede Beschreibung gegen
+den Code gelesen)? Hält die Anleitung, was sie verspricht (rund 60 Beispielsätze der Anleitung im
+Testkonto ausprobiert, alle Geldbeträge nachgerechnet)?
+
+**Ergebnis:** die meisten Sätze der Anleitung stimmen, alle Beträge waren richtig.
+
+| Schwere | Befund | Behoben |
+|---|---|---|
+| hoch | Kurz nach Mitternacht entstand dieselbe Rechnung, Abschlagsrechnung, Mahnung oder dasselbe Angebot ein zweites Mal: HERO datiert Dokumente nach Weltzeit, also noch auf gestern, und die Doppel-Sperre suchte nur nach "heute" | die Sperre kennt beide Tage; zwei Tests zur Uhrzeit 00:30 |
+| mittel | Zeit auf einen Auftrag buchen (log_time mit job_id) schlug immer fehl: HERO nimmt Projekt ODER Auftrag | die Zeit steht am Auftrag; das Projekt muss dann nicht genannt werden |
+| mittel | Suche nach einem Kundennamen fand dessen Dokumente nicht | die Suche zeigt dann die neuesten Dokumente der gefundenen Projekte |
+| mittel | Beschreibungen versprachen anderes als der Code (Abschlagsrechnung von Hand, 31-Tage-Grenze, Mitarbeiter am Auftrag, E-Mail-Aussagen, fehlende Bestätigungs-Schalter) | Beschreibungen berichtigt; Auftrag mit Doppel-Sperre; stornierte Rechnung zeigt offen 0 |
+| niedrig | Anleitung versprach zu viel: Fotos per Link (lädt nur der Admin), "mit deinem Namen" im Logbuch, Überschneidungen "werden gemeldet" (Termin entsteht trotzdem), Endsumme immer auf den Cent | Anleitung sagt jetzt, wie es wirklich ist; Zeile für "Auftrag fällt aus" |
+| niedrig | Stundenzettel mit Weltzeit-Datum in amerikanischer Schreibweise | deutsches Datum mit Uhrzeit von bis |
+
+**Bewusst nicht gemacht:**
+- Fotos per Link für alle: bleibt gesperrt (sonst könnte ein Text in HERO Claude dazu bringen,
+  fremde Adressen abzurufen). Der Betrieb kann seine Foto-Adresse freigeben (UPLOAD_HOSTS).
+- Termin bei Überschneidung ablehnen: im Handwerk sind Doppelbelegungen oft gewollt; es bleibt bei
+  der Meldung in der Antwort.
+- Stundenzettel ohne Preisspalten: das Layout gehört HERO.
+
+**Offen:** Kurz nach Mitternacht landen Rechnungen in HERO noch auf dem Vortag (HEROs Datum),
+Zahlungen auf dem neuen Tag. Am Monatsende kann das den Umsatz um einen Tag verschieben.

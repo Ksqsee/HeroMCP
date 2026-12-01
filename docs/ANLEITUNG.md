@@ -23,25 +23,25 @@ versteht Claude „ich“ und „meine Termine“.
 
 | Du sagst | Claude macht |
 |---|---|
-| „Such mir alles zu Müller.“ | Kunden, Projekte, Dokumente, Aufträge mit dem Namen |
+| „Such mir alles zu Müller.“ | Kunden, Projekte, Aufträge mit dem Namen und die neuesten Dokumente dazu |
 | „Zeig mir die Akte von Frau Lindner.“ | Stammdaten, Adressen, Notiz, Projekte, offene Rechnungen, Dateien |
 | „Leg Frau Lindner an: Gartenweg 5, 22359 Hamburg, 0171 …“ | Kundin; gibt es sie schon, wird nichts doppelt angelegt |
 | „Leg den Lieferanten Holz Müller GmbH an.“ | Lieferant |
 | „Frau Lindner ist umgezogen / hat eine neue Nummer / ist nur nachmittags erreichbar.“ | Kontakt geändert; Baustellen-Adressen der Projekte bleiben, außer du sagst es |
-| „Häng diese Datei an den Kontakt.“ | Datei in der Kontaktakte |
+| „Häng diese Datei an den Kontakt.“ (Datei im Chat hochladen) | Datei in der Kontaktakte |
 | „Lösch den Kontakt.“ (Admin) | nur ohne offene Rechnungen; aktive Projekte werden auf Wunsch mit archiviert |
 
 ## Projekte
 
 | Du sagst | Claude macht |
 |---|---|
-| „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos: (Links)“ | Kundin, Projekt, Anfragetext im Logbuch, Fotos, in einem Schritt |
+| „Neue Anfrage: Frau Klee, Adresse …, will die Fassade gestrichen haben. Fotos anbei.“ | Kundin, Projekt, Anfragetext im Logbuch, Fotos, in einem Schritt (Fotos im Chat hochladen; Links aus dem Internet lädt nur der Admin) |
 | „Wie ist der Stand beim Projekt Wintergarten?“ | Stufe, Dokumente, offene Rechnungen, Aufgaben, Termine, Stunden, Logbuch |
 | „Setz das Projekt auf ‚In Umsetzung‘.“ | Stufe in eurer Pipeline |
 | „Leg das Projekt Fassadengerüst an, Baustelle Elbchaussee 100, 22763 Hamburg.“ | Projekt mit eigener Baustellen-Adresse; Aufträge dazu fahren dorthin |
 | „Die Baustelle ist die Elbchaussee 100, nicht die Büroadresse.“ | Baustellen-Adresse nur dieses Projekts geändert |
 | „Benenn das Projekt um / Zuständig ist Max / Notiz: Schlüssel beim Nachbarn.“ | Projekt geändert |
-| „Notier im Projekt: Kunde wünscht Dreifachverglasung.“ | Logbucheintrag mit deinem Namen |
+| „Notier im Projekt: Kunde wünscht Dreifachverglasung.“ | Logbucheintrag (HERO zeigt als Verfasser den Inhaber des HERO-Zugangs; deine Anmeldung steht dabei) |
 | „Das Projekt kann weg.“ (Admin) | archiviert, lässt sich zurückholen; nicht bei offenen Rechnungen |
 
 ## Dokumente
@@ -49,7 +49,7 @@ versteht Claude „ich“ und „meine Termine“.
 | Du sagst | Claude macht |
 |---|---|
 | „Angebot: 180 m² MAL-005, 3 Fenster einbauen à 420 €, Anfahrt pauschal 45 €.“ | Angebot; Leistungen mit Nummer kommen mit Preis und Text aus dem Stamm |
-| „Das sind Endpreise inklusive Mehrwertsteuer.“ | Brutto-Angebot, auf den Cent (nur mit frei genannten Positionen; Stammleistungen haben ihren Nettopreis) |
+| „Das sind Endpreise inklusive Mehrwertsteuer.“ | Brutto-Angebot, auf den Cent (nur mit frei genannten Positionen; Stammleistungen haben ihren Nettopreis). Selten lässt sich eine Endsumme nicht auf den Cent treffen: dann wird nichts angelegt und Claude fragt nach |
 | „Der Kunde will statt der Haustür zwei Fenster, und 5 % Rabatt.“ | neue Version des Angebots, das alte wird als abgelehnt markiert |
 | „Angebot ist raus.“ / „Kunde hat abgesagt.“ | Status am Angebot |
 | „Kunde hat zugesagt, schreib die Auftragsbestätigung.“ | Auftragsbestätigung, Angebot angenommen |
@@ -69,8 +69,9 @@ Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) kommen aus euren Vorlag
 | Du sagst | Claude macht |
 |---|---|
 | „Leg einen Wartungsauftrag an: Therme bei Frau Lindner, Mittwoch 8 bis 10 Uhr, für Max.“ | Auftrag mit Mitarbeiter |
-| „Welche Aufträge hat Max diese Woche?“ / „Was ist offen?“ | Aufträge mit Kunde, Ort, Zeit, Status |
+| „Welche Aufträge hat Max diese Woche?“ / „Welche Aufträge sind noch nicht erledigt?“ | Aufträge mit Kunde, Ort, Zeit, Status |
 | „Verschieb den Auftrag auf Freitag.“ / „Der Auftrag ist erledigt.“ | Auftrag geändert |
+| „Der Auftrag fällt aus.“ | Auftrag als storniert markiert, die Zeit im Plan ist wieder frei (löschen lassen sich Aufträge in HERO nicht) |
 | „Zeig mir den Auftrag.“ | Details mit Checklisten, Dateien, Stunden |
 | „Häng das Protokoll an den Auftrag.“ | Datei am Auftrag |
 
@@ -92,12 +93,12 @@ Aufträge lassen sich über HEROs Schnittstelle nicht löschen, nur ändern oder
 |---|---|
 | „Was ist diese Woche los?“ / „Was steht bei mir an?“ | Einsatzplan je Tag: Termine, Aufträge, Abwesenheiten, Feiertage, fällige Aufgaben |
 | „Wann hat Max diese Woche zwei Stunden Zeit?“ | freie Zeitfenster (Mo–Fr 7 bis 16 Uhr, änderbar) |
-| „Termin morgen 9 bis 11 beim Wintergarten, Vor-Ort-Termin, für Max, mit dem Transporter.“ | Termin; Überschneidungen werden gemeldet |
-| „Verschieb den Termin auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin geändert oder abgesagt |
+| „Termin morgen 9 bis 11 beim Wintergarten, Vor-Ort-Termin, für Max, mit dem Transporter.“ | Termin; überschneidet er sich mit etwas, wird er trotzdem angelegt und Claude sagt es dir dazu. Fahrzeuge und Geräte müssen in HERO als Ressource angelegt sein |
+| „Verschieb den Termin auf Montag 10 Uhr.“ / „Sag ihn ab.“ | Termin geändert oder abgesagt (ein abgesagter Termin ist aus dem Kalender weg) |
 | „Aufgabe für Anna am Projekt Wintergarten: Material bestellen bis Freitag.“ / „Ist erledigt.“ | Aufgabe am Projekt angelegt oder abgehakt |
 | „Buch Max heute 3,5 Stunden ab 8 Uhr auf Wintergarten.“ | Zeitbuchung; überlappende Zeiten werden abgelehnt |
 | „Wie viele Stunden im November, auf welche Projekte?“ | Summen je Projekt und Mitarbeiter |
-| „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten |
+| „Mach den Stundenzettel fürs Projekt.“ | PDF mit den gebuchten Zeiten (im Layout eines HERO-Dokuments; die Preisspalten bleiben leer) |
 
 Warum jemand abwesend ist (Urlaub, krank), sieht nur ein Admin.
 
@@ -105,7 +106,7 @@ Warum jemand abwesend ist (Urlaub, krank), sieht nur ein Admin.
 
 | Du sagst | Claude macht |
 |---|---|
-| „Wer schuldet uns noch Geld?“ | offene Posten, älteste zuerst, mit Mahnstand |
+| „Wer schuldet uns noch Geld?“ | offene Posten, älteste zuerst; wurde schon gemahnt, steht es dabei |
 | „Die Kita hat alles überwiesen.“ / „1.000 € sind eingegangen.“ | Zahlung; Überzahlung und Doppelbuchung werden abgelehnt |
 | „Sie haben 2 % Skonto abgezogen.“ | Zahlung mit Skonto (höchstens 10 % je Rechnung), Rechnung gilt als bezahlt |
 | „Mahne die Rechnung RE-123 an.“ | Mahnung mit eurer Vorlage, Frist, PDF |
@@ -149,7 +150,7 @@ Die Umsatzzahlen sind eine Auswertung der Rechnungen in HERO, keine Buchführung
 ## Was nicht geht
 
 - E-Mails aus HERO verschicken: Claude gibt dir den PDF-Link, verschicken machst du selbst.
-- Aufträge und Leistungen löschen, Serviceobjekte anlegen, Lager führen (kann HEROs
-  Schnittstelle nicht).
+- Aufträge und Leistungen löschen, Serviceobjekte anlegen, Lager führen (dafür gibt es
+  hier kein Werkzeug; bitte in HERO).
 - Einheiten außerhalb von HEROs Liste (z. B. Liter, Tonne, Monat): Claude nennt die erlaubten.
 - Eingangsbelege als bezahlt markieren und Urlaub beantragen: bitte in HERO.

@@ -50,6 +50,10 @@ function berlin(v, timeOfDay = "") {
 var local = (iso) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 16) : iso);
 /** Today's date in Germany (the UTC date is yesterday's until 1 or 2 o'clock at night). */
 var today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+/** A document made today. HERO dates documents in UTC, so in the first hour or two after midnight a document
+ *  just made still carries yesterday's date: both dates count, or a repeat at night would slip through. */
+var deDate = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d)) ? `${String(d).slice(8, 10)}.${String(d).slice(5, 7)}.${String(d).slice(0, 4)}` : d);
+var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
 // The same request twice (a retry after a timeout, a second "mach die Rechnung") must not create a second
 // invoice, payment or time entry. Tools refuse the repeat and say what exists; confirm_duplicate overrides.
 var DUP = { type: "boolean", description: "Nur true, wenn die Person ausdr\xFCcklich best\xE4tigt hat, dass derselbe Eintrag ein zweites Mal entstehen soll." };
@@ -689,6 +693,20 @@ var readTools = [
              { ... on FieldService_Job { id display_nr title status_name start } } }`,
         { t: term }
       );
+      let dokumente = (d.dokumente ?? []).filter((x) => x.status_code !== DELETED_STATUS && !x.project_match?.is_deleted);
+      // HERO's document search knows numbers, not names: "alles zu Müller" finds the customer and the projects
+      // but none of the papers. Then the newest documents of the projects found are what was asked for.
+      const found = (d.projekte ?? []).filter((p) => !p.is_deleted).map((p) => p.id);
+      if (!dokumente.length && found.length) {
+        const more = await ctx.hero.gql(
+          `query ($p: [Int]) { customer_documents(project_match_ids: $p, last: 12, orderBy: "date") {
+             id nr type value vat date status_code status_name
+             project_match { id project_nr name is_deleted }
+             contact { full_name company_name } } }`,
+          { p: found }
+        ).catch(() => null);
+        dokumente = (more?.customer_documents ?? []).filter((x) => x.status_code !== DELETED_STATUS);
+      }
       return {
         kontakte: (d.kontakte ?? []).filter((c) => !c.is_deleted).map(({ is_deleted, address, ...c }) => ({ ...c, adresse: address ? `${address.street ?? ""}, ${address.zipcode ?? ""} ${address.city ?? ""}`.trim() : null })),
         projekte: (d.projekte ?? []).filter((p) => !p.is_deleted).map((p) => ({
@@ -699,7 +717,7 @@ var readTools = [
           customer_id: p.customer?.id ?? null,
           stufe: p.current_project_match_status?.name ?? null
         })),
-        dokumente: (d.dokumente ?? []).filter((x) => x.status_code !== DELETED_STATUS && !x.project_match?.is_deleted).map(docOut),
+        dokumente: dokumente.map(docOut),
         auftraege: d.auftraege ?? []
       };
     }
@@ -1890,7 +1908,7 @@ function exactGross(args, pos) {
 async function sameDocToday(ctx, args, typeId, pm, positions) {
   if (args.confirm_duplicate === true || args.discount_percent) return;
   const net = positions.net;
-  const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
+  const twin = (await projectDocs(ctx, pm)).find((x) => x.document_type_id === typeId && madeToday(x) && Math.abs((x.value ?? 0) - net) < 0.011);
   if (twin) duplicate(args, `${twin.nr} von heute in diesem Projekt mit derselben Summe (${twin.value} \u20AC netto)`);
 }
 async function createDocument(ctx, documentTypeId, projectMatchId, actions, publish) {
@@ -3120,7 +3138,7 @@ var writeTools = [
       const before = await projectDocs(ctx, inv.project_match_id);
       const isFor = (x) => x.type === "dunning" && draftData(x)?.reference_document?.document_id === id;
       const earlier = before.filter(isFor);
-      const sameDay = earlier.find((x) => x.date === today());
+      const sameDay = earlier.find((x) => madeToday(x));
       if (sameDay) duplicate(args, `die Mahnung ${sameDay.nr} von heute zu ${inv.nr}`);
       const level = Number(args.level ?? 1);
       const until = args.pay_until || new Date(Date.now() + 7 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
@@ -3262,7 +3280,7 @@ var writeTools = [
       const partials = openPartials(docs, offerId);
       const sofar = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
       if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot; h\xF6chstens noch ${Math.round((offer.value - sofar) * 100) / 100} \u20AC netto. Nichts wurde angelegt.`);
-      const twin = partials.find((x) => x.date === today() && Math.abs((x.value ?? 0) - net) < 0.011);
+      const twin = partials.find((x) => madeToday(x) && Math.abs((x.value ?? 0) - net) < 0.011);
       if (twin) duplicate(args, `die Abschlagsrechnung ${twin.nr} von heute \xFCber ${twin.value} € netto zu ${offer.nr}`);
       const label = `${partials.length + 1}. Abschlagsrechnung zum Angebot ${offer.nr}${args.percent != null ? ` (${args.percent} %)` : ""}`;
       const actions = [
@@ -3308,7 +3326,9 @@ var writeTools = [
       }
       const positions = zeiten.map((t) => {
         const stunden = Math.round((t.duration_in_seconds ?? 0) / 3600 * 100) / 100;
-        const tag = String(t.start ?? "").slice(0, 10);
+        // German local day and times ("01.12.2026, 07:00\u201310:30"), not HERO's UTC stamp
+        const von = local(t.start) ?? "", bis = local(t.end) ?? "";
+        const tag = von ? `${von.slice(8, 10)}.${von.slice(5, 7)}.${von.slice(0, 4)}, ${von.slice(11)}${bis ? `\u2013${bis.slice(11)}` : ""}` : "";
         const wer = t.partner?.full_name ?? "";
         return {
           add_product_position: {
@@ -3327,7 +3347,7 @@ var writeTools = [
         { add_title: { text: args.title ?? "Stundenzettel", tier: 0 } },
         {
           add_text: {
-            text: `Erfasste Zeiten${args.date_from ? ` vom ${args.date_from}` : ""}${args.date_to ? ` bis ${args.date_to}` : ""} \u2014 Summe ${summe} Stunden.`
+            text: `Erfasste Zeiten${args.date_from ? ` vom ${deDate(args.date_from)}` : ""}${args.date_to ? ` bis ${deDate(args.date_to)}` : ""} \u2014 Summe ${String(summe).replace(".", ",")} Stunden.`
           }
         },
         ...positions
@@ -3762,21 +3782,21 @@ var writeTools = [
   {
     name: "log_time",
     title: "Arbeitszeit buchen",
-    description: "Arbeitszeit auf ein Projekt buchen. Entweder end oder hours angeben. Die Antwort nennt, auf wen gebucht wurde.",
+    description: "Arbeitszeit auf ein Projekt (project_match_id) oder einen Auftrag (job_id) buchen. Entweder end oder hours angeben. Die Antwort nennt, auf wen gebucht wurde.",
     inputSchema: {
       type: "object",
       properties: {
-        project_match_id: int("Die Projekt-ID."),
+        project_match_id: int("Die Projekt-ID (entf\xE4llt, wenn job_id angegeben ist)."),
         start: str(`Beginn. ${TIME_HINT}`),
         end: str("Ende (gleiche Form). Alternative zu hours."),
         hours: num("Dauer in Stunden, z. B. 3.5. Alternative zu end."),
-        job_id: int("Optional: der Auftrag, auf den die Zeit geh\xF6rt (sie z\xE4hlt dann auch in get_job)."),
+        job_id: int("Statt des Projekts: der Auftrag, auf den die Zeit geh\xF6rt (sie z\xE4hlt dann in get_job). HERO bucht eine Zeit auf ein Projekt ODER einen Auftrag; mit job_id steht sie am Auftrag."),
         category: str("Art der Zeit, z. B. 'Umsetzung', 'Fahrzeit', 'B\xFCroarbeit' (die Arten des Betriebs nennt die Fehlermeldung bei unbekanntem Namen). Leer = HEROs Standard. F\xFCr eine Pause zwei Buchungen anlegen: vor und nach der Pause."),
         confirm_duplicate: DUP,
         employee: str(EMPLOYEE_HINT),
         comment: str("Was wurde gemacht.")
       },
-      required: ["project_match_id", "start"],
+      required: ["start"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -3785,7 +3805,7 @@ var writeTools = [
       const start = berlin(req(args, "start"));
       if (Boolean(args.end) === Boolean(args.hours)) throw new HeroError("Genau eins angeben: end ODER hours.");
       const t = {
-        project_match_id: req(args, "project_match_id"),
+        project_match_id: args.job_id ? args.project_match_id : req(args, "project_match_id"),
         start,
         end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + args.hours * 36e5).toISOString(),
         comment: args.comment ?? ""
@@ -3797,8 +3817,10 @@ var writeTools = [
       if (args.job_id) {
         const job = (await ctx.hero.gql(`query ($i: Int) { field_service_job(id: $i) { id project_match_id } }`, { i: args.job_id })).field_service_job;
         if (!job) throw new HeroError(`Auftrag ${args.job_id} nicht gefunden.`);
-        if (job.project_match_id && job.project_match_id !== t.project_match_id) throw new HeroError(`Auftrag ${args.job_id} geh\xF6rt zu Projekt ${job.project_match_id}, nicht zu ${t.project_match_id}.`);
+        if (job.project_match_id && t.project_match_id && job.project_match_id !== t.project_match_id) throw new HeroError(`Auftrag ${args.job_id} geh\xF6rt zu Projekt ${job.project_match_id}, nicht zu ${t.project_match_id}.`);
         t.field_service_job_id = args.job_id;
+        // HERO takes a project OR a job, never both: the time then belongs to the job (and counts in get_job).
+        delete t.project_match_id;
       }
       if (args.category) {
         const cats = (await ctx.hero.gql(`query { tracking_times_categories(is_active: true) { id name is_working_time } }`)).tracking_times_categories ?? [];

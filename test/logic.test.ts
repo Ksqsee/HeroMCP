@@ -160,6 +160,22 @@ describe("create_partial_invoice", () => {
     expect(sent.a).toContainEqual({ add_product_position: { nr: "ABSCHLAG", name: `1. Abschlagsrechnung zum Angebot ${offer.nr} (30 %)`, description: "", unit_type: "Satz", quantity: 1, net_price: 300, vat_percent: 19 } });
   });
 
+  it("refuses the same Abschlag twice, also just after midnight when HERO still dates documents yesterday", async () => {
+    at("2026-12-01T23:30:00Z"); // 00:30 on 2 December in Germany; HERO (UTC) still writes 1 December
+    const offer = hero.offer(1000);
+    await run("create_partial_invoice", { offer_document_id: offer.id, percent: 30 });
+    await expect(run("create_partial_invoice", { offer_document_id: offer.id, percent: 30 })).rejects.toThrow(/Das gibt es schon: die Abschlagsrechnung RE-\d+ von heute/);
+    expect(hero.sent("create_document")).toHaveLength(1);
+  });
+
+  it("create_document refuses the same invoice twice in a project, also just after midnight", async () => {
+    at("2026-12-01T23:30:00Z");
+    const args = { doc_type: "rechnung", project_match_id: 1, positions: [{ name: "Montage", unit: "Std", quantity: 2, unit_price: 60 }] };
+    await run("create_document", args);
+    await expect(run("create_document", args)).rejects.toThrow(/Das gibt es schon/);
+    expect(hero.sent("create_document")).toHaveLength(1);
+  });
+
   it("as a fixed net amount", async () => {
     const offer = hero.offer(1000);
     const res = await run("create_partial_invoice", { offer_document_id: offer.id, amount: 250.5 });
@@ -560,6 +576,17 @@ describe("log_time", () => {
     const res = await run("log_time", { project_match_id: 1, start: "2026-12-01T07:00", hours: 3.5, employee: "Max", comment: "Fliesen" });
     expect(hero.sent("update_tracking_time")).toEqual([{ t: { project_match_id: 1, start: "2026-12-01T07:00:00+01:00", end: "2026-12-01T09:30:00.000Z", comment: "Fliesen", partner_id: MAX.id } }]);
     expect(res).toMatchObject({ stunden: 3.5, mitarbeiter: "Max Meister" });
+  });
+
+  it("with job_id the time goes on the job alone: HERO takes a project or a job, never both", async () => {
+    hero.s.jobs.push({ id: 77, project_match_id: 0 });
+    await run("log_time", { project_match_id: 1, job_id: 77, start: "2026-12-01T07:00", hours: 1, employee: "Max" });
+    await run("log_time", { job_id: 77, start: "2026-12-01T09:00", hours: 1, employee: "Max" });
+    for (const { t } of hero.sent("update_tracking_time")) {
+      expect(t.field_service_job_id).toBe(77);
+      expect("project_match_id" in t).toBe(false);
+    }
+    await expect(run("log_time", { start: "2026-12-01T11:00", hours: 1, employee: "Max" })).rejects.toThrow(/project_match_id/);
   });
 
   it("refuses an entry that overlaps another one of the same employee", async () => {
