@@ -750,6 +750,34 @@ describe("open invoices and revenue", () => {
     expect(res.anzahl_ueberfaellig).toBe(1);
   });
 
+  it("numbers that are slips are refused before anything is written", async () => {
+    const offer = (positions: Row[], more: Row = {}) => run("create_offer", { project_match_id: 1, positions, ...more });
+    const line = (more: Row) => ({ name: "Montage", unit: "Std", quantity: 1, unit_price: 100, ...more });
+    await expect(offer([line({ vat_percent: 200 })])).rejects.toThrow(/kein g\u00fcltiger Mehrwertsteuersatz/);
+    await expect(offer([line({ vat_percent: -19 })])).rejects.toThrow(/kein g\u00fcltiger Mehrwertsteuersatz/);
+    await expect(offer([line({ quantity: -2 })])).rejects.toThrow(/Menge -2 ist negativ/);
+    await expect(offer([line({ unit_price: 0.3333 })])).rejects.toThrow(/mehr als zwei Nachkommastellen/);
+    await expect(offer([line({ unit_price: 0 })])).rejects.toThrow(/null oder negativ/);
+    await expect(run("create_partial_invoice", { offer_document_id: hero.offer(1000).id, percent: 100.01 })).rejects.toThrow(/mehr als das Angebot/);
+    await expect(run("create_receipt", { supplier: "Holz AG", number: "R-1", gross: -50, new_supplier: true })).rejects.toThrow(/gross/);
+    await expect(run("log_time", { project_match_id: 1, start: "2026-12-01T07:00", hours: 0.005, employee: "Max" })).rejects.toThrow(/Weniger als eine Minute/);
+    expect(hero.s.mutations).toEqual([]);
+    // a discount line (negative price) stays possible
+    await expect(offer([line({}), line({ name: "Nachlass", unit_price: -10 })])).resolves.toMatchObject({ netto: 90 });
+  });
+
+  it("record_payment works in whole cents: 0.004 is nothing, and half a cent above the rest is an overpayment", async () => {
+    const inv = hero.invoice(100); // 119.00 gross
+    await expect(run("record_payment", { document_id: inv.id, amount: 0.004 })).rejects.toThrow(/mindestens 1 Cent/);
+    await expect(run("record_payment", { document_id: inv.id, amount: 119.005 })).rejects.toThrow(/\u00dcberzahlung/);
+    expect(hero.sent("create_payment")).toEqual([]);
+  });
+
+  it("log_time rounds hours to the nearest minute: 0.33 h is 20 minutes", async () => {
+    await run("log_time", { project_match_id: 1, start: "2026-12-01T07:00", hours: 0.33, employee: "Max" });
+    expect(hero.sent("update_tracking_time")[0].t.end).toBe("2026-12-01T06:20:00.000Z");
+  });
+
   it("periods: a German date, a day that does not exist or an end before the start is refused, not silently ignored", async () => {
     for (const tool of ["revenue_report", "list_payments", "list_time", "get_schedule", "list_calendar"]) {
       await expect(run(tool, { start: "01.12.2026", end: "31.12.2026" }), tool).rejects.toThrow(/als 'YYYY-MM-DD'/);

@@ -77,6 +77,18 @@ function timed(v, name) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(v).trim())) throw new HeroError(`${name} braucht eine Uhrzeit, z. B. '${String(v).trim()}T08:00'. Nachfragen, um wie viel Uhr.`);
   return berlin(v);
 }
+/** German VAT rates. Anything else (16, 200, -19) is a slip that would end up printed on a document. */
+function vatRate(v, where = "vat_percent") {
+  const r = v ?? 19;
+  if (![0, 7, 19].includes(r)) throw new HeroError(`${where}: ${r} % ist kein g\xFCltiger Mehrwertsteuersatz. M\xF6glich sind 19, 7 oder 0.`);
+  return r;
+}
+/** An amount in euros and whole cents. HERO stores more decimals but prints two, so a line would no longer add up for the reader. */
+function money(v, name, min = 0) {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < min || Math.abs(v) > 1e7) throw new HeroError(`${name} muss eine Zahl ${min === 0 ? "ab 0" : min > 0 ? "gr\xF6\xDFer 0" : ""} sein (h\xF6chstens 10 Mio.).`.replace("  ", " "));
+  if (Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) throw new HeroError(`${name}: ${v} hat mehr als zwei Nachkommastellen. HERO druckt Preise auf den Cent, die Zeile ginge f\xFCr den Kunden nicht auf. Auf Cent runden (bei Kleinstpreisen die Einheit \xE4ndern, z. B. Preis je 100 Stk).`);
+  return v;
+}
 var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
 // The same request twice (a retry after a timeout, a second "mach die Rechnung") must not create a second
 // invoice, payment or time entry. Tools refuse the repeat and say what exists; confirm_duplicate overrides.
@@ -557,7 +569,7 @@ var docOut = (x) => {
     ...(x.type === "invoice" && x.customer_document_booking ? { bezahlt: settled(x.customer_document_booking.payments), ...((x.customer_document_booking.payments ?? []).some((q) => q.invoice_discount_value) ? { davon_skonto: Math.round(x.customer_document_booking.payments.reduce((sum, q) => sum + (q.invoice_discount_value ?? 0), 0) * 100) / 100 } : {}), offen: x.customer_document_booking.is_open === false ? 0 : Math.max(0, Math.round((gross(x) - settled(x.customer_document_booking.payments)) * 100) / 100) } : {}),
     date: x.date,
     status: x.type === "invoice" && x.customer_document_booking && x.status_code !== DELETED_STATUS
-      ? (x.customer_document_booking.is_open === false ? "Bezahlt" : settled(x.customer_document_booking.payments) > 0 ? "Teilzahlung" : "Offen")
+      ? (x.customer_document_booking.is_open === false || (gross(x) > 0 && settled(x.customer_document_booking.payments) >= gross(x) - 5e-3) ? "Bezahlt" : settled(x.customer_document_booking.payments) > 0 ? "Teilzahlung" : "Offen")
       : x.status_name,
     ...(x.status_code === DELETED_STATUS ? { geloescht: true } : {}),
     ...(x.project_match ? { projekt: projectLabel(x.project_match), project_match_id: x.project_match.id } : x.project_match_id ? { project_match_id: x.project_match_id } : {}),
@@ -1567,7 +1579,8 @@ var readTools = [
         netto: doc.value,
         bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
-        ist_offen: b?.is_open ?? null,
+        // HERO keeps is_open when Skonto was spread over several payments; nothing owed means not open
+        ist_offen: gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
         faellig_am: b?.due_date ?? null,
         bezahlt_am: b?.paid_date ?? null,
         status: b?.status_name ?? doc.status_name,
@@ -1846,6 +1859,9 @@ function buildPositions(positions, pricesAreGross) {
     if (typeof p.quantity !== "number") throw new HeroError(`Position ${i + 1}: 'quantity' muss eine Zahl sein.`);
     if (typeof p.unit_price !== "number") throw new HeroError(`Position ${i + 1}: 'unit_price' muss eine Zahl sein.`);
     if (!p.unit) throw new HeroError(`Position ${i + 1}: 'unit' fehlt (z. B. Stk, Std, m\xB2, pauschal).`);
+    if (p.quantity < 0) throw new HeroError(`Position ${i + 1}: Die Menge ${p.quantity} ist negativ. F\xFCr einen Abzug die Menge positiv lassen und den Preis negativ angeben.`);
+    money(p.unit_price, `Position ${i + 1}: unit_price`, -1e7);
+    vatRate(p.vat_percent, `Position ${i + 1}`);
     // HERO cuts amounts above its column size silently and then shows a wrong total.
     if (!Number.isFinite(p.quantity * p.unit_price) || Math.abs(p.quantity * p.unit_price) > 1e7 || p.quantity === 0) throw new HeroError(`Position ${i + 1}: Menge ${p.quantity} \xD7 Preis ${p.unit_price} ist kein plausibler Betrag (0 oder mehr als 10 Mio. \u20AC). Bitte pr\xFCfen.`);
     return {
@@ -2003,8 +2019,9 @@ var writeTools = [
     async handler(args, ctx) {
       const name = String(req(args, "supplier")).trim();
       const number = String(req(args, "number")).trim();
-      const gross2 = req(args, "gross");
-      const rate = args.vat_percent ?? 19;
+      const gross2 = money(req(args, "gross"), "gross", 0.01);
+      if (!(gross2 > 0)) throw new HeroError("gross muss gr\xF6\xDFer als 0 sein. Eine Gutschrift des Lieferanten bitte in HERO erfassen.");
+      const rate = vatRate(args.vat_percent);
       const found = await ctx.hero.gql(
         `query ($s: String) { contacts(search: $s, category: supplier, first: 25, show_deleted: false) { id company_name full_name } }`,
         { s: name }
@@ -2678,7 +2695,9 @@ var writeTools = [
 
       if (args.discount_percent != null && !(args.discount_percent >= 0 && args.discount_percent < 100)) throw new HeroError("discount_percent muss zwischen 0 und unter 100 liegen.");
       const pos = await positionActions(ctx, args.positions, args.prices_are_gross);
-      if (args.discount_percent) pos.expectedGross = null;
+      // With a discount on top HERO rounds once more: the gross total is then not promised to the cent.
+      if (args.discount_percent) { pos.expectedGross = null; pos.inexact = false; }
+      if (!(pos.net > 0)) throw new HeroError(`Das Angebot h\xE4tte eine Summe von ${pos.net} \u20AC (null oder negativ). Nichts wurde angelegt. Mengen und Preise pr\xFCfen.`);
       actions.push(...pos);
       if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       if (args.discount_percent) {
@@ -2692,7 +2711,8 @@ var writeTools = [
       }
       exactGross(args, pos);
       await sameDocToday(ctx, args, resolveDocumentType(ctx.cfg, "angebot"), pm, pos);
-      return withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)), Boolean(args.discount_percent));
+      const made = withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)), Boolean(args.discount_percent));
+      return args.prices_are_gross && args.discount_percent ? { ...made, hinweis_brutto: "Bruttopreise mit Nachlass: HERO rundet den Nachlass auf der Nettosumme, die Endsumme kann um 1 Cent von der eigenen Rechnung abweichen. Die Summe oben ist die g\xFCltige." } : made;
     }
   },
   {
@@ -3009,7 +3029,7 @@ var writeTools = [
         ).then((d) => d.transition_customer_document_status?.status_name ?? "Abgelehnt", () => "konnte nicht als abgelehnt markiert werden");
       }
       await ctx.hero.gql(`mutation ($l: LogbookEntryInput!) { add_logbook_entry(logbook_entry: $l) { id } }`, { l: { target: "project_match", target_id: pm, custom_text: `Angebot ${old.nr} wurde durch ${res.nr ?? `Dokument ${res.document_id}`} ersetzt.` } }).catch(() => {});
-      return { ...res, ersetzt: old.nr, altes_angebot: alt, positionen_uebernommen: keep.length, positionen_neu: extra.length, ...(extra.length ? { neue_positionen_gerechnet_als: args.prices_are_gross === true ? "brutto" : "netto" } : {}), ...(extra.stamm?.length ? { aus_dem_stamm: extra.stamm } : {}) };
+      return { ...res, ersetzt: old.nr, altes_angebot: alt, positionen_uebernommen: keep.length, positionen_neu: extra.length, ...(extra.length ? { neue_positionen_gerechnet_als: args.prices_are_gross === true ? "brutto" : "netto" } : {}), ...(extra.stamm?.length ? { aus_dem_stamm: extra.stamm } : {}), ...(extra.length && args.prices_are_gross === true ? { hinweis_brutto: "Bruttopreise in einem kopierten Angebot: HERO rechnet netto plus MwSt. \xFCber alle Positionen (und einen Nachlass darauf), die Endsumme kann um 1 Cent von der eigenen Rechnung abweichen. Die Summe oben ist die g\xFCltige; der Person nennen." } : {}) };
     }
   },
   {
@@ -3035,7 +3055,8 @@ var writeTools = [
       const nr = String(req(args, "nr")).trim();
       const name = req(args, "name");
       const price = req(args, "price");
-      if (typeof price !== "number" || price < 0) throw new HeroError("price muss eine Zahl ab 0 sein.");
+      money(price, "price");
+      vatRate(args.vat_percent);
       const found = (await ctx.hero.gql(`query ($s: String) { supply_services(search: $s, last: 50) { id nr name unit_type net_price_per_unit } }`, { s: nr })).supply_services ?? [];
       const same = found.filter((x) => norm(x.nr ?? "") === norm(nr));
       if (same.length) duplicate(args, `die Leistung ${same[0].nr} '${same[0].name}' (${same[0].net_price_per_unit} € je ${same[0].unit_type})${same.length > 1 ? `, sogar ${same.length}-mal` : ""}`);
@@ -3284,6 +3305,7 @@ var writeTools = [
     async handler(args, ctx) {
       const offerId = req(args, "offer_document_id");
       if ((args.percent == null) === (args.amount == null)) throw new HeroError("Genau eins angeben: percent ODER amount.");
+      if (args.percent != null && !(args.percent > 0)) throw new HeroError("percent muss gr\xF6\xDFer als 0 sein.");
       const offer = (await ctx.hero.gql(
         `query ($i: [Int]) { customer_documents(ids: $i, first: 1) { id nr type value status_code project_match_id published_customer_document_draft { data } } }`,
         { i: [offerId] }
@@ -3305,6 +3327,7 @@ var writeTools = [
       if (final) throw new HeroError(`Zu ${offer.nr} gibt es schon die Rechnung ${final.nr} \xFCber alles; ein Abschlag danach ergibt keinen Sinn.`);
       const partials = openPartials(docs, offerId);
       const sofar = Math.round(partials.reduce((sum, x) => sum + (x.value ?? 0), 0) * 100) / 100;
+      if (args.percent > 100) throw new HeroError(`${args.percent} % w\xE4re mehr als das Angebot ${offer.nr} (${offer.value} \u20AC netto). Nichts wurde angelegt.`);
       if (sofar + net > offer.value + 0.005) throw new HeroError(`${offer.nr} hat ${offer.value} € netto; bisher sind ${sofar} € als Abschlag berechnet (${partials.map((x) => x.nr).join(", ") || "keine"}). ${net} € dazu w\xE4re mehr als das Angebot; h\xF6chstens noch ${Math.round((offer.value - sofar) * 100) / 100} \u20AC netto. Nichts wurde angelegt.`);
       const twin = partials.find((x) => madeToday(x) && Math.abs((x.value ?? 0) - net) < 0.011);
       if (twin) duplicate(args, `die Abschlagsrechnung ${twin.nr} von heute \xFCber ${twin.value} € netto zu ${offer.nr}`);
@@ -3520,6 +3543,7 @@ var writeTools = [
       const read = async () => (await ctx.hero.gql(`query ($p: [String]) { supply_product_versions(product_ids: $p, first: 1) { product_id nr base_price list_price vat_percent is_deleted base_data { name description unit_type } } }`, { p: [id] })).supply_product_versions?.[0];
       const cur = await read();
       if (!cur || cur.is_deleted) throw new HeroError(`Artikel ${id} nicht gefunden.`);
+      for (const k of ["purchase_price", "sale_price"]) if (args[k] != null) money(args[k], k);
       for (const k of ["purchase_price", "sale_price"]) if (args[k] != null && (typeof args[k] !== "number" || args[k] < 0 || args[k] > 1e7)) throw new HeroError(`${k} muss eine Zahl zwischen 0 und 10 Mio. sein.`);
       if (args.name == null && args.description == null && args.purchase_price == null && args.sale_price == null) throw new HeroError("Nichts zu \xE4ndern: mindestens ein Feld angeben.");
       const v = { product_id: id, base_data: { name: args.name ?? cur.base_data?.name ?? "", ...(args.description != null ? { description: args.description } : {}) } };
@@ -3557,7 +3581,7 @@ var writeTools = [
       if (!found.length) throw new HeroError(`Leistung ${args.nr ?? args.service_id} nicht gefunden.`);
       if (found.length > 1) throw new HeroError(`Die Nummer ${args.nr} gibt es ${found.length}-mal im Stamm (ids ${found.map((x) => x.id).join(", ")}). Mit service_id sagen, welche gemeint ist.`);
       const cur = found[0];
-      if (args.price != null && (typeof args.price !== "number" || args.price < 0 || args.price > 1e7)) throw new HeroError("price muss eine Zahl zwischen 0 und 10 Mio. sein.");
+      if (args.price != null) money(args.price, "price");
       const sv = { id: cur.id };
       if (args.name) sv.name = args.name;
       if (args.description != null) sv.description = args.description;
@@ -3669,7 +3693,8 @@ var writeTools = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
       const name = req(args, "name");
-      const vk = req(args, "sale_price");
+      const vk = money(req(args, "sale_price"), "sale_price");
+      money(req(args, "purchase_price"), "purchase_price");
       const have = ((await ctx.hero.gql(`query ($s: String) { supply_product_versions(search: $s, first: 50) { nr is_deleted base_data { name } } }`, { s: String(req(args, "nr")) })).supply_product_versions ?? []).find((x) => !x.is_deleted && norm(x.nr ?? "") === norm(String(args.nr)));
       if (have) duplicate(args, `den Artikel ${have.nr} '${have.base_data?.name}'`);
       const d = await ctx.hero.gql(
@@ -3829,11 +3854,12 @@ var writeTools = [
     async handler(args, ctx) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(String(req(args, "start")).trim())) throw new HeroError("start braucht eine Uhrzeit, z. B. '2026-12-01T07:00'. Nachfragen, wann begonnen wurde.");
       const start = berlin(req(args, "start"));
+      if (args.hours != null && !(typeof args.hours === "number" && args.hours > 0)) throw new HeroError("hours muss gr\xF6\xDFer als 0 sein.");
       if (Boolean(args.end) === Boolean(args.hours)) throw new HeroError("Genau eins angeben: end ODER hours.");
       const t = {
         project_match_id: args.job_id ? args.project_match_id : req(args, "project_match_id"),
         start,
-        end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + args.hours * 36e5).toISOString(),
+        end: args.end ? berlin(args.end) : new Date(new Date(start).getTime() + Math.round(args.hours * 60) * 6e4).toISOString(), // to the nearest minute: 0.33 h is 20 minutes
         comment: args.comment ?? ""
       };
       if (args.employee) t.partner_id = employee(ctx, args.employee).partner_id;
@@ -3854,6 +3880,7 @@ var writeTools = [
         if (hit.length !== 1) throw new HeroError(`Zeitart '${args.category}' gibt es nicht. Vorhanden: ${cats.map((x) => x.name).join(", ")}.`);
         t.tracking_times_category_id = hit[0].id;
       }
+      if (args.hours != null && new Date(t.end) - new Date(t.start) < 6e4) throw new HeroError("Weniger als eine Minute l\xE4sst sich nicht buchen.");
       if (!(new Date(t.end) > new Date(t.start))) throw new HeroError("Das Ende muss nach dem Beginn liegen.");
       if (new Date(t.end) - new Date(t.start) > 16 * 36e5) throw new HeroError("Mehr als 16 Stunden am St\xFCck: bitte Beginn und Dauer pr\xFCfen.");
       // Nobody works in two places at once: an entry overlapping another of the same person is refused.
@@ -3950,7 +3977,9 @@ var writeTools = [
         amount = Math.round((rest - (args.skonto_percent != null ? Math.round(gross(doc0) * args.skonto_percent) / 100 : args.skonto ?? 0)) * 100) / 100;
         if (amount <= 0) throw new HeroError(`${doc0.nr} ist bereits vollst\xE4ndig bezahlt.`);
       }
-      if (!(amount > 0)) throw new HeroError("amount muss gr\xF6\xDFer als 0 sein.");
+      // whole cents first: 0.004 is nothing, and 14.885 on an open 14.88 is one cent too much
+      if (typeof amount === "number") amount = Math.round(amount * 100 + 1e-7) / 100;
+      if (!(amount > 0)) throw new HeroError("amount muss gr\xF6\xDFer als 0 sein (mindestens 1 Cent).");
       if (args.skonto != null && args.skonto_percent != null) throw new HeroError("Nur eins angeben: skonto ODER skonto_percent.");
       if (args.skonto_percent != null && !(args.skonto_percent >= 0 && args.skonto_percent <= 10)) throw new HeroError("skonto_percent muss zwischen 0 und 10 liegen.");
       const skonto = args.skonto_percent != null ? Math.round(gross(doc0) * args.skonto_percent) / 100 : args.skonto ?? 0;
@@ -3986,7 +4015,8 @@ var writeTools = [
         ...(skonto ? { skonto_gewaehrt: skonto, bei_skonto_erwartet: Math.round((gross(doc) - skonto) * 100) / 100 } : {}),
         bezahlt_gesamt: bezahlt,
         restbetrag: Math.round((gross(doc) - bezahlt) * 100) / 100,
-        ist_offen: b?.is_open ?? null,
+        // HERO keeps is_open when Skonto was spread over several payments; nothing owed means not open
+        ist_offen: gross(doc) - bezahlt <= 5e-3 ? false : b?.is_open ?? null,
         zahlungen: b?.payments ?? []
       };
     }
