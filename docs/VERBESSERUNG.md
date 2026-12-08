@@ -323,5 +323,5 @@ eigene Daten "TEST-AUTO-…" an und räumt sie weg) im Testbetrieb geprüft.
 | C9, C10 | erledigt | Termin, der sich mit derselben Person überschneidet, und Termin in der Vergangenheit nur mit Bestätigung; Feiertag und Wochenende bleiben Hinweis |
 | D1–D4, D6–D13, D15, D18 | erledigt | siehe Liste; D16 als Hinweis an der Projektakte |
 | D5 | unverändert | Überschneidungen auf archivierten Projekten zählen weiter (die Zeit ist gebucht), sind aber gekennzeichnet |
-| D14 | offen | erlaubte Adressen stehen in der Fehlermeldung, nicht in der Beschreibung |
+| D14 | erledigt (4.3.1) | Beschreibung von Datei hochladen und Anfrage nennt Dateitypen und, je nach Anmeldung, die erlaubten Link-Adressen |
 | D17 | geklärt | die genannten Lieferanten sind gelöschte Kontakte aus früheren Tests |

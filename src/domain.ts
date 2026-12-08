@@ -4388,4 +4388,4 @@ async function loadFileRaw(args) {
 
 
 export const domainTools = [...readTools, ...writeTools];
-export { allPages, berlin, buildPositions, catalogItem, defaultPartner, discoverConfig, employee, getConfig, gross, positionActions, resolveDocumentType };
+export { FILE_TYPES, allPages, berlin, buildPositions, catalogItem, defaultPartner, discoverConfig, employee, getConfig, gross, positionActions, resolveDocumentType };

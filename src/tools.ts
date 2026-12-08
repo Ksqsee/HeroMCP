@@ -1,5 +1,5 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
-import { domainTools, getConfig } from "./domain";
+import { domainTools, FILE_TYPES, getConfig } from "./domain";
 import { serverIcons } from "./icon";
 import { z } from "zod";
 import { argName, assertAllowedFields, assertReadOnly, buildQuery, coerceVariables, Hero, HeroError, InputError, namedType, type Schema, type Spec, type TypeRef, typeString } from "./hero";
@@ -509,7 +509,7 @@ const ORDER = Object.keys(TITLES);
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me, origin } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.3.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.3.1", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Every tool gets its title from TITLES, and the list a client shows follows that order.
   const register = server.registerTool.bind(server) as (...a: any[]) => any;
   const queued: [number, any[]][] = [];
@@ -652,6 +652,13 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       };
       return { hero: h, cfg: await getConfig(kv ?? noCache, h, apiKey), kv, role, uploadHosts, me, user: props.apiKey ? undefined : props.user };
     })());
+  // What files this login may hand over, said where the model reads it before trying (D14).
+  const fileNote = (name: string, text: string) =>
+    name !== "upload_file" && name !== "create_lead"
+      ? text
+      : `${text} Erlaubte Dateitypen: ${FILE_TYPES.join(", ")}; Programme und Dateien, deren Inhalt nicht zur Endung passt, werden abgelehnt. ${
+          role === "admin" ? "Links (url): jede https-Adresse." : uploadHosts.length ? `Links (url) nur von: ${uploadHosts.join(", ")}; sonst die Datei als content_base64 übergeben.` : "Links (url) gehen mit dieser Anmeldung nicht: die Datei als content_base64 übergeben (im Chat hochladen lassen)."
+        }`;
   for (const t of domainTools as DomainTool[]) {
     const writes = !t.annotations?.readOnlyHint;
     if (writes && role === "read") continue;
@@ -660,7 +667,7 @@ export function buildServer(url: string, apiKey: string, props: Props, role: Rol
       t.name,
       {
         title: t.title,
-        description: t.description,
+        description: fileNote(t.name, t.description),
         inputSchema: lenient(t.inputSchema),
         annotations: { readOnlyHint: !writes, destructiveHint: false, openWorldHint: false, ...t.annotations },
       },
