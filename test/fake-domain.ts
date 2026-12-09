@@ -168,6 +168,12 @@ export function fakeHero() {
     absences: () => s.absences,
     holidays: () => s.holidays,
     tasks: (_q, v) => s.tasks.filter((t) => t.project_match_id === v.p),
+    supply_texts: () => [
+      { id: 757, type: "text", title: "Angebot - Einleitung HERO", text: "<p>{{Customer.title_full_name}},</p><p>vielen Dank für Ihre Anfrage.</p>" },
+      { id: 758, type: "text", title: "Angebot - Abschluss HERO", text: "<p>Mit freundlichen Grüßen</p><p>{{Partner.full_name}}</p>" },
+      { id: 172321, type: "text", title: "Hinweistext - VOB Teil B/C", text: "<p>Es gilt die VOB Teil B/C.</p>" },
+      { id: 5173, type: "title", title: "Zwischentitel", text: "Zusatzleistungen" },
+    ],
     // by employee and days (log_time, list_time), or all of one project (get_project)
     tracking_times: (_q, v) => s.times.filter((t) => (v.p != null ? t.project_match_id === v.p : (!v.u || v.u.includes(t.partner_id)) && berlinDay(t.start) >= v.s && berlinDay(t.start) <= v.e)),
     Receipt_Receipt: (_q, v) => s.receipts.find((r) => r.id === v.i) ?? null,

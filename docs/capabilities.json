@@ -164,6 +164,7 @@
  "tool:find_free_slots": "works",
  "tool:list_documents (all projects)": "works",
  "tool:list_receipts": "works",
+ "tool:list_text_templates": "works",
  "tool:list_calendar": "works",
  "tool:list_customers": "works",
  "tool:list_articles": "works",

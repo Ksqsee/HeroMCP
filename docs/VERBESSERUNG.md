@@ -325,3 +325,22 @@ eigene Daten "TEST-AUTO-…" an und räumt sie weg) im Testbetrieb geprüft.
 | D5 | unverändert | Überschneidungen auf archivierten Projekten zählen weiter (die Zeit ist gebucht), sind aber gekennzeichnet |
 | D14 | erledigt (4.3.1) | Beschreibung von Datei hochladen und Anfrage nennt Dateitypen und, je nach Anmeldung, die erlaubten Link-Adressen |
 | D17 | geklärt | die genannten Lieferanten sind gelöschte Kontakte aus früheren Tests |
+
+## Textbausteine (09.12.2026, Version 4.4.0)
+
+| Wunsch | Stand |
+|---|---|
+| Bausteine lesen | neues Werkzeug list_text_templates (Suche nach Titel/Text, Filter Text/Zwischentitel, zeigt die Platzhalter) |
+| Einleitung / Abschluss per Baustein, weitere Bausteine vor oder nach den Positionen | intro_text_id, outro_text_id, extra_text_ids, extra_texts_position bei create_offer, create_document, create_invoice_from_offer, create_order_confirmation; dazu intro_text / outro_text für einen einmaligen eigenen Text |
+| Platzhalter | HERO füllt sie im PDF aus, auch in selbst eingefügten Texten (geprüft: Anrede, Zahlungsziel, Dokumentnummer, Datum, Projektnummer) |
+| Bausteine anlegen oder ändern | nicht machbar: HEROs Schnittstelle hat dafür keinen Befehl (alle 87 Schreibbefehle geprüft). Bausteine in HERO selbst anlegen; bis dahin den Text als outro_text mitgeben |
+
+Wie es funktioniert: HERO setzt seine Standardtexte beim Anlegen fest ein und lässt sie danach nicht
+mehr austauschen. Werden eigene Texte gewünscht, wird das Dokument ohne Standardtexte angelegt; die
+Betreffzeile ("Angebot Nr. …", "Rechnung-Nr. …") und der nicht ersetzte Teil (z. B. die Einleitung)
+werden so eingesetzt, wie HERO sie bei diesem Dokumenttyp zuletzt verwendet hat. Fälligkeit und
+Zahlungsbedingungen einer Rechnung bleiben erhalten (geprüft). HERO stellt nur einen Textblock vor die
+Tabelle; alles davor wird daher zu einem Block zusammengefasst.
+
+Hinweis: {{Partner.full_name}} ist der Inhaber des HERO-Zugangs, ebenso der "Ansprechpartner" im
+Kopf des PDF. Für eine andere Unterschrift den Namen direkt in den Text schreiben.

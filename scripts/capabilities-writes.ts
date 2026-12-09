@@ -349,6 +349,7 @@ export async function toolCases(readsOnly: boolean) {
   seen.add("list_documents (all projects)");
   record("tool", "list_documents (all projects)", judge(await tool("list_documents", { limit: 5 }), (d) => Array.isArray(d?.dokumente)));
   await check("list_receipts", {}, (d) => found(d?.belege, (b) => b.receipt_id === fx.receiptId));
+  await check("list_text_templates", { type: "text" }, (d) => d?.anzahl > 0 && d.bausteine.every((b: any) => b.id && b.typ === "text"));
   await check("list_calendar", range, (d) => found(d?.termine, (t) => t.id === fx.eventId));
   await check("list_customers", { search: "MCP-Check", limit: 5 }, (d) => found(d?.kontakte, (k) => k.id === fx.contactId));
   await check("list_articles", { search: "MCP-CHECK", limit: 5 }, (d) => found(d?.artikel, (a) => a.product_id === fx.productId));

@@ -51,7 +51,7 @@ const INSTRUCTIONS = (role: Role, me?: string) => `HERO ist die Handwerkersoftwa
 - Geld: Preise sind netto, wenn nicht ausdrücklich brutto oder "Endpreis" gesagt wird (dann prices_are_gross: true). Nennt jemand für einen Privatkunden nur einen Betrag, nachfragen. Offene Posten und Zahlungen sind brutto. Nie raten.
 - Angebote möglichst aus dem Stamm bauen: erst list_services / list_articles, dann Positionen als { nr, quantity }. Nur was es im Stamm nicht gibt, als freie Position. So stimmen Preise, Texte und die Kalkulation in HERO.
 - Den Stand in HERO mitführen: nach dem Angebot set_project_stage; sagt der Kunde zu, create_order_confirmation (markiert das Angebot als angenommen), sagt er ab, set_offer_status; ändert er etwas, copy_offer (nicht neu tippen). Offene Angebote zum Nachfassen zeigt list_offers.
-- Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) setzt HERO in jedes Dokument selbst; nur Besonderes als note mitgeben.
+- Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) setzt HERO in jedes Dokument selbst; nur Besonderes als note mitgeben. Soll ein anderer Text rein (anderer Abschluss, eigene Unterschrift, VOB-Hinweis): Textbausteine zeigt list_text_templates, dann intro_text_id / outro_text_id / extra_text_ids, oder ein eigener Text als intro_text / outro_text.
 - Dokumente (Angebot, Rechnung, Mahnung) werden erzeugt, aber nicht an den Kunden verschickt. Soll etwas verschickt werden: den PDF-Link geben (download_document), die Person verschickt selbst.
 - Vor einer Rechnung (create_invoice_from_offer, create_partial_invoice, create_document rechnung) Kunde, Projekt, Positionen (get_document) und Summe nennen und das Ja abwarten: Sie bekommt sofort eine Rechnungsnummer.
 - Lehnt ein Werkzeug etwas als schon vorhanden ab, das der Person sagen; confirm_duplicate nur nach ihrem ausdrücklichen Ja.
@@ -465,6 +465,7 @@ export const TITLES: Record<string, string> = {
   create_reminder: "Rechnungen: Mahnung",
   list_documents: "Dokumente: auflisten",
   get_document: "Dokumente: Positionen ansehen",
+  list_text_templates: "Dokumente: Textbausteine",
   download_document: "Dokumente: PDF-Link",
   create_document: "Dokumente: anderes Dokument anlegen",
   upload_file: "Dokumente: Datei hochladen",
@@ -509,7 +510,7 @@ const ORDER = Object.keys(TITLES);
 export function buildServer(url: string, apiKey: string, props: Props, role: Role = "read", kv?: KVNamespace, opts: Options = {}): McpServer {
   const { uploadHosts = [], company: companyKey, employee: me, origin } = opts;
   const hero = new Hero(url, apiKey);
-  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.3.1", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
+  const server = new McpServer({ name: "hero", title: "HERO Handwerkersoftware", version: "4.4.0", ...(origin ? { websiteUrl: origin, icons: serverIcons(origin) } : {}) } as any, { instructions: role === "read" ? READ_INSTRUCTIONS(me) : INSTRUCTIONS(role, me) });
   // Every tool gets its title from TITLES, and the list a client shows follows that order.
   const register = server.registerTool.bind(server) as (...a: any[]) => any;
   const queued: [number, any[]][] = [];

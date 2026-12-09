@@ -819,6 +819,26 @@ describe("open invoices and revenue", () => {
     expect(hero.sent("update_tracking_time")[0].t.end).toBe("2026-12-01T06:20:00.000Z");
   });
 
+  it("text templates: listed with their placeholders, and used as intro, closing and extra blocks instead of HERO's standard texts", async () => {
+    const list = await run("list_text_templates", { search: "vob" });
+    expect(list.bausteine).toEqual([{ id: 172321, typ: "text", titel: "Hinweistext - VOB Teil B/C", text: "Es gilt die VOB Teil B/C." }]);
+    expect((await run("list_text_templates", {})).bausteine.find((x: Row) => x.id === 757).platzhalter).toEqual(["{{Customer.title_full_name}}"]);
+    const line = { name: "Haustür", unit: "Stk", quantity: 1, unit_price: 2000 };
+    await run("create_offer", { project_match_id: 1, positions: [line], intro_text_id: 757, extra_text_ids: [172321], outro_text: "Mit freundlichen Grüßen\nLukas Ehling" });
+    const [sent] = hero.sent("create_document");
+    expect(sent.i.with_defaults).toBe(false);
+    const order = sent.a.map((a: Row) => Object.keys(a)[0]);
+    // HERO keeps only the first text block above the table: subject and intro go in as one block
+    expect(order).toEqual(["set_recipient", "add_text", "add_product_position", "add_text"]);
+    expect(sent.a[1].add_text.text).toMatch(/Nr\. \{\{CustomerDocument\.nr\}\}.*\{\{Customer\.title_full_name\}\}/); // subject line, then the intro
+    expect(sent.a[3].add_text.text).toBe("<p>Es gilt die VOB Teil B/C.</p><p>Mit freundlichen Grüßen</p><p>Lukas Ehling</p>");
+    await expect(run("create_offer", { project_match_id: 1, positions: [line], outro_text_id: 99, confirm_duplicate: true })).rejects.toThrow(/Textbaustein 99 .* gibt es nicht/);
+    expect(hero.sent("create_document")).toHaveLength(1);
+    // without text arguments nothing changes: HERO's standard texts
+    await run("create_offer", { project_match_id: 1, positions: [{ ...line, unit_price: 2100 }] });
+    expect(hero.sent("create_document")[1].i.with_defaults).toBe(true);
+  });
+
   it("periods: a German date, a day that does not exist or an end before the start is refused, not silently ignored", async () => {
     for (const tool of ["revenue_report", "list_payments", "list_time", "get_schedule", "list_calendar"]) {
       await expect(run(tool, { start: "01.12.2026", end: "31.12.2026" }), tool).rejects.toThrow(/als 'YYYY-MM-DD'/);

@@ -1,6 +1,6 @@
 {
   "name": "hero-mcp",
-  "version": "4.3.1",
+  "version": "4.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,7 +26,7 @@
     "@cloudflare/workers-types": "^5.20261008.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "4.3.11",
+    "vitest": "4.4.01",
     "wrangler": "^4.148.0"
   }
 }

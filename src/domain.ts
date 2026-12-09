@@ -125,6 +125,57 @@ function phoneTerm(term) {
 function calendarSpan([from, to]) {
   if (addDays(from, 396) < to) throw new HeroError("Der Kalender zeigt h\xF6chstens 13 Monate auf einmal. Den Zeitraum k\xFCrzen.");
 }
+/** The company's text templates (Textbausteine). */
+async function textTemplates(ctx) {
+  return (await ctx.hero.gql(`query { supply_texts(first: 500) { id type title text } }`)).supply_texts ?? [];
+}
+var html = (t) => (/<[a-z][^>]*>/i.test(t) ? t : String(t).split(/\n{2,}|\n/).map((l) => `<p>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`).join(""));
+/**
+ * Own intro, closing and extra text blocks for a document. HERO's standard texts cannot be swapped or removed
+ * once in: the document is then built without them (with_defaults false), and the subject line, the intro and the
+ * closing HERO would have set are written here, the ones not replaced taken from the type's newest document.
+ * Placeholders ({{Customer.title_full_name}}, {{CustomerDocument.nr}} …) are filled in by HERO in the PDF.
+ */
+async function documentTexts(ctx, args, typeId) {
+  const want = ["intro_text_id", "outro_text_id", "intro_text", "outro_text"].some((k) => args[k] != null && args[k] !== "") || (args.extra_text_ids ?? []).length;
+  if (!want) return null;
+  if (args.intro_text_id != null && args.intro_text) throw new HeroError("Entweder intro_text_id oder intro_text, nicht beides.");
+  if (args.outro_text_id != null && args.outro_text) throw new HeroError("Entweder outro_text_id oder outro_text, nicht beides.");
+  const all = await textTemplates(ctx);
+  const byId = new Map(all.map((x) => [x.id, x]));
+  const pick = (id, what) => {
+    const x = byId.get(Number(id));
+    if (!x) throw new HeroError(`Textbaustein ${id} (${what}) gibt es nicht. Die Bausteine zeigt list_text_templates. Nichts wurde angelegt.`);
+    return x;
+  };
+  // What HERO puts in by itself for this type: read from the newest document of the type that has its standard texts.
+  const recent = await ctx.hero.gql(
+    `query ($t: [Int]) { customer_documents(document_type_ids: $t, last: 15, orderBy: "date") { id status_code published_customer_document_draft { data } } }`,
+    { t: [typeId] }
+  ).then((x) => x.customer_documents ?? [], () => []);
+  let std = null;
+  for (const d of recent.reverse()) {
+    const data = draftData(d);
+    const items = data?.items ?? [];
+    const first = items[0], last = [...items].reverse().find((x) => x?.type === "text" && Number(x.id) > 0);
+    if (first?.type === "text" && Number(first.id) > 0) { std = { subject: data.subject ?? "", intro: byId.get(Number(first.id)) ?? null, outro: last && last !== first ? byId.get(Number(last.id)) ?? null : null }; break; }
+  }
+  const typeName = (ctx.cfg.documentTypeList ?? []).find((t) => t.id === typeId)?.name ?? "Dokument";
+  const used = [];
+  const block = (x, role) => { used.push(`${role}: ${x.id ? `${x.id} '${x.title}'` : "eigener Text"}`); return x.type === "title" ? { add_title: { text: x.text || x.title, tier: 0 } } : { add_text: { text: x.text } }; };
+  const intro = args.intro_text_id != null ? pick(args.intro_text_id, "Einleitung") : args.intro_text ? { text: html(args.intro_text) } : std?.intro;
+  const outro = args.outro_text_id != null ? pick(args.outro_text_id, "Abschluss") : args.outro_text ? { text: html(args.outro_text) } : std?.outro;
+  if (!intro || !outro) throw new HeroError(`Die Standard-${!intro ? "Einleitung" : "Schlusstext"} f\xFCr '${typeName}' lie\xDF sich nicht ermitteln (noch kein Dokument dieses Typs mit Standardtexten). Bitte beide angeben: Einleitung und Abschluss (als Baustein-id oder Text). Nichts wurde angelegt.`);
+  const extras = (args.extra_text_ids ?? []).map((id) => pick(id, "weiterer Baustein"));
+  const subject = (std?.subject || `${typeName.replace(/ - Briefpapier$/i, "")} Nr. `).replace(/\s*$/, " ");
+  // HERO puts only the FIRST text block before the positions; every further one lands after the table.
+  // So everything that belongs above the positions goes in as one block (a heading as bold paragraph).
+  const asHtml = (b) => (b.add_title ? `<p><strong>${b.add_title.text}</strong></p>` : b.add_text.text);
+  const vor = (args.extra_texts_position ?? "nach") === "vor";
+  const top = [{ add_text: { text: `<p><strong>${subject}{{CustomerDocument.nr}}</strong></p>` } }, block(intro, "Einleitung"), ...(vor ? extras.map((x) => block(x, "Baustein")) : [])];
+  const bottom = [...(vor ? [] : extras.map((x) => block(x, "Baustein"))), block(outro, "Abschluss")];
+  return { before: [{ add_text: { text: top.map(asHtml).join("") } }], after: [{ add_text: { text: bottom.map(asHtml).join("") } }], used };
+}
 var madeToday = (x) => [today(), new Date().toISOString().slice(0, 10)].includes(String(x?.date ?? "").slice(0, 10));
 // The same request twice (a retry after a timeout, a second "mach die Rechnung") must not create a second
 // invoice, payment or time entry. Tools refuse the repeat and say what exists; confirm_duplicate overrides.
@@ -345,6 +396,14 @@ function resolveDocumentType(cfg, wanted) {
 // shared/src/types.ts
 var str = (description) => ({ type: "string", description });
 var int = (description) => ({ type: "integer", description });
+var TEXT_ARGS = {
+  intro_text_id: int("Optional: Textbaustein (id aus list_text_templates) als Einleitung STATT der Standard-Einleitung."),
+  outro_text_id: int("Optional: Textbaustein als Abschluss STATT des Standard-Abschlusses. Achtung bei Rechnungen: der Standard-Abschluss enth\xE4lt meist die Zahlungsbedingungen."),
+  intro_text: str("Optional: eigener Einleitungstext statt der Standard-Einleitung (Alternative zu intro_text_id). Platzhalter wie {{Customer.title_full_name}} (Anrede mit Namen) setzt HERO im PDF ein."),
+  outro_text: str("Optional: eigener Abschlusstext statt des Standard-Abschlusses (Alternative zu outro_text_id), z. B. mit Gru\xDF und Namen. {{Partner.full_name}} w\xE4re der Inhaber des HERO-Zugangs; einen anderen Namen direkt hineinschreiben."),
+  extra_text_ids: { type: "array", items: { type: "integer" }, description: "Optional: weitere Textbausteine (ids aus list_text_templates), z. B. 'Hinweistext - VOB'." },
+  extra_texts_position: { type: "string", enum: ["vor", "nach"], description: "Wo die weiteren Bausteine stehen: 'vor' den Positionen (nach der Einleitung) oder 'nach' ihnen (vor dem Abschluss). Default 'nach'." }
+};
 var num = (description) => ({ type: "number", description });
 var bool = (description) => ({ type: "boolean", description });
 function req(args, name) {
@@ -1369,6 +1428,32 @@ var readTools = [
     }
   },
   {
+    name: "list_text_templates",
+    title: "Textbausteine",
+    description: "Die Textbausteine des Betriebs (Einleitungen, Abschl\xFCsse, Hinweise wie VOB, Zwischentitel) mit id, Titel und Text. Die id geht als intro_text_id, outro_text_id oder extra_text_ids an create_offer, create_document, create_invoice_from_offer und create_order_confirmation. Anlegen oder \xE4ndern lassen sich Bausteine nur in HERO selbst; f\xFCr einen einmaligen eigenen Text intro_text / outro_text nehmen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        search: str("Optional: Teil des Titels oder Textes, z. B. 'Angebot', 'VOB', 'Abschluss'."),
+        type: { type: "string", enum: ["text", "title"], description: "Optional: 'text' (Textblock) oder 'title' (Zwischentitel)." }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true },
+    async handler(args, ctx) {
+      const plainText = (t) => String(t ?? "").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\n{2,}/g, "\n").trim();
+      const want = args.search ? norm(args.search) : null;
+      const rows = (await textTemplates(ctx))
+        .filter((x) => (!args.type || x.type === args.type) && (!want || norm(`${x.title} ${plainText(x.text)}`).includes(want)))
+        .map((x) => {
+          const t = plainText(x.text);
+          const ph = [...new Set(String(x.text ?? "").match(/\{\{[^}]+\}\}/g) ?? [])];
+          return { id: x.id, typ: x.type, titel: x.title, text: t.length > 600 ? `${t.slice(0, 600)} …` : t, ...(ph.length ? { platzhalter: ph } : {}) };
+        });
+      return { anzahl: rows.length, bausteine: rows, hinweis: "Platzhalter ({{Customer.title_full_name}} = 'Sehr geehrter Herr …', {{Partner.full_name}} = Inhaber des HERO-Zugangs, {{CustomerDocument.due_time}} = Zahlungsziel in Tagen, {{CustomerDocument.nr}} = Dokumentnummer) setzt HERO erst im PDF ein." };
+    }
+  },
+  {
     name: "get_document",
     title: "Dokument mit Positionen",
     description: "Ein Angebot, eine Rechnung oder ein anderes Dokument mit seinen Positionen (Nummer, Name, Menge, Einheit, Einzelpreis, Summe), Summen, Status und Bezug. Vor einer Rechnung aus einem Angebot und vor copy_offer hiermit die Positionen ansehen und der Person nennen.",
@@ -2071,14 +2156,17 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
   const stage0 = await stageRead();
   const stageBefore = stage0?.name ?? null;
   const startedAt = Date.now();
+  // Own texts: after the recipient and references, before the positions; the closing at the very end.
+  const texts = ctx.docTexts ?? null;
+  const lead = actions.findIndex((a) => !a.set_recipient && !a.set_reference_documents && !a.set_options);
   const r = await ctx.hero.gql(
     `mutation ($i: Documents_CreateDocumentInput!, $a: [Documents_DocumentBuilderActionInput!]!) {
        create_document(input: $i, actions: $a) { customer_document_id } }`,
     {
       // with_defaults: the company's own standard texts for this document type (salutation, introduction,
       // closing text with payment terms), as when the document is created in HERO itself.
-      i: { document_type_id: documentTypeId, project_match_id: projectMatchId, publish, with_defaults: true },
-      a: actions
+      i: { document_type_id: documentTypeId, project_match_id: projectMatchId, publish, with_defaults: !texts },
+      a: texts ? [...actions.slice(0, lead), ...texts.before, ...actions.slice(lead), ...texts.after] : actions
     }
   ).catch(async (e) => {
     // HERO sometimes answers a create with an error and has created the document all the same: look before
@@ -2119,6 +2207,7 @@ async function createDocument(ctx, documentTypeId, projectMatchId, actions, publ
     status: doc?.status_name ?? null,
     pdf_bereit: Boolean(doc?.file_upload?.uuid),
     ...(stage ? { projektstufe: stage } : {}),
+    ...(texts ? { texte: texts.used } : {}),
     // HERO decides this by document type, not by what happened on site (an Abschlag before the work sets "Kundenrechnung").
     ...(kept ? { projektstufe_hinweis: `HERO hatte die Projektstufe auf '${kept}' gestellt; sie steht wie gew\xFCnscht wieder auf '${stage}'.` } : {}),
     ...(stage && stageBefore && stage !== stageBefore ? { projektstufe_hinweis: `HERO hat die Projektstufe selbst von '${stageBefore}' auf '${stage}' gesetzt. Der Person sagen; passt das nicht (z. B. Abschlag vor der Montage), mit set_project_stage zur\xFCckstellen.` } : {}),
@@ -2836,6 +2925,12 @@ var writeTools = [
         discount_percent: num("Nachlass in Prozent auf das Gesamtdokument."),
         prices_are_gross: bool("true, wenn die unit_price-Angaben Bruttopreise (inkl. MwSt.) sind. Default false = netto."),
         allow_cent_difference: bool("Nur mit prices_are_gross und nur nach R\xFCckfrage: anlegen, obwohl die Endsumme um 1 Cent abweicht."),
+        intro_text_id: TEXT_ARGS.intro_text_id,
+        outro_text_id: TEXT_ARGS.outro_text_id,
+        intro_text: TEXT_ARGS.intro_text,
+        outro_text: TEXT_ARGS.outro_text,
+        extra_text_ids: TEXT_ARGS.extra_text_ids,
+        extra_texts_position: TEXT_ARGS.extra_texts_position,
         confirm_duplicate: DUP
       },
       required: ["project_match_id", "positions"],
@@ -2843,6 +2938,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.docTexts = null;
       const pm = req(args, "project_match_id");
       const actions = [{ set_recipient: await recipientFor(ctx, pm) }];
       if (args.title) actions.push({ add_title: { text: args.title, tier: 0 } });
@@ -2866,6 +2962,7 @@ var writeTools = [
       }
       exactGross(args, pos);
       await sameDocToday(ctx, args, resolveDocumentType(ctx.cfg, "angebot"), pm, pos);
+      ctx.docTexts = await documentTexts(ctx, args, resolveDocumentType(ctx.cfg, "angebot"));
       const made = withStamm(pos, grossNote(pos, await createDocument(ctx, resolveDocumentType(ctx.cfg, "angebot"), pm, actions, true)), Boolean(args.discount_percent));
       return args.prices_are_gross && args.discount_percent ? { ...made, hinweis_brutto: "Bruttopreise mit Nachlass: HERO rundet den Nachlass auf der Nettosumme, die Endsumme kann um 1 Cent von der eigenen Rechnung abweichen. Die Summe oben ist die g\xFCltige." } : made;
     }
@@ -2881,6 +2978,12 @@ var writeTools = [
         project_match_id: int("Die Projekt-ID."),
         keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
         confirm_not_accepted: bool("Nur nach ausdr\xFCcklichem Ja: Rechnung zu einem Angebot, das noch nicht als angenommen markiert ist."),
+        intro_text_id: TEXT_ARGS.intro_text_id,
+        outro_text_id: TEXT_ARGS.outro_text_id,
+        intro_text: TEXT_ARGS.intro_text,
+        outro_text: TEXT_ARGS.outro_text,
+        extra_text_ids: TEXT_ARGS.extra_text_ids,
+        extra_texts_position: TEXT_ARGS.extra_texts_position,
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -2888,6 +2991,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.docTexts = null;
       ctx.keepStage = args.keep_stage === true;
       const offerId = req(args, "offer_document_id");
       const d = await ctx.hero.gql(
@@ -2951,6 +3055,7 @@ var writeTools = [
         ...carriedDiscount(data, doc),
         ...partials.map((x) => ({ add_product_position: { nr: DEDUCT_NR, name: `abz\xFCglich Abschlagsrechnung ${x.nr} vom ${String(x.date).split("-").reverse().join(".")}`, description: "", unit_type: unit("pauschal"), quantity: 1, net_price: -(x.value ?? 0), vat_percent: x.value ? Math.round(((x.vat ?? 0) / x.value) * 100) : 19 } }))
       ];
+      ctx.docTexts = await documentTexts(ctx, args, resolveDocumentType(ctx.cfg, "rechnung"));
       const res = sameAmount(await createDocument(ctx, resolveDocumentType(ctx.cfg, "rechnung"), pm, actions, true), { nr: doc.nr, value: Math.round((doc.value - deducted) * 100) / 100 }, partials.length ? "Angebot abz\xFCglich Abschl\xE4ge" : "Angebot");
       if (!partials.length) return res;
       if (res.brutto == null) return { ...res, schlussrechnung: true, abgezogene_abschlaege: partials.map((x) => `${x.nr} (${x.value} \u20AC netto)`), hinweis: `Schlussrechnung: ${partials.length} Abschlagsrechnung(en) \xFCber zusammen ${deducted} \u20AC netto sind abgezogen. ${res.hinweis}` };
@@ -2985,6 +3090,12 @@ var writeTools = [
         recipient_contact_id: int("Empf\xE4nger, wenn es NICHT der Kunde des Projekts ist: Kontakt-ID, z. B. der Lieferant bei einem Bestellschein (dort Pflicht)."),
         service_period: str("Leistungsdatum oder -zeitraum als Text, z. B. '03.11. bis 14.11.2026'. Steht als Zeile im Dokument (Pflichtangabe auf Rechnungen, wenn es vom Rechnungsdatum abweicht)."),
         body: str("Nur f\xFCr einen Brief (Dokumenttyp 'Brief'): der Text des Briefs. Die Anrede setzt HERO selbst, also ohne 'Sehr geehrte …' beginnen. Ein Brief braucht keine positions."),
+        intro_text_id: TEXT_ARGS.intro_text_id,
+        outro_text_id: TEXT_ARGS.outro_text_id,
+        intro_text: TEXT_ARGS.intro_text,
+        outro_text: TEXT_ARGS.outro_text,
+        extra_text_ids: TEXT_ARGS.extra_text_ids,
+        extra_texts_position: TEXT_ARGS.extra_texts_position,
         confirm_duplicate: DUP
       },
       required: ["project_match_id", "doc_type"],
@@ -2992,6 +3103,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.docTexts = null;
       ctx.keepStage = args.keep_stage === true;
       const pm = req(args, "project_match_id");
       const typeId = resolveDocumentType(ctx.cfg, req(args, "doc_type"));
@@ -3025,6 +3137,7 @@ var writeTools = [
         if (!args.body) throw new HeroError("Ein Brief braucht body (den Text). Die Anrede setzt HERO selbst.");
         actions.push({ add_text: { text: String(args.body) } });
         await sameDocToday(ctx, { ...args, confirm_duplicate: true }, typeId, pm, { net: 0 });
+        ctx.docTexts = await documentTexts(ctx, args, typeId);
         return await createDocument(ctx, typeId, pm, actions, true);
       }
       if (!(args.positions ?? []).length) throw new HeroError("positions fehlt (nur ein Brief kommt ohne Positionen aus).");
@@ -3044,6 +3157,7 @@ var writeTools = [
       if (args.note || args.intro) actions.push({ add_text: { text: String(args.note || args.intro) } });
       exactGross(args, pos);
       await sameDocToday(ctx, args, typeId, pm, pos);
+      ctx.docTexts = await documentTexts(ctx, args, typeId);
       const made = withStamm(pos, grossNote(pos, await createDocument(ctx, typeId, pm, actions, true)));
       const notes = [
         order ? "Bestellschein an den Lieferanten, Stammartikel mit Einkaufspreis." : "",
@@ -3456,6 +3570,12 @@ var writeTools = [
         doc_type: str("Default 'auftragsbestaetigung'. Oder 'lieferschein' bzw. der Name eines Dokumenttyps aus status."),
         positions: { type: "array", items: { type: "integer" }, description: "Nur diese Positionsnummern des Angebots \xFCbernehmen (pos aus get_document), z. B. f\xFCr einen Lieferschein \xFCber einen Teil. Leer = alle." },
         keep_stage: bool("true: die Projektstufe bleibt, wie sie ist (HERO stellt sie bei manchen Dokumenten von selbst um, z. B. auf 'Kundenrechnung' schon beim Abschlag)."),
+        intro_text_id: TEXT_ARGS.intro_text_id,
+        outro_text_id: TEXT_ARGS.outro_text_id,
+        intro_text: TEXT_ARGS.intro_text,
+        outro_text: TEXT_ARGS.outro_text,
+        extra_text_ids: TEXT_ARGS.extra_text_ids,
+        extra_texts_position: TEXT_ARGS.extra_texts_position,
         confirm_duplicate: DUP
       },
       required: ["offer_document_id"],
@@ -3463,6 +3583,7 @@ var writeTools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async handler(args, ctx) {
+      ctx.docTexts = null;
       ctx.keepStage = args.keep_stage === true;
       const offerId = req(args, "offer_document_id");
       const offer = (await ctx.hero.gql(
@@ -3495,6 +3616,7 @@ var writeTools = [
         { set_reference_documents: { referenceDocumentIds: [offerId], referenceDocuments: offer.nr } },
         ...(part ? (pct > 0.004 ? [{ set_document_discount: { valueType: "PERCENT", value: pct, label: "Nachlass" } }] : []) : carriedDiscount(data, offer))
       ];
+      ctx.docTexts = await documentTexts(ctx, args, typeId);
       const made = await createDocument(ctx, typeId, pm, actions, true);
       const res = part ? { ...made, positionen_uebernommen: chosen.map((x) => x.name), ...(pct > 0.004 ? { rabatt_prozent: pct } : {}) } : sameAmount(made, offer, "Angebot");
       if (!isConfirmation || part) return { ...res, zu_angebot: offer.nr, ...(isConfirmation ? { hinweis: `Auftragsbest\xE4tigung \xFCber einen Teil: Das Angebot ${offer.nr} bleibt in seinem Status. ${res.hinweis}` } : {}) };

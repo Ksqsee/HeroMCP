@@ -63,6 +63,9 @@ versteht Claude „ich“ und „meine Termine“.
 | „Lösch das Angebot.“ (Admin) | gelöscht; Rechnungen lassen sich nur stornieren |
 | „Bestell beim Lieferanten Holz Müller 20 Stück TD-100 fürs Projekt.“ | Bestellschein an den Lieferanten, mit Einkaufspreisen aus dem Stamm |
 | „Mach die Abschlagsrechnung, aber lass die Projektstufe, wie sie ist.“ | Rechnung; HERO stellt die Stufe sonst von selbst um |
+| „Welche Textbausteine haben wir für Angebote?“ | Liste der Bausteine mit Nummer und Text |
+| „Angebot wie gehabt, aber mit unserem Brink-Abschluss und Unterschrift Lukas Ehling.“ | Angebot mit eigenem Schlusstext statt des Standards; Anrede und Einleitung bleiben |
+| „Häng den VOB-Hinweis vor die Positionen.“ | Baustein „Hinweistext – VOB“ im Dokument |
 
 Anrede, Einleitung und Schlusstext (Zahlungsbedingungen) kommen aus euren Vorlagen in HERO.
 
